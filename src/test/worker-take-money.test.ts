@@ -127,6 +127,7 @@ describe('on a worker’s phone, from the button to the cloud', () => {
 describe('the counter’s Take button', () => {
   it('marks what it takes as a later payment', () => {
     const source = readSource('src/components/laundry/LaundryWorkspace.tsx');
-    expect(source).toMatch(/amountPaid: record\.balance,\s+laterPayment: true,/);
+    expect(source).toMatch(/const paymentFor = \{[^}]*laterPayment: true,/);
+    expect(source).toMatch(/\{ \.\.\.paymentFor, amountPaid: record\.balance, method \}/);
   });
 });

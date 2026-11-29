@@ -9,7 +9,9 @@ import StoreLogo from '@/components/StoreLogo';
 import { drawQRCode, encodeQRData } from '@/lib/qr-code';
 import { useBodyScrollLock } from '@/hooks/use-body-scroll-lock';
 import { downscaleImageToDataUrl } from '@/lib/downscale-image';
-import { Bluetooth, Wifi } from 'lucide-react';
+import { Bluetooth, MessageCircle, Printer, Share2, Wifi, X } from 'lucide-react';
+import { findBundleBits, laundrySaleDetail, paymentMethodLabel, saleCode } from '@/lib/laundry-sale';
+import { shopLaundryRecords } from '@/lib/shop-laundry';
 
 interface SaleReceiptProps {
   store: StoreData;
@@ -25,7 +27,25 @@ export default function SaleReceipt({ store, sale, onClose, onUpdateStore }: Sal
   const tradeLine = receiptTradeLine(store);
   const salesList = Array.isArray(sale) ? sale : [sale];
   const date = new Date(salesList[0]?.date || Date.now());
-  const [buyerPhone, setBuyerPhone] = useState('');
+  /**
+   * A payment on a laundry bundle, read as the bundle.
+   *
+   * It is written as one sale of the amount paid, so this receipt used to say
+   * "1 × ₦2,500" with "LAUNDRY-" for its number: a part payment read as the
+   * full price, and the customer could not see what was still owed.
+   */
+  const [laundry] = useState(() => {
+    if (salesList.length !== 1) return null;
+    const first = salesList[0];
+    try {
+      const bundle = findBundleBits(shopLaundryRecords(String(store.accessCode || '')), first.pendingPaymentId?.replace(/^laundry-/, '') || '', saleCode(first));
+      return laundrySaleDetail(store, first, bundle);
+    } catch {
+      return laundrySaleDetail(store, first, null);
+    }
+  });
+  const receiptNo = salesList[0] ? saleCode(salesList[0]) : '';
+  const [buyerPhone, setBuyerPhone] = useState(laundry?.customerPhone || '');
   const [isEditing, setIsEditing] = useState(false);
   const [generatingQR, setGeneratingQR] = useState(false);
   const settings: ManagerSettings = store.managerSettings || {};
@@ -54,10 +74,25 @@ export default function SaleReceipt({ store, sale, onClose, onUpdateStore }: Sal
     if (settings.receiptWhatsApp) receipt += `  WA: ${settings.receiptWhatsApp}\n`;
     receipt += `==============================\n`;
     receipt += `Date: ${date.toLocaleDateString()} ${date.toLocaleTimeString()}\n`;
-    const receiptNum = salesList[0]?.transactionId || salesList[0]?.id || '';
-    receipt += `Receipt #: ${receiptNum.toUpperCase()}\n`;
+    receipt += `Receipt #: ${receiptNo}\n`;
     if (servedBy) receipt += `Served by: ${servedBy}\n`;
     receipt += `------------------------------\n`;
+    if (laundry) {
+      receipt += `Customer: ${laundry.customerName}\n`;
+      receipt += `${laundry.serviceName}${laundry.pieceCount ? ` · ${laundry.pieceCount} piece${laundry.pieceCount === 1 ? '' : 's'}` : ''}\n`;
+      if (laundry.promisedFor) receipt += `Ready by: ${new Date(laundry.promisedFor).toLocaleString()}\n`;
+      receipt += `------------------------------\n`;
+      if (laundry.total > 0) receipt += `Bundle total: ₦${laundry.total.toLocaleString()}\n`;
+      receipt += `Paid now (${paymentMethodLabel(laundry.method).toLowerCase()}): ₦${laundry.amount.toLocaleString()}\n`;
+      if (laundry.total > 0) {
+        receipt += `Paid so far: ₦${laundry.paidAfter.toLocaleString()}\n`;
+        receipt += laundry.owedAfter > 0 ? `STILL TO PAY: ₦${laundry.owedAfter.toLocaleString()}\n` : `FULLY PAID\n`;
+      }
+      if (changeGiven > 0) receipt += `Cash received: ₦${tendered.toLocaleString()}\nChange: ₦${changeGiven.toLocaleString()}\n`;
+      receipt += `==============================\n`;
+      receipt += `  ${settings.receiptFooterMessage || 'Thank you for your patronage! 🙏'}\n`;
+      return receipt;
+    }
     salesList.forEach(s => {
       receipt += `${s.productName}\n`;
       receipt += `  ${s.quantity} × ₦${s.unitPrice.toLocaleString()} = ₦${s.total.toLocaleString()}\n`;
@@ -106,21 +141,23 @@ export default function SaleReceipt({ store, sale, onClose, onUpdateStore }: Sal
       email: profile?.email,
       logoStyle: profile?.logoStyle || 'minimalist',
       storePhoto: settings.receiptLogoEnabled && profile?.photo ? profile.photo : undefined,
-      receiptNumber: salesList[0]?.transactionId || salesList[0]?.id || '',
+      receiptNumber: receiptNo,
       date: salesList[0]?.date || new Date().toISOString(),
       cashierName: servedBy || undefined,
-      items: salesList.map(s => ({
-        productName: s.productName,
-        name: s.productName,
-        quantity: s.quantity,
-        unitPrice: s.unitPrice,
-        total: s.total
-      })),
-      subtotal: subtotalBeforeDiscount,
-      discount: totalDiscount,
-      total: totalAfterDiscount,
-      paid,
-      balance,
+      items: laundry && laundry.total > 0
+        ? [{ productName: `${laundry.serviceName} · ${laundry.code}`, name: `${laundry.serviceName} · ${laundry.code}`, quantity: 1, unitPrice: laundry.total, total: laundry.total }]
+        : salesList.map(s => ({
+          productName: s.productName,
+          name: s.productName,
+          quantity: s.quantity,
+          unitPrice: s.unitPrice,
+          total: s.total
+        })),
+      subtotal: laundry && laundry.total > 0 ? laundry.total : subtotalBeforeDiscount,
+      discount: laundry && laundry.total > 0 ? 0 : totalDiscount,
+      total: laundry && laundry.total > 0 ? laundry.total : totalAfterDiscount,
+      paid: laundry && laundry.total > 0 ? laundry.paidAfter : paid,
+      balance: laundry && laundry.total > 0 ? laundry.owedAfter : balance,
       paymentMethod: salesList[0]?.paymentMethod || 'transfer',
       footerMessage: settings.receiptFooterMessage || 'Thank you for your patronage! 🙏',
       receiptCurrency: settings.receiptCurrency || '₦',
@@ -200,7 +237,7 @@ export default function SaleReceipt({ store, sale, onClose, onUpdateStore }: Sal
         {/* Column 1: Receipt Preview */}
         <div className={isEditing ? 'md:w-1/2 flex flex-col justify-between' : 'w-full space-y-4'}>
           <div className="flex justify-between items-center mb-1">
-            <h3 className="font-display font-bold text-lg">Receipt Preview</h3>
+            <h3 className="font-display font-bold text-lg">Receipt</h3>
             {onUpdateStore && (
               <button
                 onClick={() => setIsEditing(!isEditing)}
@@ -211,18 +248,22 @@ export default function SaleReceipt({ store, sale, onClose, onUpdateStore }: Sal
             )}
           </div>
 
-          <div className="bg-background border border-border rounded-lg p-4 font-mono text-xs space-y-2 text-left max-h-[50vh] overflow-y-auto">
+          <div className="bg-surface-2/40 border border-border rounded-2xl p-4 text-xs space-y-2 text-left max-h-[55vh] overflow-y-auto">
             {settings.receiptLogoEnabled && profile?.photo ? (
               <div className="flex justify-center mb-2">
                 <img src={profile.photo} alt="Logo" className="w-12 h-12 object-contain rounded-full border border-border" />
               </div>
             ) : (
               <div className="flex justify-center mb-2">
+                {/* The logo is drawn in dark ink for paper; a white card keeps it readable on the dark screen. */}
+                <div className="bg-white rounded-xl px-2">
                 <StoreLogo
                   storeName={settings.receiptStoreName || store.storeName}
                   selectedStyle={profile?.logoStyle || 'minimalist'}
+                  businessType={store.storeType}
                   className="w-48 h-auto"
                 />
+                </div>
               </div>
             )}
 
@@ -249,11 +290,32 @@ export default function SaleReceipt({ store, sale, onClose, onUpdateStore }: Sal
               <span>{date.toLocaleDateString()}</span>
               <span>{date.toLocaleTimeString()}</span>
             </div>
-            <p className="text-muted-foreground">Receipt #: {(salesList[0]?.transactionId || salesList[0]?.id || '').slice(0, 8).toUpperCase()}</p>
+            <div className="flex justify-between">
+              <span className="text-muted-foreground">Receipt</span>
+              <span className="font-display font-bold text-primary tracking-wide">{receiptNo}</span>
+            </div>
             {servedBy && <p className="text-muted-foreground">Served by: {servedBy}</p>}
 
             <div className="border-t border-dashed border-border my-2" />
 
+            {laundry ? (
+              <div className="space-y-1.5" data-laundry-receipt>
+                <div className="flex justify-between gap-3"><span className="text-muted-foreground">Customer</span><span className="font-semibold text-right">{laundry.customerName}</span></div>
+                <div className="flex justify-between gap-3"><span className="text-muted-foreground">Service</span><span className="text-right">{laundry.serviceName}{laundry.pieceCount ? ` · ${laundry.pieceCount} piece${laundry.pieceCount === 1 ? '' : 's'}` : ''}</span></div>
+                {laundry.promisedFor && <div className="flex justify-between gap-3"><span className="text-muted-foreground">Ready by</span><span className="text-right">{new Date(laundry.promisedFor).toLocaleString(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })}</span></div>}
+                <div className="border-t border-dashed border-border my-2" />
+                {laundry.total > 0 && <div className="flex justify-between"><span className="text-muted-foreground">Bundle total</span><span>₦{laundry.total.toLocaleString()}</span></div>}
+                <div className="flex justify-between"><span className="text-muted-foreground">Paid now ({paymentMethodLabel(laundry.method).toLowerCase()})</span><span className="text-success font-semibold">₦{laundry.amount.toLocaleString()}</span></div>
+                {laundry.total > 0 && <div className="flex justify-between"><span className="text-muted-foreground">Paid so far</span><span>₦{laundry.paidAfter.toLocaleString()}</span></div>}
+                {changeGiven > 0 && <div className="flex justify-between"><span className="text-muted-foreground">Cash given / change</span><span>₦{tendered.toLocaleString()} / ₦{changeGiven.toLocaleString()}</span></div>}
+                {laundry.total > 0 && (
+                  <div className="flex justify-between items-baseline pt-1 border-t border-border/60 mt-1">
+                    <span className="font-display font-bold text-sm">{laundry.owedAfter > 0 ? 'Still to pay' : 'Fully paid'}</span>
+                    <span className={`font-display font-bold text-base ${laundry.owedAfter > 0 ? 'text-warning' : 'text-success'}`}>{laundry.owedAfter > 0 ? `₦${laundry.owedAfter.toLocaleString()}` : '✓'}</span>
+                  </div>
+                )}
+              </div>
+            ) : (<>
             <div className="space-y-3">
               {salesList.map((s, idx) => (
                 <div key={s.id || idx}>
@@ -289,6 +351,7 @@ export default function SaleReceipt({ store, sale, onClose, onUpdateStore }: Sal
                 <span className="text-primary">₦{totalAfterDiscount.toLocaleString()}</span>
               </div>
             )}
+            </>)}
 
             <div className="border-t border-dashed border-border my-2" />
 
@@ -308,7 +371,7 @@ export default function SaleReceipt({ store, sale, onClose, onUpdateStore }: Sal
             <>
               {/* Buyer Phone Input */}
               <div>
-                <label className="block text-xs text-muted-foreground text-left mb-1">Buyer&apos;s WhatsApp Number</label>
+                <label className="block text-xs text-muted-foreground text-left mb-1">{laundry ? 'Customer\'s WhatsApp number' : 'Buyer\'s WhatsApp number'}</label>
                 <div className="relative">
                   <input
                     type="tel"
@@ -325,28 +388,28 @@ export default function SaleReceipt({ store, sale, onClose, onUpdateStore }: Sal
               <div className="grid grid-cols-2 gap-2 mt-2">
                 <button
                   onClick={handlePrint}
-                  className="p-2.5 rounded-lg bg-[#E8C34E] text-primary-foreground font-display font-bold hover:opacity-90 transition-opacity text-xs flex items-center justify-center gap-1.5"
+                  className="p-3 rounded-xl bg-primary text-primary-foreground font-display font-bold hover:opacity-90 transition-opacity text-sm flex items-center justify-center gap-1.5"
                 >
-                  🖨️ Print
+                  <Printer className="w-4 h-4" /> Print
                 </button>
                 <button
                   onClick={handleWhatsAppShare}
                   disabled={!buyerPhone}
-                  className="p-2.5 rounded-lg bg-success text-success-foreground font-display font-bold hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed text-xs flex items-center justify-center gap-1.5"
+                  className="p-3 rounded-xl bg-success text-success-foreground font-display font-bold hover:opacity-90 transition-opacity disabled:opacity-50 disabled:cursor-not-allowed text-sm flex items-center justify-center gap-1.5"
                 >
-                  💬 WhatsApp
+                  <MessageCircle className="w-4 h-4" /> WhatsApp
                 </button>
                 <button
                   onClick={handleShare}
-                  className="p-2.5 rounded-lg bg-surface-2 border border-border text-foreground font-display font-semibold hover:bg-surface-3 transition-colors text-xs flex items-center justify-center gap-1.5"
+                  className="p-3 rounded-xl bg-surface-2 border border-border text-foreground font-display font-semibold hover:bg-surface-3 transition-colors text-sm flex items-center justify-center gap-1.5"
                 >
-                  📤 Share / Copy
+                  <Share2 className="w-4 h-4" /> Share
                 </button>
                 <button
                   onClick={onClose}
-                  className="p-2.5 rounded-lg bg-surface-3 text-white font-display font-bold hover:opacity-90 transition-opacity text-xs flex items-center justify-center"
+                  className="p-3 rounded-xl bg-surface-2 border border-border text-foreground font-display font-semibold hover:bg-surface-3 transition-colors text-sm flex items-center justify-center gap-1.5"
                 >
-                  ✕ Close
+                  <X className="w-4 h-4" /> Close
                 </button>
               </div>
             </>

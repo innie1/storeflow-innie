@@ -35,11 +35,11 @@ export default function RecordedByFilter<T extends RecordedBy>({
         value={selected ?? ''}
         onChange={event => onSelect(event.target.value || null)}
         aria-label="Show work recorded by"
-        className={`h-11 pl-8 pr-2 rounded-lg bg-surface-2 border text-xs font-display font-bold outline-none appearance-none cursor-pointer max-w-[9.5rem] truncate ${
+        className={`h-11 pl-8 pr-2 rounded-lg bg-surface-2 border text-xs font-display font-bold outline-none appearance-none cursor-pointer max-w-[11rem] truncate ${
           selected ? 'border-primary text-primary' : 'border-border text-foreground'
         }`}
       >
-        <option value="">Everyone · {records.length}</option>
+        <option value="">Everyone · {records.length} record{records.length === 1 ? '' : 's'}</option>
         {people.map(person => (
           <option key={person.name} value={person.name}>
             {person.name} · {person.count}

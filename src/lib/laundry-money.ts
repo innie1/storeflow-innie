@@ -445,3 +445,48 @@ export function undoLaundryPayment(store: StoreData, clientRef: string, by?: { n
   };
   return recordActivityLog(next, by?.name || 'Owner', by?.role || 'owner', `Undid a ₦${amount.toLocaleString()} payment on ${tag}`);
 }
+
+/**
+ * One payment made two ways: some in cash, the rest by transfer.
+ *
+ * A customer hands over ₦2,000 and sends ₦3,000. Booked as one payment it had
+ * to be all cash or all transfer, so the drawer and the bank never matched
+ * what the books said. It is booked as two payments a moment apart - the
+ * transfer, then the cash - each with its own method, so cash and bank each
+ * get their part and everything that reads payments (the owner's phone, the
+ * cloud, Undo) sees two ordinary payments.
+ *
+ * Transfer first, and never more than is due: change can only be given from
+ * cash, so the cash part comes last and any overpayment is change from it.
+ */
+export function recordSplitLaundryPayment(
+  store: StoreData,
+  input: Omit<LaundryPaymentInput, 'amountPaid' | 'method'> & { cash: number; transfer: number },
+): StoreData {
+  const { cash: cashIn, transfer: transferIn, ...rest } = input;
+  const at = input.at || new Date().toISOString();
+  const total = money(input.total);
+  const existing = (store.pendingPayments || []).find(entry => entry.id === `laundry-${input.clientRef}`);
+  const due = money(Math.max(0, total - (existing ? money(existing.paid) : 0)));
+  const transfer = money(Math.min(due, Math.max(0, Number(transferIn) || 0)));
+  const cash = money(Math.max(0, Number(cashIn) || 0));
+
+  let next = store;
+  if (transfer > 0) next = recordLaundryPayment(next, { ...rest, at, amountPaid: transfer, method: 'transfer' });
+  if (cash > 0 || transfer <= 0) {
+    const cashAt = transfer > 0 ? new Date(Date.parse(at) + 1).toISOString() : at;
+    next = recordLaundryPayment(next, { ...rest, at: cashAt, amountPaid: cash, method: 'cash' });
+  }
+  return next;
+}
+
+/** Whether a cash and transfer split adds up: the transfer can never be more than is due. */
+export function checkSplit(due: number, paidNow: number, cash: number): { transfer: number; error: string | null } {
+  const safeDue = money(Math.max(0, Number(due) || 0));
+  const safePaid = money(Math.max(0, Number(paidNow) || 0));
+  const safeCash = money(Math.max(0, Number(cash) || 0));
+  if (safeCash > safePaid) return { transfer: 0, error: 'The cash part is more than was paid.' };
+  const transfer = money(safePaid - safeCash);
+  if (transfer > safeDue) return { transfer, error: `Transfer can't be more than ₦${safeDue.toLocaleString()}. Change is given from cash.` };
+  return { transfer, error: null };
+}

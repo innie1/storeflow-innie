@@ -13,7 +13,7 @@ import {
   type LaundryWorkspaceView,
 } from '@/lib/laundry-workspace';
 import { describeDue, type DueLabel } from '@/lib/laundry-due';
-import { laundryBalance, lastLaundryPayment, recordLaundryPayment, undoLaundryPayment } from '@/lib/laundry-money';
+import { checkSplit, laundryBalance, lastLaundryPayment, recordLaundryPayment, recordSplitLaundryPayment, undoLaundryPayment } from '@/lib/laundry-money';
 import {
   getLocalLaundryRecords,
   LAUNDRY_LOCAL_CHANGED_EVENT,
@@ -122,6 +122,9 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
    */
   const canUndoPayment = !store.staffDevice && (!currentUser?.role || currentUser.role === 'owner');
   const [undoAsk, setUndoAsk] = useState<string | null>(null);
+  /** A bundle being paid some in cash and the rest by transfer, and whether it is handed over after. */
+  const [splitAsk, setSplitAsk] = useState<{ record: DecoratedRecord; thenCollect: boolean } | null>(null);
+  const [splitCash, setSplitCash] = useState('');
   /** The bundle whose list of people who may collect is being changed. */
   const [collectorEdit, setCollectorEdit] = useState<{ record: DecoratedRecord; list: { name: string; phone: string }[] } | null>(null);
   const [ticket, setTicket] = useState<DecoratedRecord | null>(null);
@@ -331,11 +334,9 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
    * the queue down.
    */
   const takingPayment = useRef(false);
-  const collectPayment = useCallback(async (record: DecoratedRecord, method: CounterMethod): Promise<boolean> => {
+  const collectPayment = useCallback(async (record: DecoratedRecord, method: CounterMethod | 'split', cashPart = 0): Promise<boolean> => {
     if (record.balance <= 0 || takingPayment.current) return false;
-    // onUpdate only moves React state; without saveStore the payment is lost
-    // on the next reload, which for money is the worst possible failure.
-    const next = recordLaundryPayment(store, {
+    const paymentFor = {
       clientRef: record.clientRef,
       tagCode: record.tagCode,
       customerName: record.customerName,
@@ -343,12 +344,17 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
       serviceId: String(record.order?.order_items?.[0]?.product_id || record.serviceName),
       serviceName: record.serviceName,
       total: record.total,
-      amountPaid: record.balance,
       laterPayment: true,
-      method,
       takenBy: currentUser?.name,
       takenByRole: currentUser?.role,
-    });
+    };
+    const cash = method === 'split' ? Math.min(record.balance, Math.max(0, cashPart)) : 0;
+    const transfer = method === 'split' ? record.balance - cash : 0;
+    // onUpdate only moves React state; without saveStore the payment is lost
+    // on the next reload, which for money is the worst possible failure.
+    const next = method === 'split'
+      ? recordSplitLaundryPayment(store, { ...paymentFor, cash, transfer })
+      : recordLaundryPayment(store, { ...paymentFor, amountPaid: record.balance, method });
     takingPayment.current = true;
     try {
       await saveStoreDurably(next);
@@ -359,19 +365,31 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
       takingPayment.current = false;
     }
     onUpdate(next);
-    const said = `₦${record.balance.toLocaleString()} received ${method === 'cash' ? 'in cash' : 'by transfer'} for ${record.tagCode}`;
+    const how = method === 'split'
+      ? `(₦${cash.toLocaleString()} cash, ₦${transfer.toLocaleString()} transfer)`
+      : method === 'cash' ? 'in cash' : 'by transfer';
+    const said = `₦${record.balance.toLocaleString()} received ${how} for ${record.tagCode}`;
+    // Both parts of a split come off together: it was one payment at the counter.
+    const parts = method === 'split' && cash > 0 && transfer > 0 ? 2 : 1;
     // Tapped by mistake is found out at once, so the way back is right there.
     if (store.staffDevice) showToast(said);
-    else showToast(`${said} · Tap to undo`, 'success', 8000, () => undoPayment(record, true));
+    else showToast(`${said} · Tap to undo`, 'success', 8000, () => undoPayment(record, true, parts));
     return true;
   }, [store, onUpdate, currentUser]);
 
   /** Takes back the last payment on a bundle: the bundle owes again what it owed before. */
-  const undoPayment = async (record: Pick<DecoratedRecord, 'clientRef' | 'tagCode'>, fromToast = false) => {
+  const undoPayment = async (record: Pick<DecoratedRecord, 'clientRef' | 'tagCode'>, fromToast = false, parts = 1) => {
     const current = latestStore.current;
     const last = lastLaundryPayment(current, record.clientRef);
     if (!last) return;
-    const next = undoLaundryPayment(current, record.clientRef, { name: currentUser?.name || 'Owner', role: currentUser?.role || 'owner' });
+    let next = current;
+    let amount = 0;
+    for (let i = 0; i < parts; i += 1) {
+      const part = lastLaundryPayment(next, record.clientRef);
+      if (!part) break;
+      amount += part.amount;
+      next = undoLaundryPayment(next, record.clientRef, { name: currentUser?.name || 'Owner', role: currentUser?.role || 'owner' });
+    }
     try {
       await saveStoreDurably(next);
     } catch {
@@ -380,7 +398,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
     }
     onUpdate(next);
     setUndoAsk(null);
-    showToast(`Undone: ₦${last.amount.toLocaleString()} taken off ${record.tagCode}. It is owed again.`, fromToast ? 'info' : 'success');
+    showToast(`Undone: ₦${amount.toLocaleString()} taken off ${record.tagCode}. It is owed again.`, fromToast ? 'info' : 'success');
   };
 
   /**
@@ -428,8 +446,8 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
     }
   }, [store.accessCode]);
 
-  const settleAndCollect = async (record: DecoratedRecord, method: CounterMethod) => {
-    if (!(await collectPayment(record, method))) return;
+  const settleAndCollect = async (record: DecoratedRecord, method: CounterMethod | 'split', cashPart = 0) => {
+    if (!(await collectPayment(record, method, cashPart))) return;
     setCollectGuard(null);
     changeStage(record, 'collected', true);
   };
@@ -459,6 +477,58 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
           onClose={() => setTicket(null)}
         />
       )}
+
+      {splitAsk && (() => {
+        const { record, thenCollect } = splitAsk;
+        const check = checkSplit(record.balance, record.balance, Number(splitCash) || 0);
+        const take = async () => {
+          if (check.error) { showToast(check.error, 'error'); return; }
+          setSplitAsk(null);
+          if (thenCollect) await settleAndCollect(record, 'split', Number(splitCash) || 0);
+          else await collectPayment(record, 'split', Number(splitCash) || 0);
+        };
+        return (
+          <div
+            className="fixed inset-0 z-[90] bg-background/90 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            onClick={() => setSplitAsk(null)}
+            role="dialog"
+            aria-label="Cash and transfer"
+          >
+            <div className="w-full sm:max-w-sm rounded-3xl bg-card border border-border p-5 space-y-3 text-left" onClick={event => event.stopPropagation()}>
+              <div>
+                <p className="text-[10px] uppercase font-black tracking-wider text-muted-foreground">Cash + transfer</p>
+                <h3 className="font-display font-black text-lg leading-tight mt-0.5">{record.customerName} owes ₦{record.balance.toLocaleString()}</h3>
+                <p className="text-xs text-muted-foreground mt-1">{record.tagCode} · {record.serviceName}</p>
+              </div>
+              <div className="grid grid-cols-2 gap-2" data-split>
+                <label className="rounded-xl border border-border bg-surface-2 px-3 py-2">
+                  <span className="block text-[10px] text-muted-foreground">Cash</span>
+                  <span className="flex items-center gap-1"><span className="font-black">₦</span><input autoFocus inputMode="numeric" value={splitCash} onChange={event => setSplitCash(event.target.value.replace(/[^0-9]/g, ''))} placeholder="0" aria-label="Cash part" className="w-full bg-transparent outline-none font-bold" /></span>
+                </label>
+                <div className="rounded-xl border border-border bg-surface-2/50 px-3 py-2">
+                  <span className="block text-[10px] text-muted-foreground">Transfer (worked out)</span>
+                  <span className="font-bold">₦{check.transfer.toLocaleString()}</span>
+                </div>
+              </div>
+              {check.error && <p className="text-[11px] text-destructive font-bold">{check.error}</p>}
+              <button
+                type="button"
+                onClick={take}
+                className="w-full h-11 rounded-xl bg-primary text-primary-foreground font-display font-black text-sm active:scale-95 transition"
+              >
+                Take ₦{record.balance.toLocaleString()}{thenCollect ? ' and hand over' : ''}
+              </button>
+              <button
+                type="button"
+                onClick={() => setSplitAsk(null)}
+                className="w-full h-10 rounded-xl text-xs font-display font-bold text-muted-foreground hover:text-foreground transition"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {collectorAsk && (
         <div
@@ -608,6 +678,13 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                   </button>
                 ))}
               </div>
+              <button
+                type="button"
+                onClick={() => { setSplitCash(''); setSplitAsk({ record: collectGuard, thenCollect: true }); }}
+                className="w-full h-11 rounded-xl bg-primary/15 border border-primary/40 text-primary font-display font-black text-sm active:scale-95 transition"
+              >
+                Cash + transfer
+              </button>
               <button
                 type="button"
                 onClick={() => { const record = collectGuard; setCollectGuard(null); changeStage(record, 'collected', true); }}
@@ -995,6 +1072,15 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                           {methodLabel(method)} ₦{record.balance.toLocaleString()}
                         </button>
                       ))}
+                      {record.balance > 0 && (
+                        <button
+                          onClick={() => { setSplitCash(''); setSplitAsk({ record, thenCollect: false }); }}
+                          disabled={busy}
+                          className="h-10 px-3 rounded-xl border border-amber-500/60 bg-amber-500/10 text-amber-500 text-xs font-display font-black disabled:opacity-40"
+                        >
+                          Cash + transfer
+                        </button>
+                      )}
 
                       {/* A payment tapped by mistake, taken back. Asks once more first,
                           because it is money coming off the day's takings. */}

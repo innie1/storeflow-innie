@@ -2,7 +2,7 @@ import { useState, useMemo } from 'react';
 import { canDelete, canSeeMoney, type ActingUser } from '@/lib/permissions';
 import { byContributor, recordedByLabel } from '@/lib/recorded-by';
 import RecordedByFilter from '@/components/RecordedByFilter';
-import { startOfDay, startOfWeek, startOfMonth, subDays } from 'date-fns';
+import { format, startOfDay, startOfWeek, startOfMonth, subDays } from 'date-fns';
 import { StoreData, Sale, Expense, Restock } from '@/types/store';
 import { clearSales, deleteSale, deleteExpense, getTrash } from '@/lib/store-data';
 import { exportHistoryCSV, exportHistoryPDF } from '@/lib/export-data';
@@ -13,6 +13,9 @@ import RecentlyDeleted from '@/components/RecentlyDeleted';
 import { Search, Trash2, FileText, FileSpreadsheet, Wallet, Package, Receipt, ListFilter, X, ChevronDown } from 'lucide-react';
 import ScrollLock from '@/components/ScrollLock';
 import { isServiceFirstBusiness } from '@/lib/business-runtime';
+import HistoryEntrySheet, { type HistorySheetItem } from '@/components/HistoryEntrySheet';
+import { findBundleBits, laundryRefOf, laundrySaleDetail, saleCode, splitLaundryName } from '@/lib/laundry-sale';
+import { shopLaundryRecords } from '@/lib/shop-laundry';
 
 interface SalesHistoryProps {
   store: StoreData;
@@ -43,7 +46,29 @@ interface HistoryEntry {
   /** Carried up from the record so the list can label and filter by it. */
   recordedByName?: string;
   recordedByRole?: string;
+  /** The code the line is known by: a laundry bundle's own code, or the receipt's. */
+  code?: string;
+  /** Words the search box also matches: the bundle code and the customer. */
+  searchText?: string;
 }
+
+/**
+ * Money in, money spent, and what is left, over one stretch of days.
+ *
+ * The figures under the total used to be in-minus-out with nothing to say so:
+ * "This month +₦34,300" read as the month's takings when it was the takings
+ * less everything spent. Each is now said in full.
+ */
+interface MoneyTotals { cameIn: number; spent: number; left: number }
+
+function moneyTotals(entries: { amount: number }[]): MoneyTotals {
+  const cameIn = entries.filter(e => e.amount > 0).reduce((s, e) => s + e.amount, 0);
+  const spent = entries.filter(e => e.amount < 0).reduce((s, e) => s - e.amount, 0);
+  return { cameIn, spent, left: cameIn - spent };
+}
+
+const naira = (value: number) => `₦${Math.round(Math.abs(value)).toLocaleString()}`;
+const signed = (value: number) => `${value < 0 ? '−' : ''}${naira(value)}`;
 
 const DATE_RANGE_LABELS: Record<DateRange, string> = {
   today: 'Today',
@@ -75,6 +100,7 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
   const [dateRange, setDateRange] = useState<DateRange>('all');
   const [dateMenuOpen, setDateMenuOpen] = useState(false);
   const [viewReceipt, setViewReceipt] = useState<Sale | Sale[] | null>(null);
+  const [viewEntry, setViewEntry] = useState<HistorySheetItem | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmDelId, setConfirmDelId] = useState<HistoryEntry | null>(null);
   const [showTrash, setShowTrash] = useState(false);
@@ -138,10 +164,13 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
 
   const trashCount = getTrash(store).length;
 
-  const entries = useMemo<HistoryEntry[]>(() => {
+  // Every record, whatever the chips below say: the money figures are the
+  // shop's, and a chip that only narrows the list must not change them.
+  const allEntries = useMemo<HistoryEntry[]>(() => {
     const items: HistoryEntry[] = [];
+    const laundryCustomer = (ref: string) => (store.pendingPayments || []).find(p => p.id === `laundry-${ref}`)?.customerName || '';
 
-    if (filter === 'all' || filter === 'sales') {
+    {
       const groupedSales = new Map<string, Sale[]>();
       const singleSales: Sale[] = [];
       store.sales.forEach(s => {
@@ -173,17 +202,41 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
           amountColor: 'text-primary',
           icon: isOnlineOrder ? <Package className="w-4 h-4" /> : <Wallet className="w-4 h-4" />,
           raw: group,
+          code: saleCode(firstSale),
           recordedByName: firstSale.recordedByName,
           recordedByRole: firstSale.recordedByRole,
         });
       });
 
       singleSales.forEach(s => {
+        const ref = laundryRefOf(s);
+        if (ref) {
+          // A payment on a bundle: the service, who paid, and the bundle's own code.
+          const { serviceName } = splitLaundryName(s.productName);
+          const customer = laundryCustomer(ref);
+          items.push({
+            id: s.id,
+            type: 'sale',
+            date: s.date,
+            title: serviceName,
+            subtitle: customer ? `Payment · ${customer}` : 'Payment',
+            amount: s.total,
+            amountColor: 'text-primary',
+            icon: <Wallet className="w-4 h-4" />,
+            raw: s,
+            recordedByName: s.recordedByName,
+            recordedByRole: s.recordedByRole,
+            code: saleCode(s),
+            searchText: `${saleCode(s)} ${customer} ${s.productName}`,
+          });
+          return;
+        }
         items.push({
           id: s.id,
           type: 'sale',
           date: s.date,
           title: s.productName,
+          code: saleCode(s),
           subtitle: `${s.quantity} × ₦${s.unitPrice.toLocaleString()}`,
           amount: s.total,
           amountColor: 'text-primary',
@@ -195,7 +248,7 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
       });
     }
 
-    if (filter === 'all' || filter === 'restocks') {
+    {
       const restocks = store.restocks || [];
       const grouped = new Map<string, Restock[]>();
       const singles: Restock[] = [];
@@ -244,7 +297,7 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
       });
     }
 
-    if (filter === 'all' || filter === 'expenses') {
+    {
       (store.expenses || []).forEach(e => {
         items.push({
           id: e.id,
@@ -265,7 +318,13 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
 
     items.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
     return items;
-  }, [store, filter]);
+  }, [store]);
+
+  const entries = useMemo(() => {
+    if (filter === 'all') return allEntries;
+    const type = filter === 'sales' ? 'sale' : filter === 'restocks' ? 'restock' : 'expense';
+    return allEntries.filter(e => e.type === type);
+  }, [allEntries, filter]);
 
   const inDateRange = (dateStr: string) => {
     const { start, end } = dateRangeWindow(dateRange);
@@ -275,27 +334,25 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
 
   const periodEntries = useMemo(() => entries.filter(e => inDateRange(e.date)), [entries, dateRange]);
 
-  const periodSummary = useMemo(() => {
-    const income = periodEntries.filter(e => e.amount > 0).reduce((s, e) => s + e.amount, 0);
-    const outgoing = periodEntries.filter(e => e.amount < 0).reduce((s, e) => s + e.amount, 0);
-    return { income, outgoing, net: income + outgoing };
-  }, [periodEntries]);
+  // The chosen stretch, and the four fixed ones under it, from every record.
+  const periodSummary = useMemo(
+    () => moneyTotals(allEntries.filter(e => inDateRange(e.date))),
+    [allEntries, dateRange],
+  );
 
   const referenceStats = useMemo(() => {
     const now = new Date();
-    const sumInRange = (start: number | null, end: number | null) => entries
-      .filter(e => {
-        const t = new Date(e.date).getTime();
-        return (start === null || t >= start) && (end === null || t < end);
-      })
-      .reduce((s, e) => s + e.amount, 0);
-    return {
-      today: sumInRange(startOfDay(now).getTime(), null),
-      yesterday: sumInRange(startOfDay(subDays(now, 1)).getTime(), startOfDay(now).getTime()),
-      week: sumInRange(startOfWeek(now).getTime(), null),
-      month: sumInRange(startOfMonth(now).getTime(), null),
-    };
-  }, [entries]);
+    const inRange = (start: number | null, end: number | null) => moneyTotals(allEntries.filter(e => {
+      const t = new Date(e.date).getTime();
+      return (start === null || t >= start) && (end === null || t < end);
+    }));
+    return [
+      { label: 'Today', totals: inRange(startOfDay(now).getTime(), null) },
+      { label: 'Yesterday', totals: inRange(startOfDay(subDays(now, 1)).getTime(), startOfDay(now).getTime()) },
+      { label: 'This week', totals: inRange(startOfWeek(now).getTime(), null) },
+      { label: 'This month', totals: inRange(startOfMonth(now).getTime(), null) },
+    ];
+  }, [allEntries]);
 
   // Person, then date, then text. Choosing a person narrows what is listed,
   // never who may see it: the whole point is telling the work apart.
@@ -304,9 +361,22 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
     ? peopleEntries.filter(e =>
         e.title.toLowerCase().includes(search.toLowerCase()) ||
         e.subtitle.toLowerCase().includes(search.toLowerCase()) ||
+        (e.searchText || '').toLowerCase().includes(search.toLowerCase()) ||
         e.id.toLowerCase().includes(search.toLowerCase())
       )
     : peopleEntries;
+
+  /** What a sale line opens: its bundle when it was a laundry payment, its basket otherwise. */
+  const sheetItemFor = (entry: HistoryEntry): HistorySheetItem => {
+    const sales = Array.isArray(entry.raw) ? entry.raw as Sale[] : [entry.raw as Sale];
+    const ref = sales.length === 1 ? laundryRefOf(sales[0]) : null;
+    if (ref) {
+      const bundle = findBundleBits(shopLaundryRecords(String(store.accessCode || '')), ref, saleCode(sales[0]));
+      const detail = laundrySaleDetail(store, sales[0], bundle);
+      if (detail) return { kind: 'laundry', sale: sales[0], detail };
+    }
+    return { kind: 'sale', sales };
+  };
 
   const handleClear = () => {
     if (store.sales.length === 0) return;
@@ -357,7 +427,9 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
 
   return (
     <div className="animate-fade-in space-y-2">
-      {channelSplit.total > 0 && (channelSplit.onlineRevenue > 0 || channelSplit.inStoreRevenue > 0) && (
+      {/* Only worth showing once some money has come in online: a shop that
+          sells only at the counter learns nothing from "Online 0%". */}
+      {channelSplit.onlineRevenue > 0 && (
         <div className="p-3.5 rounded-xl bg-card border border-border">
           <p className="text-[10px] text-muted-foreground uppercase font-bold mb-2">Where Your Sales Come From</p>
           <div className="w-full h-2 rounded-full bg-surface-3 overflow-hidden flex">
@@ -405,42 +477,46 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
               </>
             )}
           </div>
-          {maySeeMoney && (
-            <p className={`font-display font-black text-lg leading-none ${periodSummary.net >= 0 ? 'text-success' : 'text-destructive'}`}>
-              {periodSummary.net >= 0 ? '+' : '−'}₦{Math.abs(periodSummary.net).toLocaleString()}
-            </p>
-          )}
         </div>
 
         {maySeeMoney && (
-        <div className="grid grid-cols-2 gap-1.5">
-          <div className="px-2 py-1.5 rounded-lg bg-success/10 border border-success/20 min-w-0 flex items-center justify-between gap-1">
-            <p className="text-[9px] text-muted-foreground uppercase">In</p>
-            <p className="font-display font-bold text-xs text-success truncate">+₦{periodSummary.income.toLocaleString()}</p>
+        <div className="grid grid-cols-3 gap-1.5 text-center">
+          <div className="px-2 py-1.5 rounded-lg bg-success/10 border border-success/20 min-w-0">
+            <p className="text-[10px] text-muted-foreground">Came in</p>
+            <p className="font-display font-bold text-sm text-success truncate">{naira(periodSummary.cameIn)}</p>
           </div>
-          <div className="px-2 py-1.5 rounded-lg bg-destructive/10 border border-destructive/20 min-w-0 flex items-center justify-between gap-1">
-            <p className="text-[9px] text-muted-foreground uppercase">Out</p>
-            <p className="font-display font-bold text-xs text-destructive truncate">−₦{Math.abs(periodSummary.outgoing).toLocaleString()}</p>
+          <div className="px-2 py-1.5 rounded-lg bg-destructive/10 border border-destructive/20 min-w-0">
+            <p className="text-[10px] text-muted-foreground">Spent</p>
+            <p className="font-display font-bold text-sm text-destructive truncate">{naira(periodSummary.spent)}</p>
+          </div>
+          <div className="px-2 py-1.5 rounded-lg bg-surface-2 border border-border min-w-0">
+            <p className="text-[10px] text-muted-foreground">Left</p>
+            <p className={`font-display font-bold text-sm truncate ${periodSummary.left < 0 ? 'text-destructive' : 'text-foreground'}`}>{signed(periodSummary.left)}</p>
           </div>
         </div>
         )}
 
         {maySeeMoney && (
-        <div className="pt-1.5 border-t border-border/60 grid grid-cols-4 gap-1 text-center">
-          {[
-            { label: 'Today', value: referenceStats.today },
-            { label: 'Yesterday', value: referenceStats.yesterday },
-            { label: 'This Week', value: referenceStats.week },
-            { label: 'This Month', value: referenceStats.month },
-          ].map(r => (
-            <div key={r.label} className="min-w-0">
-              <p className="text-[8px] text-muted-foreground uppercase truncate">{r.label}</p>
-              <p className={`text-[10px] font-display font-bold truncate ${r.value >= 0 ? 'text-success' : 'text-destructive'}`}>
-                {r.value >= 0 ? '+' : '−'}₦{Math.abs(r.value).toLocaleString()}
-              </p>
-            </div>
-          ))}
-        </div>
+        <table className="w-full text-[11px] border-t border-border/60" data-money-table>
+          <thead>
+            <tr className="text-muted-foreground">
+              <th className="text-left font-normal pt-1.5"><span className="sr-only">When</span></th>
+              <th className="text-right font-normal pt-1.5">Came in</th>
+              <th className="text-right font-normal pt-1.5">Spent</th>
+              <th className="text-right font-normal pt-1.5">Left</th>
+            </tr>
+          </thead>
+          <tbody>
+            {referenceStats.map(r => (
+              <tr key={r.label}>
+                <td className="text-muted-foreground py-0.5">{r.label}</td>
+                <td className="text-right font-display font-bold text-success">{naira(r.totals.cameIn)}</td>
+                <td className="text-right font-display font-bold text-destructive">{naira(r.totals.spent)}</td>
+                <td className={`text-right font-display font-bold ${r.totals.left < 0 ? 'text-destructive' : 'text-foreground'}`}>{signed(r.totals.left)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
         )}
       </div>
 
@@ -452,17 +528,18 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
           <input
             value={search}
             onChange={e => setSearch(e.target.value)}
-            placeholder="Search product, category or receipt ID..."
+            placeholder={isServiceFirstBusiness(store) ? "Search code, customer or service" : "Search product, category or receipt ID..."}
             className="w-full p-2.5 pl-9 rounded-lg bg-surface-2 border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary text-sm"
           />
         </div>
         {mayDelete && (
         <button
           onClick={() => setShowTrash(true)}
-          className="relative px-3 py-2.5 rounded-lg bg-surface-2 border border-border text-sm font-display font-semibold text-muted-foreground hover:text-foreground flex items-center gap-1.5"
+          className="relative px-3 py-1.5 rounded-lg bg-surface-2 border border-border text-[10px] font-display font-semibold text-muted-foreground hover:text-foreground flex flex-col items-center gap-0.5"
           title="Recently deleted"
         >
           <Trash2 className="w-4 h-4" />
+          Deleted
           {trashCount > 0 && (
             <span className="absolute -top-1.5 -right-1.5 bg-primary text-primary-foreground text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1">
               {trashCount}
@@ -472,23 +549,20 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
         )}
         <button
           onClick={() => exportHistoryPDF(store)}
-          className="px-3 py-2.5 rounded-lg bg-surface-2 border border-border text-xs font-display font-semibold text-muted-foreground hover:text-foreground flex items-center gap-1.5"
+          className="px-3 py-1.5 rounded-lg bg-surface-2 border border-border text-[10px] font-display font-semibold text-muted-foreground hover:text-foreground flex flex-col items-center gap-0.5"
           title="Export PDF"
         >
           <FileText className="w-4 h-4" />
+          PDF
         </button>
         <button
           onClick={() => exportHistoryCSV(store)}
-          className="px-3 py-2.5 rounded-lg bg-surface-2 border border-border text-xs font-display font-semibold text-muted-foreground hover:text-foreground flex items-center gap-1.5"
+          className="px-3 py-1.5 rounded-lg bg-surface-2 border border-border text-[10px] font-display font-semibold text-muted-foreground hover:text-foreground flex flex-col items-center gap-0.5"
           title="Export CSV"
         >
           <FileSpreadsheet className="w-4 h-4" />
+          Excel
         </button>
-        {store.sales.length > 0 && (
-          <button onClick={handleClear} className="px-3 py-2.5 rounded-lg bg-destructive/10 text-destructive text-xs font-display font-semibold hover:bg-destructive/20 border border-destructive/20">
-            Clear Sales
-          </button>
-        )}
       </div>
 
       {/* Filter chips */}
@@ -521,7 +595,8 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
             <div
               className="flex-1 min-w-0 cursor-pointer"
               onClick={() => {
-                if (entry.type === 'sale') setViewReceipt(entry.raw as Sale | Sale[]);
+                if (entry.type === 'sale') setViewEntry(sheetItemFor(entry));
+                else if (entry.type === 'expense') setViewEntry({ kind: 'expense', expense: entry.raw as Expense });
                 else if (entry.type === 'restock') {
                   const r = entry.raw as Restock;
                   const batch = r.batchId
@@ -541,13 +616,13 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
                     {recordedByLabel(entry)}{entry.recordedByRole ? ` · ${entry.recordedByRole}` : ''}
                   </span>
                 )}
-                {entry.type === 'sale' && (
+                {entry.type === 'sale' && entry.code && (
                   <span className="text-[9px] font-mono px-1.5 py-0.5 bg-primary/10 text-primary border border-primary/20 rounded font-semibold">
-                    #{entry.id.substring(0, 8).toUpperCase()}
+                    {entry.code}
                   </span>
                 )}
               </div>
-              <p className="text-[10px] text-muted-foreground mt-0.5">{new Date(entry.date).toLocaleString()}</p>
+              <p className="text-[10px] text-muted-foreground mt-0.5">{Number.isFinite(new Date(entry.date).getTime()) ? format(new Date(entry.date), 'EEE d MMM, h:mm a') : ''}</p>
             </div>
             <div className="text-right shrink-0">
               <p className={`font-display font-bold text-sm ${entry.amountColor}`}>
@@ -571,6 +646,28 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
           </p>
         )}
       </div>
+
+      {/* Out of the way, under everything: it reverses every sale, and it sat
+          between the search box and the filters, one slip from a tap. */}
+      {store.sales.length > 0 && (
+        <div className="pt-4 pb-2 text-center">
+          <button onClick={handleClear} className="px-3 py-2 rounded-lg text-destructive text-xs font-display font-semibold hover:bg-destructive/10">
+            Clear all sales
+          </button>
+        </div>
+      )}
+
+      {viewEntry && (
+        <HistoryEntrySheet
+          store={store}
+          item={viewEntry}
+          onClose={() => setViewEntry(null)}
+          onReceipt={viewEntry.kind === 'expense' ? undefined : () => {
+            setViewReceipt(viewEntry.kind === 'laundry' ? viewEntry.sale : viewEntry.sales);
+            setViewEntry(null);
+          }}
+        />
+      )}
 
       {viewReceipt && (
         <SaleReceipt store={store} sale={viewReceipt} onClose={() => setViewReceipt(null)} />

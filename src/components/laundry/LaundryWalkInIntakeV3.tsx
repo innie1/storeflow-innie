@@ -15,7 +15,7 @@ import {
   getLaundryGarmentPrice,
   getLaundryPricingConfig,
 } from '@/lib/laundry-pricing';
-import { recordLaundryPayment, requiredDeposit, settleLaundryPayment } from '@/lib/laundry-money';
+import { checkSplit, recordLaundryPayment, recordSplitLaundryPayment, requiredDeposit, settleLaundryPayment } from '@/lib/laundry-money';
 import CustomerSuggestions from '@/components/CustomerSuggestions';
 import { announceSavedLaundry, createLocalLaundryRecord, laundryIntakeWrite, setLocalLaundryPhone, LAUNDRY_SYNC_CHANGED_EVENT, localLaundryRecordToOrder, syncLaundryRecord, type LocalLaundryRecord } from '@/lib/laundry-offline';
 import { openLaundryWhatsApp, openWhatsAppChooser } from '@/lib/laundry-whatsapp';
@@ -189,6 +189,8 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
   const [paidTouched, setPaidTouched] = useState(false);
   // Cash or transfer. Null until somebody taps: the likely one is lit meanwhile.
   const [paidBy, setPaidBy] = useState<CounterMethod | null>(null);
+  /** The cash part when the customer paid some cash and the rest by transfer; null when it was one or the other. */
+  const [splitCash, setSplitCash] = useState<string | null>(null);
   const [customerName, setCustomerName] = useState('');
   const [customerPhone, setCustomerPhone] = useState('');
   const [customerAddress, setCustomerAddress] = useState('');
@@ -374,6 +376,7 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
     // promisedTouched stay untouched until the merchant changes them.
     setPaidNow('');
     setPaidBy(null);
+    setSplitCash(null);
     setPaidTouched(false);
     setShowSuggestions(false);
     setAskingNumber(false);
@@ -496,6 +499,8 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
     if (clean.length === 0) return showToast('Record at least one item of clothing', 'error');
     if (isCountedUnit(pricing) && !(billingQty > 0)) return showToast('Enter the laundry quantity', 'error');
     if (!Number.isFinite(total) || total < 0) return showToast('Enter a valid total price', 'error');
+    const split = splitCash !== null && Number(paidNow) > 0 ? checkSplit(total, Number(paidNow) || 0, Number(splitCash) || 0) : null;
+    if (split?.error) return showToast(split.error, 'error');
 
     const pricedGarments = pricing === 'per_piece'
       ? clean.map(item => {
@@ -600,7 +605,7 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
         ...attribution(currentUser),
       }, false);
 
-      nextStore = recordLaundryPayment(nextStore, {
+      const paymentFor = {
         clientRef: localRecord.clientRef,
         tagCode: localRecord.tagCode,
         customerId,
@@ -609,12 +614,18 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
         serviceId: String(selectedService.id),
         serviceName: selectedService.name,
         total,
-        amountPaid: payment.tendered,
-        method: payment.change > 0 ? 'cash' : paidBy || likelyMethod(store, { customerId, phone }),
         promisedFor,
         takenBy: currentUser?.name,
         takenByRole: currentUser?.role,
-      });
+      };
+      nextStore = split
+        // Some cash, the rest by transfer: each part booked under its own method.
+        ? recordSplitLaundryPayment(nextStore, { ...paymentFor, cash: Number(splitCash) || 0, transfer: split.transfer })
+        : recordLaundryPayment(nextStore, {
+            ...paymentFor,
+            amountPaid: payment.tendered,
+            method: payment.change > 0 ? 'cash' : paidBy || likelyMethod(store, { customerId, phone }),
+          });
 
       const crossed = checkNewMilestone(nextStore);
       if (crossed) {
@@ -1156,22 +1167,49 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
                 const fee = fulfillment === 'walk_in' ? 0 : Math.max(0, Number(deliveryFee) || 0);
                 const gaveChange = settleLaundryPayment(totalWithDelivery(Number(totalPrice) || 0, fee), Number(paidNow) || 0).change > 0;
                 // Change given is cash and nothing is asked; otherwise the likely one is lit.
-                const lit: CounterMethod = gaveChange ? 'cash' : paidBy || likelyMethod(store, { phone: customerPhone });
+                const splitting = splitCash !== null;
+                const lit: CounterMethod | null = splitting ? null : gaveChange ? 'cash' : paidBy || likelyMethod(store, { phone: customerPhone });
+                const split = splitting ? checkSplit(totalWithDelivery(Number(totalPrice) || 0, fee), Number(paidNow) || 0, Number(splitCash) || 0) : null;
+                const pill = (on: boolean) => `h-9 px-3 rounded-xl text-xs font-display font-bold border disabled:opacity-40 ${on ? 'bg-primary/15 text-primary border-primary/40' : 'bg-surface-2 text-muted-foreground border-border'}`;
                 return (
-                  <div className="flex items-center gap-2" data-paid-by>
-                    <span className="text-[10px] uppercase font-black text-muted-foreground">Paid by</span>
-                    {(['cash', 'transfer'] as const).map(method => (
+                  <div className="space-y-2" data-paid-by>
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[10px] uppercase font-black text-muted-foreground">Paid by</span>
+                      {(['cash', 'transfer'] as const).map(method => (
+                        <button
+                          key={method}
+                          type="button"
+                          disabled={gaveChange && method === 'transfer'}
+                          aria-pressed={lit === method}
+                          onClick={() => { setPaidBy(method); setSplitCash(null); }}
+                          className={pill(lit === method)}
+                        >
+                          {methodLabel(method)}
+                        </button>
+                      ))}
+                      {/* Some in cash, the rest sent: each part goes where it went. */}
                       <button
-                        key={method}
                         type="button"
-                        disabled={gaveChange && method === 'transfer'}
-                        aria-pressed={lit === method}
-                        onClick={() => setPaidBy(method)}
-                        className={`h-9 px-3 rounded-xl text-xs font-display font-bold border disabled:opacity-40 ${lit === method ? 'bg-primary/15 text-primary border-primary/40' : 'bg-surface-2 text-muted-foreground border-border'}`}
+                        aria-pressed={splitting}
+                        onClick={() => setSplitCash(current => current === null ? '' : current)}
+                        className={pill(splitting)}
                       >
-                        {methodLabel(method)}
+                        Cash + transfer
                       </button>
-                    ))}
+                    </div>
+                    {splitting && (
+                      <div className="grid grid-cols-2 gap-2" data-split>
+                        <label className="rounded-xl border border-border bg-surface-2 px-3 py-1.5">
+                          <span className="block text-[10px] text-muted-foreground">Cash</span>
+                          <span className="flex items-center gap-1"><span className="font-black text-sm">₦</span><input inputMode="numeric" value={splitCash} onChange={event => setSplitCash(event.target.value.replace(/[^0-9]/g, ''))} placeholder="0" aria-label="Cash part" className="w-full bg-transparent outline-none text-sm font-bold" /></span>
+                        </label>
+                        <div className="rounded-xl border border-border bg-surface-2/50 px-3 py-1.5">
+                          <span className="block text-[10px] text-muted-foreground">Transfer (worked out)</span>
+                          <span className="text-sm font-bold">₦{(split?.transfer || 0).toLocaleString()}</span>
+                        </div>
+                        {split?.error && <p className="col-span-2 text-[10px] text-destructive font-bold">{split.error}</p>}
+                      </div>
+                    )}
                   </div>
                 );
               })()}
@@ -1182,7 +1220,7 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
                 if (deposit > 0 && payment.applied < deposit) return <p className="text-[10px] text-destructive font-bold">This shop asks for ₦{deposit.toLocaleString()} before clothes are left.</p>;
                 if (payment.change > 0) return <p className="text-[10px] text-emerald-500 font-bold">Customer gave ₦{payment.tendered.toLocaleString()} — give ₦{payment.change.toLocaleString()} change.</p>;
                 if (payment.balance > 0) return <p className="text-[10px] text-amber-500 font-bold">₦{payment.balance.toLocaleString()} to pay on collection.</p>;
-                if (price > 0) return <p className="text-[10px] text-emerald-500 font-bold">Paid in full.</p>;
+                if (price > 0) return <p className="text-[10px] text-emerald-500 font-bold">Paid in full{splitCash !== null && !checkSplit(price, Number(paidNow) || 0, Number(splitCash) || 0).error ? `: ₦${(Number(splitCash) || 0).toLocaleString()} cash, ₦${checkSplit(price, Number(paidNow) || 0, Number(splitCash) || 0).transfer.toLocaleString()} transfer` : ''}.</p>;
                 return null;
               })()}
             </section>

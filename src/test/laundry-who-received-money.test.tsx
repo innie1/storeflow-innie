@@ -61,7 +61,9 @@ describe('who received the money', () => {
   });
 
   it('is what the counter and intake both record', () => {
-    expect(readSource('src/components/laundry/LaundryWorkspace.tsx')).toMatch(/laterPayment: true,\s+method,\s+takenBy: currentUser\?\.name,/);
+    expect(readSource('src/components/laundry/LaundryWorkspace.tsx')).toMatch(/laterPayment: true,\s+takenBy: currentUser\?\.name,/);
+    // Cash, transfer, or both: every way the counter takes money carries who took it.
+    expect(readSource('src/components/laundry/LaundryWorkspace.tsx')).toMatch(/recordSplitLaundryPayment\(store, \{ \.\.\.paymentFor,[\s\S]*?recordLaundryPayment\(store, \{ \.\.\.paymentFor, amountPaid: record\.balance, method \}\)/);
     expect(readSource('src/components/laundry/LaundryWalkInIntakeV3.tsx')).toMatch(/promisedFor,\s+takenBy: currentUser\?\.name,/);
   });
 });
