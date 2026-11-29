@@ -1,5 +1,4 @@
 import type { Customer, PendingPayment, PaymentMethod, Product, StoreData } from '@/types/store';
-import { supabase } from '@/integrations/supabase/client';
 import {
   createFlowMessageOrder,
   flowOrderKind,
@@ -620,67 +619,13 @@ function detailsPayload(draft: FlowConversationOrderDraft) {
   };
 }
 
-function isUuid(value: unknown): value is string {
-  return typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
-}
-
-async function resolveStoreUuid(store: StoreData): Promise<string> {
-  if (isUuid(store.id)) return store.id;
-  const client: any = supabase;
-  for (const [column, value] of [['access_code', store.accessCode], ['store_id', store.storeId]] as Array<[string, string | undefined]>) {
-    if (!value) continue;
-    const { data, error } = await client.from('stores').select('id').eq(column, value).maybeSingle();
-    if (!error && data?.id) return data.id;
-  }
-  throw new Error('Store is not fully synced to the cloud yet. Try again in a moment.');
-}
-
-function rpcItems(items: FlowMessageOrderItem[]) {
-  return items.map(item => ({
-    product_id: item.productId,
-    offering_id: item.productId,
-    item_name: item.label,
-    item_kind: item.itemKind,
-    quantity: item.quantity,
-    price: item.unitPrice,
-    unit: item.unit || null,
-    metadata: item.metadata || {},
-    options: {},
-  }));
-}
-
 export async function createFlowConversationOrder(store: StoreData, draft: FlowConversationOrderDraft): Promise<CreatedFlowOrder & { flow_details?: any }> {
   if (!supportsFlowMessageOrders(store)) throw new Error('This business type does not use customer orders.');
   const missing = nextFlowDraftQuestion(draft);
   if (missing) throw new Error(missing);
-  const client: any = supabase;
-  const storeId = await resolveStoreUuid(store);
   const details = detailsPayload(draft);
-  const notes = JSON.stringify({ source: 'flow_message', transcript: draft.rawText, createdBy: 'Flow', ...details });
-  const rpc = await client.rpc('merchant_create_flow_message_order', {
-    p_store_id: storeId,
-    p_customer_name: draft.customerName.trim(),
-    p_customer_phone: draft.customerPhone.trim(),
-    p_items: rpcItems(draft.items),
-    p_order_number: null,
-    p_notes: notes,
-    p_business_type: resolveBusinessType(store),
-    p_order_kind: flowOrderKind(store, draft.items),
-    p_details: details,
-  });
-  if (!rpc.error && rpc.data) return { ...(rpc.data as CreatedFlowOrder), flow_details: details };
-
-  const code = String(rpc.error?.code || '');
-  const message = String(rpc.error?.message || '');
-  if (!['PGRST202', '42883'].includes(code) && !/could not find.*merchant_create_flow_message_order/i.test(message)) {
-    throw new Error(message || 'Could not create the order.');
-  }
-
-  const order = await createFlowMessageOrder(store, draft);
-  try {
-    await client.from('orders').update({ notes, service_metadata: details }).eq('id', order.id);
-  } catch { /* backward-compatible best effort only */ }
-  return { ...order, flow_details: details };
+  const order = await createFlowMessageOrder(store, draft, details);
+  return { ...order, flow_details: order.service_metadata || details };
 }
 
 export function formatFlowConversationReceipt(store: StoreData, order: CreatedFlowOrder, draft: FlowConversationOrderDraft): string {

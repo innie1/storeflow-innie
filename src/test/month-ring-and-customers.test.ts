@@ -202,8 +202,8 @@ describe('everybody the counter names goes in the book', () => {
      * dropped what was owed for it. The bundle lives in its own store, so
      * everything on screen still looked right.
      */
-    expect(intake).toContain('saveStore(nextStore);');
-    expect(intake.indexOf('saveStore(nextStore);')).toBeGreaterThan(intake.indexOf('nextStore = recordLaundryPayment('));
+    expect(intake).toContain('await saveStoreDurably(nextStore, { pairedWrite: laundryIntakeWrite(localRecord) });');
+    expect(intake.indexOf('await saveStoreDurably(nextStore, { pairedWrite: laundryIntakeWrite(localRecord) });')).toBeGreaterThan(intake.indexOf('nextStore = recordLaundryPayment('));
   });
 
   it('lets a pick beat any matching the app could do', () => {

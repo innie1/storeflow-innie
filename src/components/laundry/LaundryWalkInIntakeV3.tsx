@@ -6,7 +6,7 @@ import { checkNewMilestone, markMilestoneReached, type MilestoneDef } from '@/li
 import MilestoneCelebration from '@/components/MilestoneCelebration';
 import QRCode from 'qrcode';
 import type { StoreData } from '@/types/store';
-import { matchCustomer, addCustomer, updateCustomer, saveStore } from '@/lib/store-data';
+import { matchCustomer, addCustomer, updateCustomer, saveStoreDurably } from '@/lib/store-data';
 import { isInCustomerBook, knownCustomers } from '@/lib/customer-directory';
 import { getServicePricingLabel, getStoredServicePricing } from '@/lib/service-pricing';
 import { countLaundryPieces, sanitizeGarmentSelections, summarizeLaundryGarments, type LaundryGarmentSelection } from '@/lib/laundry-intake';
@@ -17,7 +17,7 @@ import {
 } from '@/lib/laundry-pricing';
 import { recordLaundryPayment, requiredDeposit, settleLaundryPayment } from '@/lib/laundry-money';
 import CustomerSuggestions from '@/components/CustomerSuggestions';
-import { createLocalLaundryRecord, setLocalLaundryPhone, LAUNDRY_SYNC_CHANGED_EVENT, localLaundryRecordToOrder, syncLaundryRecord, type LocalLaundryRecord } from '@/lib/laundry-offline';
+import { announceSavedLaundry, createLocalLaundryRecord, laundryIntakeWrite, setLocalLaundryPhone, LAUNDRY_SYNC_CHANGED_EVENT, localLaundryRecordToOrder, syncLaundryRecord, type LocalLaundryRecord } from '@/lib/laundry-offline';
 import { openLaundryWhatsApp, openWhatsAppChooser } from '@/lib/laundry-whatsapp';
 import { showToast } from '@/components/Toast';
 import ContactPickButton from '@/components/ContactPickButton';
@@ -598,15 +598,7 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
         // Kept when the price typed is under the price list, so the owner sees it.
         listPrice: totalWithDelivery(calculated.total, fee),
         ...attribution(currentUser),
-      });
-
-      reassignLaundryPhotos(draftRef, localRecord.clientRef).catch(() => {});
-      onRecorded?.(localRecord.clientRef);
-      if (activeHours) {
-        recordDueChoice(accessCode, activeHours);
-        // Also the default the merchant simply accepted without tapping.
-        rememberLastDue(accessCode, activeHours);
-      }
+      }, false);
 
       nextStore = recordLaundryPayment(nextStore, {
         clientRef: localRecord.clientRef,
@@ -627,13 +619,20 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
       const crossed = checkNewMilestone(nextStore);
       if (crossed) {
         nextStore = markMilestoneReached(nextStore, crossed.id);
-        setMilestone(crossed);
       }
 
-      saveStore(nextStore);
+      await saveStoreDurably(nextStore, { pairedWrite: laundryIntakeWrite(localRecord) });
+      announceSavedLaundry();
       onUpdate(nextStore);
       setCreatedPayment(payment);
       setCreated(localRecord);
+      if (crossed) setMilestone(crossed);
+      reassignLaundryPhotos(draftRef, localRecord.clientRef).catch(() => {});
+      onRecorded?.(localRecord.clientRef);
+      if (activeHours) {
+        recordDueChoice(accessCode, activeHours);
+        rememberLastDue(accessCode, activeHours);
+      }
       /*
        * The setup guide opened this form for a practice run, and the merchant
        * switched it to a real customer and saved. That is walking through it,
@@ -684,7 +683,7 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
     }
   };
 
-  const saveNumberAndSend = () => {
+  const saveNumberAndSend = async () => {
     if (!created) return;
     const typed = lateNumber.trim();
     if (!validPhone(typed)) {
@@ -708,7 +707,12 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
           ? { ...payment, customerPhone: typed }
           : payment),
     };
-    saveStore(next);
+    try {
+      await saveStoreDurably(next);
+    } catch {
+      showToast('The number could not be saved on this phone.', 'error');
+      return;
+    }
     onUpdate(next);
 
     setAskingNumber(false);

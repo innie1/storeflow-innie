@@ -60,6 +60,8 @@ describe('Flow laundry local-first creation', () => {
     expect(draft.total).toBe(1500);
 
     const order = await createFlowConversationOrder(store, draft);
+    const retried = await createFlowConversationOrder(store, { ...draft });
+    expect(retried.id).toBe(order.id);
     const records = getLocalLaundryRecords(store.accessCode);
 
     expect(records).toHaveLength(1);

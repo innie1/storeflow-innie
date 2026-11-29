@@ -54,6 +54,7 @@ import {
   WORKER_PASS_RENEWED_EVENT,
 } from '@/lib/staff-session';
 import { collectStaffRecords } from '@/lib/staff-records';
+import { saveStoreDurably } from '@/lib/store-data/load-save';
 import { resumeWorkerLaundry } from '@/lib/laundry-offline';
 import { DEVICE_WATCH_MS, noticeNewDeviceRequests, storeRefOf } from '@/lib/device-request-watch';
 import { clearInvite, listDevices, normaliseStoreRef, pendingInvite } from '@/lib/staff-join';
@@ -162,8 +163,10 @@ export function useIndexScreen() {
       collecting = true;
       try {
         if (!(await hasCloudSession()) || stopped) return;
-        await collectStaffRecords(current, updated => {
-          saveStore(updated);
+        await collectStaffRecords(current, async updated => {
+          const prior = latestStore.current;
+          await saveStoreDurably(updated);
+          if (stopped || latestStore.current !== prior) throw new Error('Shop changed while staff records were saved. Retrying with the latest copy.');
           latestStore.current = updated;
           setStore(updated);
         }, () => stopped ? null : latestStore.current);

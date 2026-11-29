@@ -18,6 +18,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "npm:@supabase/supabase-js@2";
 import webpush from "npm:web-push@3.6.7";
+import { classifyReminderDelivery, reminderIsComplete } from "./delivery.ts";
 
 const supabaseUrl = Deno.env.get("SUPABASE_URL")!;
 const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -35,26 +36,19 @@ interface PushTarget {
   auth: string;
 }
 
-async function sendAndCleanup(supabase: any, subs: PushTarget[], payload: string): Promise<number> {
-  if (!subs || subs.length === 0) return 0;
+async function sendAndCleanup(supabase: any, subs: PushTarget[], payload: string): Promise<{ sent: string[]; pending: number }> {
+  if (!subs.length) return { sent: [], pending: 0 };
   const results = await Promise.allSettled(
     subs.map((sub) =>
-      webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload)
+      webpush.sendNotification({ endpoint: sub.endpoint, keys: { p256dh: sub.p256dh, auth: sub.auth } }, payload, { timeout: 5000 })
     )
   );
-  const deadIds: string[] = [];
-  let sent = 0;
-  results.forEach((r, i) => {
-    if (r.status === "fulfilled") sent++;
-    else {
-      const code = (r.reason as any)?.statusCode || (r.reason as any)?.status;
-      if (code === 404 || code === 410) deadIds.push(subs[i].id);
-    }
-  });
-  if (deadIds.length > 0) {
-    await supabase.from("push_subscriptions").delete().in("id", deadIds);
+  const result = classifyReminderDelivery(subs, results);
+  if (result.expired.length) {
+    const { error } = await supabase.from("push_subscriptions").delete().in("id", result.expired);
+    if (error) console.warn("Could not remove expired reminder subscriptions", error.code);
   }
-  return sent;
+  return result;
 }
 
 Deno.serve(async (_req: Request) => {
@@ -78,6 +72,7 @@ Deno.serve(async (_req: Request) => {
     }
 
     let notifiedCount = 0;
+    let pendingDeliveries = 0;
     const subsCache: Record<string, PushTarget[]> = {};
 
     for (const order of orders || []) {
@@ -102,10 +97,11 @@ Deno.serve(async (_req: Request) => {
       if (!stage) continue;
 
       if (!subsCache[order.store_id]) {
-        const { data: subs } = await supabase
+        const { data: subs, error: subscriptionError } = await supabase
           .from("push_subscriptions")
           .select("id, endpoint, p256dh, auth")
           .eq("store_id", order.store_id);
+        if (subscriptionError) throw subscriptionError;
         subsCache[order.store_id] = subs || [];
       }
       const subs = subsCache[order.store_id];
@@ -136,17 +132,30 @@ Deno.serve(async (_req: Request) => {
         priority: stage === "passed" ? "critical" : "normal",
       });
 
-      if (subs.length > 0) {
-        await sendAndCleanup(supabase, subs, payload);
+      if (!subs.length) continue;
+      const { data: delivered, error: readError } = await supabase.from("order_reminder_deliveries")
+        .select("subscription_id").eq("order_id", order.id).eq("stage", stage);
+      if (readError) throw readError;
+      const deliveredIds = new Set((delivered || []).map(row => row.subscription_id));
+      const result = await sendAndCleanup(supabase, subs.filter(sub => !deliveredIds.has(sub.id)), payload);
+      if (result.sent.length) {
+        const { error: receiptError } = await supabase.from("order_reminder_deliveries").upsert(
+          result.sent.map(subscription_id => ({ order_id: order.id, stage, subscription_id })),
+          { ignoreDuplicates: true },
+        );
+        if (receiptError) throw receiptError;
       }
+      pendingDeliveries += result.pending;
+      if (!reminderIsComplete(deliveredIds.size, result)) continue;
 
       const updateField = stage === "stale" ? "notified_stale" : stage === "approaching" ? "notified_deadline_approaching" : "notified_deadline_passed";
-      await supabase.from("orders").update({ [updateField]: true }).eq("id", order.id);
+      const { error: flagError } = await supabase.from("orders").update({ [updateField]: true }).eq("id", order.id);
+      if (flagError) throw flagError;
 
       notifiedCount++;
     }
 
-    return new Response(JSON.stringify({ checked: (orders || []).length, notified: notifiedCount }), {
+    return new Response(JSON.stringify({ checked: (orders || []).length, notified: notifiedCount, pendingDeliveries }), {
       status: 200,
       headers: { "Content-Type": "application/json" },
     });

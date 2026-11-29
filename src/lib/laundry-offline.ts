@@ -174,6 +174,7 @@ function writeServiceChanges(changes: ServiceChange[] | undefined): Record<strin
 
 export interface NewLocalLaundryRecord {
   accessCode: string;
+  clientRef?: string;
   /** Which customer, when the counter picked or created one. */
   customerId?: string;
   customerName: string;
@@ -258,10 +259,21 @@ export function getLocalLaundryRecords(accessCode: string): LocalLaundryRecord[]
  */
 function writeLocalLaundryRecords(accessCode: string, records: LocalLaundryRecord[], announce = true): void {
   if (typeof localStorage === 'undefined') return;
-  let synced = 0;
-  const retained = records.filter(record => record.syncStatus !== 'synced' || ++synced <= 1000);
-  shopStorage.setItem(laundryLocalStorageKey(accessCode), JSON.stringify(retained));
+  shopStorage.setItem(laundryLocalStorageKey(accessCode), serializeLaundryRecords(records));
   if (announce) emit(LAUNDRY_LOCAL_CHANGED_EVENT);
+}
+
+function serializeLaundryRecords(records: LocalLaundryRecord[]): string {
+  let synced = 0;
+  return JSON.stringify(records.filter(record => record.syncStatus !== 'synced' || ++synced <= 1000));
+}
+
+export function laundryIntakeWrite(record: LocalLaundryRecord): readonly [string, string] {
+  return [laundryLocalStorageKey(record.accessCode), serializeLaundryRecords([record, ...getLocalLaundryRecords(record.accessCode)])];
+}
+
+export function announceSavedLaundry(): void {
+  emit(LAUNDRY_LOCAL_CHANGED_EVENT);
 }
 
 function makeClientRef(): string {
@@ -300,7 +312,7 @@ export function cleanCollectors(list: LaundryCollector[] | undefined): LaundryCo
   return kept.length ? kept : undefined;
 }
 
-export function createLocalLaundryRecord(input: NewLocalLaundryRecord): LocalLaundryRecord {
+export function createLocalLaundryRecord(input: NewLocalLaundryRecord, persist = true): LocalLaundryRecord {
   const accessCode = normalizeAccessCode(input.accessCode);
   const customerName = input.customerName.trim();
   const customerPhone = input.customerPhone.trim();
@@ -320,7 +332,7 @@ export function createLocalLaundryRecord(input: NewLocalLaundryRecord): LocalLau
   const existing = getLocalLaundryRecords(accessCode);
   const now = new Date().toISOString();
   const record: LocalLaundryRecord = {
-    clientRef: makeClientRef(),
+    clientRef: input.clientRef || makeClientRef(),
     accessCode,
     tagCode: uniqueLocalTag(existing),
     customerId: (input.customerId || '').trim() || undefined,
@@ -359,7 +371,7 @@ export function createLocalLaundryRecord(input: NewLocalLaundryRecord): LocalLau
     ...(Number(input.listPrice) > Math.max(0, Number(input.total) || 0) ? { listPrice: Number(input.listPrice) } : {}),
   };
 
-  writeLocalLaundryRecords(accessCode, [record, ...existing]);
+  if (persist) writeLocalLaundryRecords(accessCode, [record, ...existing]);
   return record;
 }
 
@@ -444,9 +456,7 @@ export function getLocalLaundryRecord(accessCode: string, clientRef: string): Lo
   return getLocalLaundryRecords(accessCode).find(record => record.clientRef === clientRef) || null;
 }
 
-export function setLocalLaundryStage(accessCode: string, clientRef: string, stage: LaundryWorkflowStage): LocalLaundryRecord | null {
-  if (!isLaundryWorkflowStage(stage)) return null;
-  const existing = getLocalLaundryRecord(accessCode, clientRef);
+function localLaundryStageUpdate(existing: LocalLaundryRecord, stage: LaundryWorkflowStage): Partial<LocalLaundryRecord> {
   const at = new Date().toISOString();
   // Who moved it, kept on the bundle so the timeline can name them even
   // before the cloud has it. Setting the stage it already has adds nothing.
@@ -455,13 +465,13 @@ export function setLocalLaundryStage(accessCode: string, clientRef: string, stag
   const stageHistory = existing && existing.workflowStage === stage
     ? history
     : [...history, { stage, at, by: actor.name, role: actor.role }].slice(-30);
-  return updateLocalRecord(accessCode, clientRef, {
-    workflowStage: stage,
-    stageUpdatedAt: at,
-    stageHistory,
-    syncStatus: 'pending',
-    lastSyncError: undefined,
-  });
+  return { workflowStage: stage, stageUpdatedAt: at, stageHistory, syncStatus: 'pending', lastSyncError: undefined };
+}
+
+export function setLocalLaundryStage(accessCode: string, clientRef: string, stage: LaundryWorkflowStage): LocalLaundryRecord | null {
+  const existing = getLocalLaundryRecord(accessCode, clientRef);
+  if (!existing || !isLaundryWorkflowStage(stage)) return null;
+  return updateLocalRecord(accessCode, clientRef, localLaundryStageUpdate(existing, stage));
 }
 
 /**
@@ -966,7 +976,15 @@ export async function updateLaundryOrderStage(
 
   const local = getLocalLaundryRecord(accessCode, clientRef);
   if (local) {
-    setLocalLaundryStage(accessCode, clientRef, stage);
+    const updated = { ...local, ...localLaundryStageUpdate(local, stage) };
+    const records = getLocalLaundryRecords(accessCode).map(record => record.clientRef === clientRef ? updated : record);
+    try {
+      await shopStorage.setItemDurably(laundryLocalStorageKey(accessCode), serializeLaundryRecords(records));
+    } catch {
+      return false;
+    }
+    emit(LAUNDRY_LOCAL_CHANGED_EVENT, updated);
+    emit(LAUNDRY_SYNC_CHANGED_EVENT, updated);
     syncLaundryRecord(accessCode, clientRef).catch(() => {});
     return true;
   }

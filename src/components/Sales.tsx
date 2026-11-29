@@ -526,7 +526,8 @@ export default function Sales({ store, onUpdate, managerSettings, isActive = tru
         });
       }
     }
-    showToast(result.pending ? `Saved as pending · balance ₦${result.pending.balance.toLocaleString()}` : `Sale complete — ₦${result.total.toLocaleString()}`);
+    showToast(result.pendingSync ? 'Sale saved on this phone · waiting to sync'
+      : result.pending ? `Saved as pending · balance ₦${result.pending.balance.toLocaleString()}` : `Sale complete — ₦${result.total.toLocaleString()}`);
     setCart([]); setCheckoutOpen(false);
   };
 

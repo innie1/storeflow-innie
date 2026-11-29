@@ -3,7 +3,7 @@ import { StoreData, DEFAULT_MANAGER_SETTINGS, SavingsGoal } from '@/types/store'
 import { backfillAttribution } from '@/lib/attribution-backfill';
 import { fileExpensesByName } from '@/lib/expense-names';
 import { backfillCustomerBook } from '@/lib/customer-backfill';
-import { createAutoBackupSnapshot } from '@/lib/backup-system';
+import { scheduleAutoBackup } from '@/lib/backup-system';
 import { TRASH_RETENTION_MS, STORE_PREFIX } from './keys';
 import { syncProductPerformance } from './inventory-movements';
 import { generateId, generateStoreUniqueCode, ensureStoreId } from './ids';
@@ -411,13 +411,7 @@ function warnStorageFull(): void {
 
 export function saveStore(store: StoreData, options?: { skipCloudSync?: boolean; cloudBase?: StoreData }): void {
   const before = options?.cloudBase ? JSON.stringify(options.cloudBase) : typeof localStorage !== 'undefined' ? shopStorage.getItem(STORE_PREFIX + store.accessCode) : null;
-  const synced = syncStoreData(store);
-  const scheduled = runScheduledSavingsDeduction(synced);
-  Object.assign(store, scheduled);
-
-  const cutoff = Date.now() - TRASH_RETENTION_MS;
-  const trash = (store.trash || []).filter(t => new Date(t.deletedAt).getTime() > cutoff);
-  store.trash = trash;
+  prepareStoreSave(store);
 
   if (typeof localStorage !== 'undefined' && typeof localStorage.setItem === 'function') {
     try {
@@ -434,13 +428,38 @@ export function saveStore(store: StoreData, options?: { skipCloudSync?: boolean;
       throw error;
     }
   }
-  if (store.managerSettings?.autoBackupsEnabled !== false) {
-    createAutoBackupSnapshot().catch(() => {});
-  }
+  afterStoreSave(store, before ? JSON.parse(before) : undefined, options?.skipCloudSync);
+}
 
-  // Never for a worker's slim copy: it is not the shop, and sending it as the
-  // shop would overwrite the owner's records with a copy missing most of them.
-  if (!options?.skipCloudSync && !store.staffDevice && (store.storeId || store.managerSettings?.multiDeviceSync)) {
-    queueStoreSync(store, before ? JSON.parse(before) : undefined);
+function prepareStoreSave(store: StoreData): void {
+  Object.assign(store, runScheduledSavingsDeduction(syncStoreData(store)));
+  const cutoff = Date.now() - TRASH_RETENTION_MS;
+  store.trash = (store.trash || []).filter(item => new Date(item.deletedAt).getTime() > cutoff);
+}
+
+function afterStoreSave(store: StoreData, before?: StoreData, skipCloudSync?: boolean): void {
+  if (store.managerSettings?.autoBackupsEnabled !== false) scheduleAutoBackup();
+  if (!skipCloudSync && !store.staffDevice && (store.storeId || store.managerSettings?.multiDeviceSync)) {
+    queueStoreSync(store, before);
   }
+}
+
+/** Counter and sync entry points wait for the local write before continuing. */
+export async function saveStoreDurably(store: StoreData, options?: {
+  skipCloudSync?: boolean;
+  cloudBase?: StoreData;
+  pairedWrite?: readonly [string, string];
+}): Promise<void> {
+  const key = STORE_PREFIX + store.accessCode;
+  const before = shopStorage.getItem(key);
+  prepareStoreSave(store);
+  try {
+    const value = JSON.stringify(store);
+    if (options?.pairedWrite) await shopStorage.setItemsDurably([[key, value], options.pairedWrite]);
+    else await shopStorage.setItemDurably(key, value);
+  } catch (error) {
+    warnStorageFull();
+    throw error;
+  }
+  afterStoreSave(store, options?.cloudBase || (before ? JSON.parse(before) : undefined), options?.skipCloudSync);
 }

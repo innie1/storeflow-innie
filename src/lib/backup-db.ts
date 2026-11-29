@@ -51,8 +51,9 @@ export async function saveLocalBackup(
     const store = transaction.objectStore(transaction.objectStoreNames[0]);
     const request = store.put(backup);
 
-    request.onsuccess = () => resolve(backup);
-    request.onerror = () => reject(request.error);
+    transaction.oncomplete = () => { db.close(); resolve(backup); };
+    transaction.onerror = () => { db.close(); reject(transaction.error || request.error); };
+    transaction.onabort = () => { db.close(); reject(transaction.error || new Error('Backup write cancelled.')); };
   });
 }
 

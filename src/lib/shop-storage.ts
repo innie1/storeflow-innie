@@ -28,6 +28,7 @@ export interface SpillBackend {
   /** Every entry, a null value being one that was moved here and then removed. */
   all(): Promise<[string, string | null][]>;
   put(key: string, value: string | null): Promise<void>;
+  putMany?(entries: readonly (readonly [string, string | null])[]): Promise<void>;
 }
 
 const MARKER_KEY = 'storeflow_spilled_keys';
@@ -44,6 +45,7 @@ const moved = new Map<string, string>();
 const sticky = new Set<string>();
 /** The newest write per key, so an older one finishing late changes nothing. */
 const writeTurn = new Map<string, number>();
+const pendingWrites = new Map<string, Promise<void>>();
 let onWriteFailure: ((key: string, error: unknown) => void) | null = null;
 let channel: BroadcastChannel | null = null;
 
@@ -79,14 +81,19 @@ function writeThrough(key: string, value: string | null): void {
   const turn = (writeTurn.get(key) || 0) + 1;
   writeTurn.set(key, turn);
   if (!backend) return;
-  backend.put(key, value).then(() => {
+  const write = backend.put(key, value).then(() => {
     // Only now is the small store's copy surplus: until the large store has
     // the entry, that older copy is the one a sudden close would fall back on.
     try { small()?.removeItem(key); } catch { /* it is skipped on the next start instead */ }
     if (writeTurn.get(key) === turn) writeMarkers();
   }).catch(error => {
     if (writeTurn.get(key) === turn) onWriteFailure?.(key, error);
+    throw error;
   });
+  pendingWrites.set(key, write);
+  void write.then(() => {
+    if (pendingWrites.get(key) === write) pendingWrites.delete(key);
+  }, () => { /* A caller waiting for this key must see the failed write. */ });
 }
 
 function move(key: string, value: string): void {
@@ -94,7 +101,11 @@ function move(key: string, value: string): void {
   sticky.add(key);
   moved.set(key, value);
   writeThrough(key, value);
-  tell(key, value);
+  const write = pendingWrites.get(key);
+  const turn = writeTurn.get(key);
+  void write?.then(() => {
+    if (writeTurn.get(key) === turn) tell(key, value);
+  }, () => {});
   // Ask the browser not to clear this app's data when the phone runs low.
   // It may say no; nothing here depends on the answer.
   if (first) { try { void navigator.storage?.persist?.().catch(() => {}); } catch { /* not offered */ } }
@@ -107,7 +118,7 @@ export const shopStorage = {
   },
 
   setItem(key: string, value: string): void {
-    if (sticky.has(key)) { move(key, value); return; }
+    if (sticky.has(key) || pendingWrites.has(key)) { move(key, value); return; }
     const store = small();
     if (!store) return;
     try {
@@ -116,6 +127,95 @@ export const shopStorage = {
       // With nowhere larger to put it, this is the failure it always was.
       if (!isStorageFullError(error) || state !== 'ready' || !backend) throw error;
       move(key, value);
+    }
+  },
+
+  /** Wait for the latest write, including a newer write queued while we waited. */
+  async flush(key: string): Promise<void> {
+    let write = pendingWrites.get(key);
+    while (write) {
+      await write;
+      const next = pendingWrites.get(key);
+      if (next === write) return;
+      write = next;
+    }
+  },
+
+  async setItemDurably(key: string, value: string): Promise<void> {
+    const storage = small();
+    if (backend?.putMany) {
+      if (storage && !sticky.has(key) && !pendingWrites.has(key)) {
+        try {
+          storage.setItem(key, value);
+          return;
+        } catch (error) {
+          if (!isStorageFullError(error)) throw error;
+        }
+      }
+      await this.setItemsDurably([[key, value]]);
+      return;
+    }
+    if (!storage && !backend) throw new Error('Phone storage is unavailable.');
+    const previous = this.getItem(key);
+    const wasMoved = sticky.has(key);
+    this.setItem(key, value);
+    const turn = writeTurn.get(key);
+    try {
+      await this.flush(key);
+    } catch (error) {
+      // If nothing newer was saved, show the last durable copy again.
+      if (writeTurn.get(key) === turn) {
+        pendingWrites.delete(key);
+        if (!wasMoved) sticky.delete(key);
+        if (!wasMoved || previous === null) moved.delete(key);
+        else moved.set(key, previous);
+      }
+      throw error;
+    }
+  },
+
+  /** Persist an intake and its payment in one transaction when IndexedDB is available. */
+  async setItemsDurably(entries: readonly (readonly [string, string])[]): Promise<void> {
+    if (backend?.putMany) {
+      // The new complete batch can replace earlier failed writes to these keys.
+      await Promise.allSettled(entries.map(([key]) => this.flush(key)));
+      const turns = entries.map(([key]) => {
+        const turn = (writeTurn.get(key) || 0) + 1;
+        writeTurn.set(key, turn);
+        return turn;
+      });
+      const write = backend.putMany(entries);
+      for (const [key] of entries) pendingWrites.set(key, write);
+      try {
+        await write;
+        const firstMove = entries.some(([key]) => !sticky.has(key));
+        entries.forEach(([key, value], i) => {
+          if (writeTurn.get(key) !== turns[i]) return;
+          sticky.add(key);
+          moved.set(key, value);
+          try { small()?.removeItem(key); } catch { /* IndexedDB now has the committed record. */ }
+          tell(key, value);
+        });
+        writeMarkers();
+        if (firstMove) void navigator.storage?.persist?.().catch(() => {});
+      } finally {
+        for (const [key] of entries) if (pendingWrites.get(key) === write) pendingWrites.delete(key);
+      }
+      return;
+    }
+    const storage = small();
+    if (!storage || entries.some(([key]) => sticky.has(key))) throw new Error('Phone storage is unavailable.');
+    const previous = entries.map(([key]) => storage.getItem(key));
+    let written = 0;
+    try {
+      for (const [key, value] of entries) { storage.setItem(key, value); written++; }
+    } catch (error) {
+      for (let i = written - 1; i >= 0; i--) {
+        const [key] = entries[i];
+        if (previous[i] === null) storage.removeItem(key);
+        else storage.setItem(key, previous[i]!);
+      }
+      throw error;
     }
   },
 
@@ -158,6 +258,7 @@ export async function hydrateShopStorage(use?: SpillBackend | null): Promise<Sta
   moved.clear();
   sticky.clear();
   writeTurn.clear();
+  pendingWrites.clear();
   if (!backend) { state = 'unavailable'; return state; }
   try {
     // A store that never answers is treated as one that would not open,
@@ -234,7 +335,19 @@ function openIndexedDbBackend(): SpillBackend | null {
     opening.catch(() => { opening = null; });
     return opening;
   };
+  const putMany = async (entries: readonly (readonly [string, string | null])[]) => {
+    const db = await open();
+    return new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(TABLE, 'readwrite');
+      const store = tx.objectStore(TABLE);
+      for (const [key, value] of entries) store.put({ key, value });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+      tx.onabort = () => reject(tx.error || new Error('The write was cancelled.'));
+    });
+  };
   return {
+    putMany,
     async all() {
       const db = await open();
       return new Promise((resolve, reject) => {
@@ -243,16 +356,6 @@ function openIndexedDbBackend(): SpillBackend | null {
         request.onerror = () => reject(request.error);
       });
     },
-    async put(key, value) {
-      const db = await open();
-      return new Promise((resolve, reject) => {
-        const tx = db.transaction(TABLE, 'readwrite');
-        tx.objectStore(TABLE).put({ key, value });
-        // Resolved when the write is committed, not merely asked for.
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-        tx.onabort = () => reject(tx.error || new Error('The write was cancelled.'));
-      });
-    },
+    put: (key, value) => putMany([[key, value]]),
   };
 }

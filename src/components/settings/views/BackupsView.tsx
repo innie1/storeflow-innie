@@ -1,6 +1,7 @@
 import { showToast } from '@/components/Toast';
 import ToggleRow from '@/components/Toggle';
-import { triggerBackupExport } from '@/lib/backup-system';
+import { useEffect, useState } from 'react';
+import { AUTO_BACKUP_CHANGED, getAutoBackupStatus, triggerBackupExport } from '@/lib/backup-system';
 import ScrollLock from '@/components/ScrollLock';
 import { card, SubPage } from '../ui';
 import type { SettingsState } from '../useSettings';
@@ -11,16 +12,28 @@ export default function BackupsView({ s }: { s: SettingsState }) {
     handleCreateManualBackup, handleDeleteBackup, handleRestoreBackup, handleImportFile, mgr,
     updateMgr,
   } = s;
+  const [backupStatus, setBackupStatus] = useState(getAutoBackupStatus);
+  useEffect(() => {
+    const update = () => setBackupStatus(getAutoBackupStatus());
+    window.addEventListener(AUTO_BACKUP_CHANGED, update);
+    return () => window.removeEventListener(AUTO_BACKUP_CHANGED, update);
+  }, []);
+  const lastBackup = backupStatus.lastSuccess || localBackups.find(item => item.type === 'auto_save')?.timestamp;
   return (
     <SubPage title="Backups & Restore" onBack={() => setView('security')}>
       {/* Toggle for Auto-backups */}
       <div className={`${card} px-4 divide-y divide-border`}>
         <ToggleRow
           label="Automatic Backups"
-          description="Create a local recovery snapshot in IndexedDB automatically after every sale checkout and expense entry."
+          description="Save local recovery snapshots in the background after changes to shop records."
           checked={mgr.autoBackupsEnabled ?? false}
           onChange={(v) => updateMgr({ autoBackupsEnabled: v })}
         />
+      </div>
+
+      <div className="text-xs text-muted-foreground" role="status">
+        {lastBackup ? `Last automatic backup ${new Date(lastBackup).toLocaleString()}` : 'No successful automatic backup recorded.'}
+        {backupStatus.failed && <p className="text-destructive">The last automatic backup failed. Export a copy to keep it off this device.</p>}
       </div>
 
       {/* Global Import/Export actions */}

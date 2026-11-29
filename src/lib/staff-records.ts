@@ -156,7 +156,7 @@ export function addArrivedRecords(store: StoreData, arrived: Arrived, now: Date 
 /** Save received records before advancing the cursor. A failed fetch returns null. */
 export async function collectStaffRecords(
   store: StoreData,
-  save: (store: StoreData) => void,
+  save: (store: StoreData) => void | Promise<void>,
   current: () => StoreData | null = () => store,
 ): Promise<{ store: StoreData; syncedAt: string } | null> {
   const code = store.accessCode;
@@ -172,7 +172,7 @@ export async function collectStaffRecords(
   const result = addArrivedRecords(latest, reply as Arrived);
   const paid = addArrivedPayments(result.store, (reply as Arrived).payments);
   const changes = addArrivedServiceChanges(paid.store, (reply as Arrived).serviceChangeRequests);
-  if (result.added || paid.added || changes.added) save(changes.store);
+  if (result.added || paid.added || changes.added) await save(changes.store);
   try { localStorage.setItem(sinceKey(code), reply.as_of); } catch { /* Re-read safely next time. */ }
   if (typeof window !== 'undefined') window.dispatchEvent(new Event(STAFF_DOWNLOAD_CHANGED));
   return { store: changes.store, syncedAt: reply.as_of };

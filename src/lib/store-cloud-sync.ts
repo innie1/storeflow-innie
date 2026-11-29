@@ -211,13 +211,14 @@ export async function retryStoreSync(code: string, options: { settleOlderCloud?:
           shopStorage.setItem(`storeflow_sync_archive_${code}_${Date.now()}`, JSON.stringify({ next: existing.data, cloudCopy: true }));
           base = existing.data;
         }
-        const { data, error } = await (supabase as any).rpc('commit_store_snapshot', {
+        const request = (supabase as any).rpc('commit_store_snapshot', {
           p_store_id: existing.id, p_base: base, p_next: next,
           // Only what differs from what we sent - normally nothing. The reply
           // is laid over our copy below, so the result is the same shop, and
           // the cloud stops sending the whole shop back on every save.
           p_reply: 'changes',
         });
+        const { data, error } = await (request.abortSignal ? request.abortSignal(counterDeadline()) : request);
         if (error) throw error;
         remote = data.data;
       } else {

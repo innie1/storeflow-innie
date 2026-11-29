@@ -529,6 +529,46 @@ function mergeArrays<T>(local: T[], backup: T[], key: keyof T): T[] {
   return merged;
 }
 
+const AUTO_BACKUP_STATUS = 'storeflow_auto_backup_status';
+export const AUTO_BACKUP_CHANGED = 'storeflow:auto-backup-changed';
+type AutoBackupStatus = { lastSuccess?: string; failed: boolean };
+let backupStatus: AutoBackupStatus | undefined;
+let backupTimer: ReturnType<typeof setTimeout> | undefined;
+let backingUp = false;
+let backupRequested = false;
+
+export function getAutoBackupStatus(): AutoBackupStatus {
+  if (backupStatus) return backupStatus;
+  try { return JSON.parse(localStorage.getItem(AUTO_BACKUP_STATUS) || '{"failed":false}'); }
+  catch { return { failed: false }; }
+}
+
+function updateBackupStatus(status: AutoBackupStatus): void {
+  backupStatus = status;
+  try { localStorage.setItem(AUTO_BACKUP_STATUS, JSON.stringify(status)); } catch { /* status stays in memory */ }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(AUTO_BACKUP_CHANGED));
+}
+
+/** Coalesce nearby saves and compile backups after the counter has moved on. */
+export function scheduleAutoBackup(): void {
+  backupRequested = true;
+  if (backingUp || backupTimer !== undefined) return;
+  backupTimer = setTimeout(async () => {
+    backupTimer = undefined;
+    backupRequested = false;
+    backingUp = true;
+    try {
+      await createAutoBackupSnapshot();
+      updateBackupStatus({ lastSuccess: new Date().toISOString(), failed: false });
+    } catch {
+      updateBackupStatus({ ...getAutoBackupStatus(), failed: true });
+    } finally {
+      backingUp = false;
+      if (backupRequested) scheduleAutoBackup();
+    }
+  }, 1500);
+}
+
 /** Creates an automatic restore point snapshot in IndexedDB */
 export async function createAutoBackupSnapshot(): Promise<void> {
   const fullBackup = compileBackupPayload();

@@ -3,8 +3,12 @@ export * from './flow-order-draft-core';
 import type { StoreData } from '@/types/store';
 import type { CreatedFlowOrder } from '@/lib/flow-message-orders';
 import { resolveBusinessType } from '@/lib/business-runtime';
+import { shopStorage } from '@/lib/shop-storage';
 import {
+  announceSavedLaundry,
   createLocalLaundryRecord,
+  getLocalLaundryRecord,
+  laundryIntakeWrite,
   localLaundryRecordToOrder,
   syncLaundryRecord,
 } from '@/lib/laundry-offline';
@@ -217,8 +221,11 @@ export async function createFlowConversationOrder(
   if (!garments.length) throw new Error('Record at least one clothing item.');
 
   const requestedTime = String(draft.fulfillment.requestedTime || '').trim();
-  const record = createLocalLaundryRecord({
+  const clientRef = `flow-${draft.draftId}`;
+  const existing = getLocalLaundryRecord(accessCode, clientRef);
+  const record = existing || createLocalLaundryRecord({
     accessCode,
+    clientRef,
     customerId: draft.customerId,
     customerName: draft.customerName,
     customerPhone: draft.customerPhone,
@@ -237,7 +244,12 @@ export async function createFlowConversationOrder(
     garments,
     recordedByName: 'Flow',
     recordedByRole: 'Assistant',
-  });
+  }, false);
+  if (!existing) {
+    const [key, value] = laundryIntakeWrite(record);
+    await shopStorage.setItemDurably(key, value);
+    announceSavedLaundry();
+  }
 
   // Never make the counter wait for cloud setup. The local record is already
   // safely saved; sync is best-effort and can retry through the normal queue.

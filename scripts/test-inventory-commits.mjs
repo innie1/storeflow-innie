@@ -79,4 +79,39 @@ const approvedRequest = { ...pendingRequest, status: 'approved', decidedAt: '202
 assert.deepEqual((await mergeRequests([approvedRequest], [pendingRequest])).rows[0].records, [approvedRequest]);
 await assert.rejects(mergeRequests([approvedRequest], [{ ...pendingRequest, status: 'rejected' }]), { code: 'P0001' });
 console.log('PASS: new service-request decisions merge safely and real conflicts return without a retryable error.');
+// The real Flow migration is replayed against the isolated test database.
+await db.exec(`
+  create role service_role;
+  create function public.is_store_member(shop uuid) returns boolean language sql as $$
+    select exists (select 1 from public.stores s join public.profiles p on p.id=s.owner_id
+                   where s.id=shop and p.auth_user_id=auth.uid());
+  $$;
+  create function public.normalize_business_type(input text) returns text language sql as $$ select input $$;
+  alter table public.orders alter column id set default gen_random_uuid(),
+    add column customer_name text, add column customer_phone text, add column order_number text,
+    add column subtotal numeric, add column discount numeric, add column total numeric, add column business_type text,
+    add column order_kind text, add column workflow_stage text;
+  create table public.order_items(id uuid primary key default gen_random_uuid(), order_id uuid references public.orders(id),
+    product_id text, quantity numeric, price numeric, subtotal numeric, offering_id text, item_kind text, item_name text,
+    unit text, options jsonb, metadata jsonb);
+  update public.stores set business_type='retail';
+  select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
+`);
+await db.exec(migration('20260828171000_upgrade_flow_message_order_details.sql'));
+await db.exec(migration('20261129160000_atomic_flow_order_retries_and_reminder_receipts.sql'));
+const createFlow = (request, items) => db.query(
+  "select public.merchant_commit_flow_order($1,$2,'Test Customer','08012345678',$3,'','retail','product','{}') as item",
+  [request, id, JSON.stringify(items)],
+);
+const requestId = '30000000-0000-0000-0000-000000000111';
+const items = [{ item_name: 'Soap', quantity: 1, price: 100, item_kind: 'product' }];
+const original = (await createFlow(requestId, items)).rows[0].item;
+const repeated = (await createFlow(requestId, items)).rows[0].item;
+assert.equal(original.id, repeated.id);
+assert.equal(repeated.order_items.length, 1);
+const failedId = '30000000-0000-0000-0000-000000000112';
+await assert.rejects(createFlow(failedId, [...items, { ...items[0], item_kind: 'invalid' }]), /Invalid item kind/);
+assert.equal(await db.query("select id from public.orders where service_metadata->>'flow_request_id'=$1", [failedId]).then(r => r.rows.length), 0);
+assert.equal((await db.query("select has_function_privilege('anon','public.merchant_commit_flow_order(uuid,uuid,text,text,jsonb,text,text,text,jsonb)','execute') as allowed")).rows[0].allowed, false);
+console.log('PASS: Test shop Flow order replay returns one order and failed item writes roll back the parent.');
 await db.close();

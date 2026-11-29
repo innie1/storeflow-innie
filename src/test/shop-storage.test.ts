@@ -62,6 +62,39 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+describe('test shop durable counter writes', () => {
+  it('keeps the old shop visible until both intake records commit, then restores both after reload', async () => {
+    const { held, backend } = largeStore();
+    let release!: () => void;
+    const paused = new Promise<void>(resolve => { release = resolve; });
+    backend.putMany = async entries => {
+      await paused;
+      for (const [key, value] of entries) held.set(key, value);
+    };
+    await hydrateShopStorage(backend);
+    localStorage.setItem('test-shop', 'old ledger');
+    const save = shopStorage.setItemsDurably([['test-shop', 'new ledger'], ['test-bundle', 'pending']]);
+    expect(shopStorage.getItem('test-shop')).toBe('old ledger');
+    expect(shopStorage.getItem('test-bundle')).toBeNull();
+    release();
+    await save;
+    await hydrateShopStorage(backend);
+    expect(shopStorage.getItem('test-shop')).toBe('new ledger');
+    expect(shopStorage.getItem('test-bundle')).toBe('pending');
+  });
+
+  it('returns a failed batch without advancing either copy', async () => {
+    const { backend } = largeStore();
+    backend.putMany = async () => { throw new Error('cancelled write'); };
+    await hydrateShopStorage(backend);
+    localStorage.setItem('test-shop', 'old ledger');
+    await expect(shopStorage.setItemsDurably([['test-shop', 'new ledger'], ['test-bundle', 'pending']])).rejects.toThrow('cancelled write');
+    await hydrateShopStorage(backend);
+    expect(shopStorage.getItem('test-shop')).toBe('old ledger');
+    expect(shopStorage.getItem('test-bundle')).toBeNull();
+  });
+});
+
 describe('while everything fits', () => {
   it('keeps records in the small store exactly as before', async () => {
     const { held, backend } = largeStore();

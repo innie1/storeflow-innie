@@ -1,3 +1,4 @@
+import { shopStorage } from '@/lib/shop-storage';
 import type { Product, StoreData } from '@/types/store';
 import { supabase } from '@/integrations/supabase/client';
 import { getBusinessTemplate, hasBusinessModule, resolveBusinessType } from '@/lib/business-runtime';
@@ -21,6 +22,7 @@ export interface FlowMessageOrderItem {
 }
 
 export interface FlowMessageOrderDraft {
+  requestId?: string;
   rawText: string;
   customerName: string;
   customerPhone: string;
@@ -30,6 +32,7 @@ export interface FlowMessageOrderDraft {
 }
 
 export interface CreatedFlowOrder {
+  service_metadata?: Record<string, unknown>;
   id: string;
   order_number: string;
   customer_name: string;
@@ -298,11 +301,11 @@ function rpcItems(items: FlowMessageOrderItem[]) {
   return items.map(item => ({ product_id: item.productId, offering_id: item.productId, item_name: item.label, item_kind: item.itemKind, quantity: item.quantity, price: item.unitPrice, unit: item.unit || null, metadata: item.metadata || {}, options: {} }));
 }
 
-function fallbackOrderNumber(): string {
-  return `FL-${Date.now().toString(36).toUpperCase().slice(-6)}${Math.random().toString(36).toUpperCase().slice(2, 4)}`;
-}
-
-export async function createFlowMessageOrder(store: StoreData, draft: FlowMessageOrderDraft): Promise<CreatedFlowOrder> {
+export async function createFlowMessageOrder(
+  store: StoreData,
+  draft: FlowMessageOrderDraft,
+  details: Record<string, unknown> = {},
+): Promise<CreatedFlowOrder> {
   if (!supportsFlowMessageOrders(store)) throw new Error('This business type does not use customer orders.');
   if (!draft.customerName.trim()) throw new Error('Customer name is required.');
   if (!draft.customerPhone.trim()) throw new Error('Customer phone number is required.');
@@ -312,23 +315,27 @@ export async function createFlowMessageOrder(store: StoreData, draft: FlowMessag
   const storeId = await resolveStoreUuid(store);
   const businessType = resolveBusinessType(store);
   const orderKind = flowOrderKind(store, draft.items);
-  const notes = JSON.stringify({ source: 'flow_message', transcript: draft.rawText, createdBy: 'Flow' });
+  const notes = JSON.stringify({ source: 'flow_message', transcript: draft.rawText, createdBy: 'Flow', ...details });
   const items = rpcItems(draft.items);
-  const rpc = await client.rpc('merchant_create_flow_message_order', {
-    p_store_id: storeId, p_customer_name: draft.customerName.trim(), p_customer_phone: draft.customerPhone.trim(), p_items: items,
-    p_order_number: null, p_notes: notes, p_business_type: businessType, p_order_kind: orderKind,
+  const fingerprint = JSON.stringify([draft.customerName.trim(), draft.customerPhone.trim(), items, notes, orderKind]);
+  const bytes = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(fingerprint));
+  const digest = Array.from(new Uint8Array(bytes), byte => byte.toString(16).padStart(2, '0')).join('');
+  const key = `storeflow_flow_order_${storeId}_${digest}`;
+  const requestId = draft.requestId || shopStorage.getItem(key) || crypto.randomUUID();
+  draft.requestId = requestId;
+  await shopStorage.setItemDurably(key, requestId);
+  const { data, error } = await client.rpc('merchant_commit_flow_order', {
+    p_request_id: requestId,
+    p_store_id: storeId,
+    p_customer_name: draft.customerName.trim(),
+    p_customer_phone: draft.customerPhone.trim(),
+    p_items: items,
+    p_notes: notes,
+    p_business_type: businessType,
+    p_order_kind: orderKind,
+    p_details: details,
   });
-  if (!rpc.error && rpc.data) return rpc.data as CreatedFlowOrder;
-
-  const orderNumber = fallbackOrderNumber();
-  const total = draft.items.reduce((sum, item) => sum + item.subtotal, 0);
-  const { data: order, error: orderError } = await client.from('orders').insert({
-    store_id: storeId, customer_name: draft.customerName.trim(), customer_phone: draft.customerPhone.trim(), order_number: orderNumber,
-    status: 'Pending', subtotal: total, discount: 0, total, notes, business_type: businessType, order_kind: orderKind, workflow_stage: 'pending', service_metadata: { source: 'flow_message' },
-  }).select('*').single();
-  if (orderError || !order) throw new Error(orderError?.message || rpc.error?.message || 'Could not create the order.');
-  const rows = items.map(item => ({ order_id: order.id, product_id: item.product_id, offering_id: item.offering_id, item_name: item.item_name, item_kind: item.item_kind, quantity: item.quantity, price: item.price, subtotal: Number(item.quantity) * Number(item.price), unit: item.unit, metadata: item.metadata, options: item.options }));
-  const { data: insertedItems, error: itemError } = await client.from('order_items').insert(rows).select('*');
-  if (itemError) throw new Error(`Order ${orderNumber} was created, but its items could not sync: ${itemError.message}. Open Orders and refresh before retrying.`);
-  return { ...order, order_items: insertedItems || [] } as CreatedFlowOrder;
+  if (error || !data) throw new Error(error?.message || 'Order confirmation is pending. Try the same draft again.');
+  if (shopStorage.getItem(key) === requestId) shopStorage.removeItem(key);
+  return data as CreatedFlowOrder;
 }

@@ -52,6 +52,22 @@ describe('server-confirmed counter checkout',()=>{
   await vi.waitFor(()=>expect(mock.calls).toBe(1));expect(returned).toBe(false);expect(JSON.parse(localStorage.getItem('storeflow_'+s.accessCode)!).products[0].quantity).toBe(1);
   release();const r=await saving;expect(r.error).toBeUndefined();expect(r.store.products[0].quantity).toBe(0);expect(mock.remote.cashBalance).toBe(100);expect(getPendingStoreSync(s.accessCode)).toBeNull();
  });
+ it('test shop: a connection-pool timeout keeps the sale pending and reconnect books it once', async () => {
+  const store = shop();
+  const accepted = mock.handler;
+  mock.handler = async () => ({ data: null, error: { code: 'PGRST003', message: 'Connection pool timed out' } });
+  const sale = await commitCashCheckout(store, [{ productId: 'p', quantity: 1 }]);
+  expect(sale.error).toBeUndefined();
+  expect(sale.pendingSync).toBe(true);
+  expect(sale.store.sales).toHaveLength(1);
+  expect(sale.store.products[0].quantity).toBe(0);
+  mock.handler = accepted;
+  noteCloudReached();
+  await retryStoreSync(store.accessCode);
+  expect(mock.remote.sales.map((item: { id: string }) => item.id)).toEqual([sale.sales[0].id]);
+  expect(mock.remote.cashBalance).toBe(100);
+  expect(mock.remote.products[0].quantity).toBe(0);
+ });
  it('rejects a competing sale without persisting the losing sale',async()=>{
   const s=shop();mock.remote={...mock.remote,products:[{...s.products[0],quantity:0}],sales:[{id:'other'}]};
   const r=await commitCashCheckout(s,[{productId:'p',quantity:1}]);expect(r.error).toContain('Another device');expect(r.sales).toHaveLength(0);expect(mock.remote.sales).toEqual([{id:'other'}]);

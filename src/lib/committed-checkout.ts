@@ -1,5 +1,5 @@
 import type { StoreData } from '@/types/store';
-import { recordCheckout } from './store-data';
+import { recordCheckout, saveStoreDurably } from './store-data';
 import { cloudSnapshot, markStoreInCloud, requireStoreSynced, queueStoreSync, refreshStoreFromCloud, STORE_SYNC_EVENT } from './store-cloud-sync';
 import { money, salePrice } from './inventory-sale-math';
 import { FINANCIAL_FIELDS, same, serializeStoreSync } from './store-sync-guard';
@@ -9,14 +9,19 @@ import { shopStorage } from '@/lib/shop-storage';
 const committing = new Set<string>();
 type Items = Parameters<typeof recordCheckout>[1];
 type Options = Parameters<typeof recordCheckout>[2];
+type CheckoutResult = ReturnType<typeof recordCheckout> & { pendingSync?: boolean };
 /** Online sales are confirmed by the server before publishing the receipt. */
-export async function commitCheckout(store: StoreData, items: Items, options: Options, baseStore = store): Promise<ReturnType<typeof recordCheckout>> {
+export async function commitCheckout(store: StoreData, items: Items, options: Options, baseStore = store): Promise<CheckoutResult> {
   const failure = (error: string): ReturnType<typeof recordCheckout> => ({ store, sales: [], error, subtotal: 0, total: 0, discount: 0, paid: 0, balance: 0 });
   if (committing.has(store.accessCode)) return failure('A sale is already being saved. Please wait.');
   const connectedStore = !!(store.storeId || store.managerSettings?.multiDeviceSync);
-  if (!connectedStore || !navigator.onLine) return recordCheckout(store, items, options);
   committing.add(store.accessCode);
   try {
+    if (!connectedStore || !navigator.onLine) {
+      const result = recordCheckout(store, items, { ...options, deferSave: true });
+      if (!result.error) await saveStoreDurably(result.store, { cloudBase: baseStore });
+      return { ...result, pendingSync: !result.error && connectedStore && !store.staffDevice };
+    }
     await requireStoreSynced(store.accessCode);
     return await serializeStoreSync(store.accessCode, async () => {
     const raw = shopStorage.getItem('storeflow_' + store.accessCode);
@@ -47,26 +52,28 @@ export async function commitCheckout(store: StoreData, items: Items, options: Op
        * sale is written down here and mirrored when there is somewhere to
        * mirror it to, which is exactly what the laundry does with a bundle.
        */
-      shopStorage.setItem('storeflow_' + store.accessCode, JSON.stringify(result.store));
-      queueStoreSync(result.store, baseStore);
-      return result;
+      await saveStoreDurably(result.store, { cloudBase: baseStore });
+      return { ...result, pendingSync: !store.staffDevice && askCloud };
     }
     markStoreInCloud(store.accessCode);
     // A durable journal covers a closed tab or lost response. Until accepted it
     // is visibly pending, and retries submit the same IDs and complete snapshot.
     // It is the one copy kept beside the shop: the shop does not hold this sale yet.
     const journal = { base: baseStore, journal: result.store, state: 'syncing' };
-    shopStorage.setItem('storeflow_sync_pending_' + store.accessCode, JSON.stringify(journal));
+    await shopStorage.setItemDurably('storeflow_sync_pending_' + store.accessCode, JSON.stringify(journal));
     window.dispatchEvent(new CustomEvent(STORE_SYNC_EVENT, { detail: { code: store.accessCode } }));
-    const { data, error } = await (supabase as any).rpc('commit_store_snapshot', {
+    const deadline = counterDeadline(1800);
+    const request = (supabase as any).rpc('commit_store_snapshot', {
       p_store_id: row.id, p_base: cloudSnapshot(baseStore), p_next: cloudSnapshot(result.store),
       // Laid over our copy below, so only the differences need to come back.
       p_reply: 'changes',
-    }).catch((error: any) => ({ data: null, error: { message: error.message } }));
+    });
+    const { data, error } = await (request.abortSignal ? request.abortSignal(deadline) : request)
+      .catch((error: any) => ({ data: null, error }));
     if (error) {
       // A definite database rejection has no side effects. Unknown network
       // outcomes retain the exact proposal for idempotent recovery.
-      if (error.code && !['PGRST000','PGRST001','PGRST002'].includes(error.code)) {
+      if (!cloudNotReached(error)) {
         const held = JSON.parse(shopStorage.getItem('storeflow_sync_pending_' + store.accessCode) || 'null');
         if (same(held?.journal ?? held?.next, result.store)) shopStorage.removeItem('storeflow_sync_pending_' + store.accessCode);
         window.dispatchEvent(new CustomEvent(STORE_SYNC_EVENT, { detail: { code: store.accessCode } }));
@@ -83,9 +90,9 @@ export async function commitCheckout(store: StoreData, items: Items, options: Op
         window.dispatchEvent(new CustomEvent(STORE_SYNC_EVENT, { detail: { code: store.accessCode } }));
         return failure('Sale status is uncertain. Review the saved sync copies before trying again.');
       }
-      shopStorage.setItem('storeflow_' + store.accessCode, JSON.stringify(result.store));
+      await shopStorage.setItemDurably('storeflow_' + store.accessCode, JSON.stringify(result.store));
       queueStoreSync(result.store, baseStore);
-      return result;
+      return { ...result, pendingSync: true };
     }
     const latestRaw = shopStorage.getItem('storeflow_' + store.accessCode);
     if (latestRaw && !same(JSON.parse(latestRaw), current) && !same(JSON.parse(latestRaw), result.store)) {
@@ -97,7 +104,7 @@ export async function commitCheckout(store: StoreData, items: Items, options: Op
       return { ...result, store: latest };
     }
     const accepted = { ...result.store, ...data.data, managerSettings: { ...result.store.managerSettings, ...data.data.managerSettings } };
-    shopStorage.setItem('storeflow_' + store.accessCode, JSON.stringify(accepted));
+    await shopStorage.setItemDurably('storeflow_' + store.accessCode, JSON.stringify(accepted));
     shopStorage.removeItem('storeflow_sync_pending_' + store.accessCode);
     window.dispatchEvent(new CustomEvent(STORE_SYNC_EVENT, { detail: { code: store.accessCode, store: accepted } }));
     return { ...result, store: accepted };

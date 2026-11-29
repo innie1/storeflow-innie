@@ -29,7 +29,7 @@ import {
 } from '@/lib/laundry-offline';
 import { buildLaundryWhatsAppPayload, openLaundryWhatsApp } from '@/lib/laundry-whatsapp';
 import { showToast } from '@/components/Toast';
-import { saveStore } from '@/lib/store-data';
+import { saveStoreDurably } from '@/lib/store-data';
 import { AlertTriangle, Undo2, Banknote, Landmark, ChevronDown, ChevronUp, ClipboardList, Clock, MapPin, MessageCircle, Plus, Search, Ticket, X } from 'lucide-react';
 import BundlePhotos from '@/components/laundry/BundlePhotos';
 import ClaimTicket from '@/components/laundry/ClaimTicket';
@@ -330,8 +330,9 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
    * possible at drop-off, so this does not need to ask for an amount and slow
    * the queue down.
    */
-  const collectPayment = useCallback((record: DecoratedRecord, method: CounterMethod) => {
-    if (record.balance <= 0) return;
+  const takingPayment = useRef(false);
+  const collectPayment = useCallback(async (record: DecoratedRecord, method: CounterMethod): Promise<boolean> => {
+    if (record.balance <= 0 || takingPayment.current) return false;
     // onUpdate only moves React state; without saveStore the payment is lost
     // on the next reload, which for money is the worst possible failure.
     const next = recordLaundryPayment(store, {
@@ -348,21 +349,35 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
       takenBy: currentUser?.name,
       takenByRole: currentUser?.role,
     });
-    saveStore(next);
+    takingPayment.current = true;
+    try {
+      await saveStoreDurably(next);
+    } catch {
+      showToast('Payment could not be saved on this phone. Try again.', 'error');
+      return false;
+    } finally {
+      takingPayment.current = false;
+    }
     onUpdate(next);
     const said = `₦${record.balance.toLocaleString()} received ${method === 'cash' ? 'in cash' : 'by transfer'} for ${record.tagCode}`;
     // Tapped by mistake is found out at once, so the way back is right there.
     if (store.staffDevice) showToast(said);
     else showToast(`${said} · Tap to undo`, 'success', 8000, () => undoPayment(record, true));
+    return true;
   }, [store, onUpdate, currentUser]);
 
   /** Takes back the last payment on a bundle: the bundle owes again what it owed before. */
-  const undoPayment = (record: Pick<DecoratedRecord, 'clientRef' | 'tagCode'>, fromToast = false) => {
+  const undoPayment = async (record: Pick<DecoratedRecord, 'clientRef' | 'tagCode'>, fromToast = false) => {
     const current = latestStore.current;
     const last = lastLaundryPayment(current, record.clientRef);
     if (!last) return;
     const next = undoLaundryPayment(current, record.clientRef, { name: currentUser?.name || 'Owner', role: currentUser?.role || 'owner' });
-    saveStore(next);
+    try {
+      await saveStoreDurably(next);
+    } catch {
+      showToast('The payment change could not be saved on this phone.', 'error');
+      return;
+    }
     onUpdate(next);
     setUndoAsk(null);
     showToast(`Undone: ₦${last.amount.toLocaleString()} taken off ${record.tagCode}. It is owed again.`, fromToast ? 'info' : 'success');
@@ -413,8 +428,8 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
     }
   }, [store.accessCode]);
 
-  const settleAndCollect = (record: DecoratedRecord, method: CounterMethod) => {
-    collectPayment(record, method);
+  const settleAndCollect = async (record: DecoratedRecord, method: CounterMethod) => {
+    if (!(await collectPayment(record, method))) return;
     setCollectGuard(null);
     changeStage(record, 'collected', true);
   };

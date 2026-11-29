@@ -97,6 +97,17 @@ describe('what a backup carries', () => {
 });
 
 describe('restoring onto a phone', () => {
+  it('restores an encrypted test shop with its sale, balance and bundle intact', async () => {
+    const raw = JSON.parse(localStorage.getItem('storeflow_SHOPA1')!);
+    localStorage.setItem('storeflow_SHOPA1', JSON.stringify({ ...raw, cashBalance: 500, sales: [{ id: 'sale-1', total: 500 }] }));
+    const encrypted = await encryptBackup(compileBackupPayload(), 'test-owner-password');
+    localStorage.clear();
+    const payload = await decryptBackup(encrypted, 'test-owner-password');
+    restoreBackupPayload(payload);
+    const restored = JSON.parse(localStorage.getItem('storeflow_SHOPA1')!);
+    expect(restored).toMatchObject({ cashBalance: 500, sales: [{ id: 'sale-1', total: 500 }] });
+    expect(JSON.parse(localStorage.getItem('storeflow_laundry_local_records_SHOPA1')!)).toEqual([{ clientRef: 'r1', tagCode: 'AAAAA1' }]);
+  });
   it('brings back the bundles and day records, not only the shop', () => {
     const payload = compileBackupPayload();
     localStorage.clear();

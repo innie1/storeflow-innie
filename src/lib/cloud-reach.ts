@@ -39,7 +39,7 @@ export function cloudNotReached(error: any): boolean {
   if (error.name === 'AbortError' || error.name === 'TimeoutError' || error.name === 'TypeError') return true;
   const code = String(error.code || '');
   if (!code) return true;
-  return /^PGRST00[0-2]$/.test(code);
+  return /^PGRST00[0-3]$/.test(code) || /^(502|503|504)$/.test(code);
 }
 
 export function noteCloudUnreachable(): void {

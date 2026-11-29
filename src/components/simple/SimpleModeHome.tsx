@@ -60,6 +60,7 @@ function ProductSimpleHome({ store, setStore, currentUser, onNavigate }: SimpleM
     if (result.error) return showToast(result.error, 'error');
     const updated = result.store;
     setStore(updated); markSaleQueuedIfOffline(store.accessCode);
+    if (result.pendingSync && navigator.onLine) showToast('Sale saved on this phone · waiting to sync');
     const newMilestone = checkNewMilestone(updated);
     if (newMilestone) setActiveMilestone(newMilestone);
     if (!store.simpleModeSettings?.skipCostPricePrompt && (!product.costPrice || product.costPrice <= 0)) setCostPricePromptProductId(productId);
@@ -70,6 +71,7 @@ function ProductSimpleHome({ store, setStore, currentUser, onNavigate }: SimpleM
     if (result.error) return showToast(result.error, 'error');
     const updated = result.store;
     setStore(updated); markSaleQueuedIfOffline(store.accessCode); playSoldSound();
+    if (result.pendingSync && navigator.onLine) showToast('Sale saved on this phone · waiting to sync');
     const newMilestone = checkNewMilestone(updated);
     if (newMilestone) setActiveMilestone(newMilestone);
   };
