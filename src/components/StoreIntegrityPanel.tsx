@@ -5,7 +5,7 @@ import { inspectStoreRecords } from '@/lib/store-reconciliation';
 import { showToast } from './Toast';
 import { shopStorage } from '@/lib/shop-storage';
 import { getLocalLaundryRecords, LAUNDRY_LOCAL_CHANGED_EVENT, LAUNDRY_SYNC_CHANGED_EVENT } from '@/lib/laundry-offline';
-import { STAFF_DOWNLOAD_CHANGED, staffRecordsSyncedAt } from '@/lib/staff-records';
+import { STAFF_DOWNLOAD_CHANGED } from '@/lib/staff-records';
 import { STAFF_UPLOAD_CHANGED, unsentLaundryPayments, unsentRecords, unsentServices } from '@/lib/staff-session';
 
 function download(name: string, value: unknown) {
@@ -29,10 +29,10 @@ export function StaffSyncStatus({ store, owner }: { store: StoreData; owner: boo
       {pending} {pending === 1 ? 'update' : 'updates'} waiting to sync
     </p> : null;
   }
-  const last = owner ? staffRecordsSyncedAt(store.accessCode) : null;
-  return last ? <p role="status" className="text-xs text-muted-foreground">
-    Staff records last checked {new Date(last).toLocaleString()}
-  </p> : null;
+  // The owner asked for the line saying when staff records were last checked
+  // to go: it took a row at the top of every screen and said nothing to act on.
+  void owner;
+  return null;
 }
 
 export default function StoreIntegrityPanel({ store, owner }: { store: StoreData; owner: boolean }) {

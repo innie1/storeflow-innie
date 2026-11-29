@@ -50,7 +50,10 @@ export default function DesktopSidebar({ s }: { s: IndexScreenReady }) {
             <button
               key={t.id}
               data-guide={`tab-${t.id}`}
-              onClick={() => { setTab(t.id); setFilterLowStock(t.id !== 'inventory' ? false : filterLowStock); }}
+              onClick={() => {
+                if (t.id === 'dashboard' && tab === 'dashboard') window.dispatchEvent(new CustomEvent('storeflow:home-tapped'));
+                setTab(t.id); setFilterLowStock(t.id !== 'inventory' ? false : filterLowStock);
+              }}
               className={`w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-display font-semibold transition-colors relative ${
                 tab === t.id ? 'bg-primary/10 text-primary' : 'text-foreground hover:bg-surface-2'
               }`}

@@ -966,6 +966,59 @@ export async function changeLaundryService(
   return { order };
 }
 
+export interface CustomerChangeInput {
+  customerName: string;
+  customerPhone: string;
+  /** The customer it now belongs to, when picked from the list. */
+  customerId?: string;
+}
+
+/**
+ * Moves a bundle to the right customer - taken in under the wrong name.
+ *
+ * Like changing the service: a bundle still waiting on this phone just
+ * changes here and goes up as it now is; one the cloud already has is
+ * changed there, online, so every phone shows the same person.
+ */
+export async function changeLaundryCustomer(
+  accessCode: string,
+  clientRef: string,
+  input: CustomerChangeInput,
+): Promise<{ order?: any; error?: string }> {
+  const code = normalizeAccessCode(accessCode);
+  const name = String(input.customerName || '').trim().slice(0, 120);
+  const phone = String(input.customerPhone || '').trim().slice(0, 40);
+  if (!name) return { error: "Type the right customer's name." };
+  const local = getLocalLaundryRecord(code, clientRef);
+  const keepHere = (pending: boolean) => local && updateLocalRecord(code, clientRef, {
+    customerName: name,
+    customerPhone: phone,
+    customerId: input.customerId || undefined,
+    ...(pending ? { syncStatus: 'pending' as LaundrySyncStatus } : {}),
+  });
+
+  if (local && local.syncStatus !== 'synced' && !local.cloudOrderId) {
+    keepHere(true);
+    return {};
+  }
+  if (isWorkerCode(code)) return { error: 'Ask the owner to change the customer.' };
+  if (typeof navigator !== 'undefined' && !navigator.onLine) return { error: 'Connect to the internet to change this bundle.' };
+
+  const actor = currentActor();
+  const { data, error } = await (supabase as any).rpc('change_laundry_customer', {
+    p_access_code: code,
+    p_client_ref: clientRef,
+    p_customer_name: name,
+    p_customer_phone: phone,
+    p_customer_id: input.customerId || null,
+    p_by_name: actor.name || null,
+    p_by_role: actor.role || null,
+  });
+  if (error) return { error: String(error.message || 'Could not change it. Try again.') };
+  keepHere(false);
+  return { order: data };
+}
+
 export async function updateLaundryOrderStage(
   accessCode: string,
   order: any,

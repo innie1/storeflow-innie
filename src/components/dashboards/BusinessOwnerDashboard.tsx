@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { BarChart3, ClipboardList, DollarSign, Fuel, Gamepad2, Package, Plus, Receipt, Shirt, Sparkles, Tag, TrendingUp, Users, Wallet, type LucideIcon } from 'lucide-react';
 import FlowStrategyCard from '@/components/FlowStrategyCard';
 import CelebrationRibbon from '@/components/CelebrationRibbon';
@@ -7,6 +7,7 @@ import { getBusinessTemplate } from '@/lib/business-templates';
 import { getLaundryActionView, requestLaundryWorkspace } from '@/lib/laundry-workspace';
 import BusinessAnalytics from '@/components/analytics/BusinessAnalytics';
 import LaundryDayBoard, { LaundryMoneyLines, useLaundryDayBoard } from '@/components/laundry/LaundryDayBoard';
+import ComingUpCard from '@/components/ComingUpCard';
 import RevenueCard from '@/components/RevenueCard';
 import BreakEvenPip from '@/components/BreakEvenPip';
 import { BREAK_EVEN_SPOTLIGHT } from '@/components/BreakEvenCard';
@@ -80,6 +81,12 @@ const quickActions: Record<string, { label: string; tab: string; icon: ReactNode
 export default function BusinessOwnerDashboard({ store, orders = [], onNavigate, currentUser }: BusinessOwnerDashboardProps) {
   const isLaundry = String(store.businessType || store.storeType || '').toLowerCase() === 'laundry';
   const [showAnalysis, setShowAnalysis] = useState(false);
+  // Analysis has no back arrow now: Home at the bottom brings the owner back.
+  useEffect(() => {
+    const close = () => setShowAnalysis(false);
+    window.addEventListener('storeflow:home-tapped', close);
+    return () => window.removeEventListener('storeflow:home-tapped', close);
+  }, []);
   const template = getBusinessTemplate(store.storeType);
   const tradeActions = quickActions[store.storeType] || [
     { label: template.labels.primaryAction, tab: 'orders', icon: icon(Sparkles) },
@@ -113,7 +120,7 @@ export default function BusinessOwnerDashboard({ store, orders = [], onNavigate,
    */
   if (showAnalysis) {
     return (
-      <BusinessAnalytics store={store} onBack={() => setShowAnalysis(false)} />
+      <BusinessAnalytics store={store} />
     );
   }
 
@@ -225,6 +232,9 @@ export default function BusinessOwnerDashboard({ store, orders = [], onNavigate,
           {isLaundry && <LaundryMoneyLines board={board} onNavigate={onNavigate as (tab: any) => void} />}
         </RevenueCard>
       )}
+
+      {/* Soap, light, salaries and rent: what comes round next. */}
+      {seesMoney && <ComingUpCard store={store} />}
 
       {/*
         A laundry's strip read "0 Services · 9 Customers · 63 Recorded" in

@@ -34,6 +34,7 @@ import { AlertTriangle, Undo2, Banknote, Landmark, ChevronDown, ChevronUp, Clipb
 import BundlePhotos from '@/components/laundry/BundlePhotos';
 import ClaimTicket from '@/components/laundry/ClaimTicket';
 import ChangeServiceSheet from '@/components/laundry/ChangeServiceSheet';
+import ChangeCustomerSheet from '@/components/laundry/ChangeCustomerSheet';
 import { GUIDE_STEP_SIGNAL, guideStepOnScreen } from '@/lib/guide-activity';
 import LaundryRuns from '@/components/laundry/LaundryRuns';
 import type { LaundryFulfillment, LaundryRunStatus } from '@/lib/laundry-runs';
@@ -130,6 +131,8 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
   const [ticket, setTicket] = useState<DecoratedRecord | null>(null);
   /** The bundle being moved to another service. */
   const [serviceChange, setServiceChange] = useState<DecoratedRecord | null>(null);
+  /** A bundle taken in under the wrong name, being moved to the right customer. */
+  const [customerChange, setCustomerChange] = useState<DecoratedRecord | null>(null);
   // What the guide is displaying, straight from the guide rather than guessed.
   const [guideStep, setGuideStep] = useState<string | null>(() => guideStepOnScreen());
 
@@ -456,6 +459,9 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
     <div className="space-y-4 pt-1">
       {serviceChange && (
         <ChangeServiceSheet store={store} record={serviceChange} onUpdate={onUpdate} onClose={() => setServiceChange(null)} />
+      )}
+      {customerChange && (
+        <ChangeCustomerSheet store={store} record={customerChange} onUpdate={onUpdate} onClose={() => setCustomerChange(null)} />
       )}
       {ticket && (
         <ClaimTicket
@@ -1134,6 +1140,18 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                           className="h-10 px-4 rounded-xl bg-surface-2 border border-border text-xs font-display font-black"
                         >
                           Change service
+                        </button>
+                      )}
+
+                      {/* Taken in under the wrong name: moved to the right
+                          customer, with what was paid and what is owed. The
+                          owner's and the counter's phone; a worker asks. */}
+                      {!store.staffDevice && (
+                        <button
+                          onClick={() => setCustomerChange(record)}
+                          className="h-10 px-4 rounded-xl bg-surface-2 border border-border text-xs font-display font-black"
+                        >
+                          Change customer
                         </button>
                       )}
 

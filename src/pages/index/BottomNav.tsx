@@ -20,7 +20,11 @@ export default function BottomNav({ s }: { s: IndexScreenReady }) {
             <button
               key={t.id}
               data-guide={`tab-${t.id}`}
-              onClick={() => { setTab(t.id); setFilterLowStock(t.id !== 'inventory' ? false : filterLowStock); setShowMoreMenu(false); }}
+              onClick={() => {
+                // Home tapped on Home: leave whatever is open over it, such as Analysis.
+                if (t.id === 'dashboard' && tab === 'dashboard') window.dispatchEvent(new CustomEvent('storeflow:home-tapped'));
+                setTab(t.id); setFilterLowStock(t.id !== 'inventory' ? false : filterLowStock); setShowMoreMenu(false);
+              }}
               className={`flex-1 flex flex-col items-center justify-center py-1.5 px-0.5 text-[10px] transition-all relative cursor-pointer min-w-0 ${
                 isActive ? 'text-yellow-500 scale-105 font-bold' : 'text-muted-foreground hover:text-foreground'
               }`}

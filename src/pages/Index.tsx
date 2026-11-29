@@ -11,6 +11,7 @@ import InviteSwitchPrompt from '@/components/staff/InviteSwitchPrompt';
 import { clearInvite } from '@/lib/staff-join';
 import StaffExpenseButton from '@/components/staff/StaffExpenseButton';
 import PaydayPrompt from '@/components/staff/PaydayPrompt';
+import CostReminderPrompt from '@/components/CostReminderPrompt';
 import MyReportButton from '@/components/staff/MyReportButton';
 import { saveStore } from '@/lib/store-data';
 import StreakRewardReveal from '@/components/streaks/StreakRewardReveal';
@@ -266,6 +267,10 @@ export default function Index() {
         {currentUser?.role === 'owner' && !store.staffDevice && !showReady && !milestoneShowing && !inviteAsk && (
           <PaydayPrompt store={store} onUpdate={setStore} />
         )}
+        {/* Two days before soap, light, rent or a bill comes round. Owner only, like payday. */}
+        {currentUser?.role === 'owner' && !store.staffDevice && !showReady && !milestoneShowing && !inviteAsk && (
+          <CostReminderPrompt store={store} />
+        )}
 
         <main className={`flex-1 ${store.uiMode === 'simple' && tab === 'dashboard' ? 'px-3 pt-1 pb-16 md:pt-2 space-y-3' : 'px-4 pt-2 pb-20 md:px-6 md:pt-3 md:pb-6 space-y-4'} w-full max-w-5xl lg:max-w-6xl mx-auto`} style={{ paddingLeft: 'max(0.75rem, env(safe-area-inset-left))', paddingRight: 'max(0.75rem, env(safe-area-inset-right))', paddingBottom: 'max(5rem, calc(5rem + env(safe-area-inset-bottom)))' }}>
           <StoreIntegrityPanel store={store} owner={currentUser?.role === 'owner'} />
@@ -297,7 +302,7 @@ export default function Index() {
                */
               onClick={() => { if (settingsSubView) window.history.back(); else setTab('dashboard'); }}
               aria-label={settingsSubView ? 'Back' : 'Back to dashboard'}
-              className="mb-1 -ml-1 inline-flex items-center gap-1 h-9 pl-1.5 pr-3 rounded-full text-sm font-display font-semibold text-muted-foreground hover:text-foreground hover:bg-surface-2 active:scale-95 transition"
+              className="-mb-2 -ml-1 flex w-fit items-center gap-1 h-8 pl-1.5 pr-3 rounded-full text-sm font-display font-semibold text-muted-foreground hover:text-foreground hover:bg-surface-2 active:scale-95 transition"
             >
               <ChevronLeft className="w-5 h-5" /> Back
             </button>

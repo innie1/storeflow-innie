@@ -66,6 +66,17 @@ function ShareRow({ label, count, of, tone }: { label: string; count: number; of
   );
 }
 
+const PERIOD_WORDS: Record<FlowRange, string> = { '7d': 'Last 7 days', '30d': 'Last 30 days', week: 'This week', month: 'This month', all: 'So far' };
+
+function FlowBox({ label, value, tone }: { label: string; value: string; tone?: string }) {
+  return (
+    <div className="rounded-xl bg-surface-2 px-2.5 py-2 min-w-0">
+      <p className="text-[10px] font-bold uppercase tracking-wide text-muted-foreground truncate">{label}</p>
+      <p className={`font-display font-black text-base tabular-nums truncate ${tone || 'text-foreground'}`}>{value}</p>
+    </div>
+  );
+}
+
 export default function LaundryFlowCard({ store, range }: { store: StoreData; range: FlowRange }) {
   const bundles = useBundles(store);
   const flow = useMemo(() => laundryFlow(store, bundles, range), [store, bundles, range]);
@@ -76,13 +87,26 @@ export default function LaundryFlowCard({ store, range }: { store: StoreData; ra
   const dot = flow.points.length <= 14 ? { r: 3 } : false;
 
   return (
-    <section className="p-4 rounded-2xl bg-card shadow-card space-y-4 text-left" aria-label="Clothes and money">
-      <h3 className="font-display font-bold text-base">Clothes and money</h3>
+    <section className="p-4 rounded-2xl bg-card shadow-card space-y-3 text-left" aria-label="Clothes and money">
+      <h3 className="font-display font-bold text-sm">Clothes and money</h3>
 
-      <div className="space-y-1" data-testid="flow-story">
-        {/* What came in and what is paid on it. Who paid is in the bars below. */}
-        {flow.story.slice(0, 2).map(line => <p key={line} className="text-sm text-foreground leading-snug">{line}</p>)}
-        {flow.moneyIn > flow.paidOnThese && <p className="text-xs text-muted-foreground leading-snug">Money received in that time, older work included: {naira(flow.moneyIn)}.</p>}
+      <div className="space-y-2" data-testid="flow-story">
+        {/* Three boxes in place of two long sentences. Who paid is in the bars below. */}
+        {flow.bundles > 0 ? (
+          <>
+            <p className="text-[11px] text-muted-foreground">
+              {PERIOD_WORDS[flow.range]} · {flow.bundles} {flow.bundles === 1 ? 'bundle' : 'bundles'} · {flow.pieces} {flow.pieces === 1 ? 'piece' : 'pieces'}
+            </p>
+            <div className="grid grid-cols-3 gap-2">
+              <FlowBox label="Brought in" value={naira(flow.broughtIn)} />
+              <FlowBox label={`Paid · ${flow.paidShare}%`} value={naira(flow.paidOnThese)} tone="text-success" />
+              <FlowBox label="Not paid" value={naira(flow.owedOnThese)} tone={flow.owedOnThese > 0 ? 'text-destructive' : undefined} />
+            </div>
+          </>
+        ) : (
+          flow.story.slice(0, 1).map(line => <p key={line} className="text-sm text-foreground leading-snug">{line}</p>)
+        )}
+        {flow.moneyIn > flow.paidOnThese && <p className="text-[11px] text-muted-foreground leading-snug">Received in that time, older work included: {naira(flow.moneyIn)}.</p>}
       </div>
 
       {hasFlow && (

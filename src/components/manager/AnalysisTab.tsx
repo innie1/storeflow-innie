@@ -2,7 +2,6 @@ import { type ReactNode } from 'react';
 import { saveStore, updateProduct, undoAutoPrice } from '@/lib/store-data';
 import {
   expenseAnalysis,
-  rentAnalysis,
   pricingAlerts,
   analyzeSales,
   getProductInsightBadges,
@@ -10,11 +9,14 @@ import {
 import { isServiceFirstBusiness, resolveBusinessType } from '@/lib/business-runtime';
 import { showToast } from '@/components/Toast';
 import MessageIcon from '@/components/MessageIcon';
-import { ShoppingCart, Flame, Moon, Receipt, Home, Undo2, BarChart3, Wand2 } from 'lucide-react';
+import { ShoppingCart, Flame, Moon, Receipt, Undo2, BarChart3, Wand2 } from 'lucide-react';
 import MostActivePeriodsCard from './MostActivePeriodsCard';
 import ServicesCard from './ServicesCard';
 import AverageJobCard from './AverageJobCard';
 import WhereMoneyGoesCard from './WhereMoneyGoesCard';
+import KeepAsideCard from './KeepAsideCard';
+import FairCostCard from './FairCostCard';
+import { costPlan } from '@/lib/cost-plan';
 import { BusiestDaysCard, CustomersCard, ServiceSpeedCard, TopCustomersCard } from './ServiceFiguresCards';
 import type { ManagerState } from './useManager';
 
@@ -95,7 +97,8 @@ export default function AnalysisTab({ s }: { s: ManagerState }) {
   const isLaundry = resolveBusinessType(store) === 'laundry';
 
   const ea = settings.expenseAnalysis ? expenseAnalysis(store) : null;
-  const rent = rentAnalysis(store);
+  // Every cost that comes back, not only the rent: see cost-plan.
+  const keepsAside = costPlan(store).lines.length > 0;
   const autoPriced = settings.autoApplyPrices ? (store.autoPriceLog || []).filter(e => !e.undone).slice(0, 5) : [];
   const alerts = settings.autoSuggestPrices ? pricingAlerts(store, (settings.defaultMargin || 25) / 100) : [];
   // A badge naming the one "Laundry" payment line as best seller says nothing.
@@ -142,7 +145,7 @@ export default function AnalysisTab({ s }: { s: ManagerState }) {
         ) : <SalesCard store={store} />}
       </Section>
 
-      {((ea && ea.byCat.length > 0) || rent) && (
+      {((ea && ea.byCat.length > 0) || keepsAside) && (
         <Section title="What it costs">
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
             {isService && <WhereMoneyGoesCard store={store} />}
@@ -175,21 +178,9 @@ export default function AnalysisTab({ s }: { s: ManagerState }) {
               </div>
             )}
 
-            {rent && (
-              <div className="p-4 rounded-2xl bg-card shadow-card space-y-3">
-                <h3 className="font-display font-bold text-sm flex items-center gap-1.5"><Home className="w-4 h-4" /> Rent</h3>
-                <div className="grid grid-cols-2 gap-2">
-                  <div className="p-2.5 rounded-lg bg-surface-2"><p className="text-[10px] text-muted-foreground">A month</p><p className="font-display font-bold">{naira(rent.monthly)}</p></div>
-                  <div className="p-2.5 rounded-lg bg-surface-2"><p className="text-[10px] text-muted-foreground">Put aside a week</p><p className="font-display font-bold">{naira(rent.weeklyTarget)}</p></div>
-                  <div className="p-2.5 rounded-lg bg-surface-2"><p className="text-[10px] text-muted-foreground">Emergency buffer</p><p className="font-display font-bold">{naira(rent.emergencyBuffer)}</p></div>
-                  <div className={`p-2.5 rounded-lg ${rent.affordabilityPct > 30 ? 'bg-warning/10 border border-warning/20' : 'bg-surface-2'}`}>
-                    <p className="text-[10px] text-muted-foreground">Share of takings</p>
-                    <p className={`font-display font-bold ${rent.affordabilityPct > 30 ? 'text-warning' : 'text-success'}`}>{rent.affordabilityPct}%</p>
-                  </div>
-                </div>
-                {rent.affordabilityPct > 30 && <p className="text-xs text-warning">Rent takes a large share of what comes in.</p>}
-              </div>
-            )}
+            {/* Replaces the card that only knew the rent. */}
+            <KeepAsideCard store={store} />
+            {isService && <FairCostCard store={store} />}
           </div>
         </Section>
       )}
