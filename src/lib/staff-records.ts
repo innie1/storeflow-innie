@@ -18,6 +18,11 @@ import { recordLaundryPayment } from '@/lib/laundry-money';
  */
 
 const sinceKey = (code: string) => `storeflow_staff_records_since_${code}`;
+export const STAFF_DOWNLOAD_CHANGED = 'storeflow:staff-download-changed';
+
+export function staffRecordsSyncedAt(code: string): string | null {
+  try { return localStorage.getItem(sinceKey(code)); } catch { return null; }
+}
 
 /** Money a worker took on a bundle, as store_staff_records_since sends it. */
 export interface ArrivedPayment {
@@ -148,20 +153,27 @@ export function addArrivedRecords(store: StoreData, arrived: Arrived, now: Date 
   return { store: next, added };
 }
 
-/** Ask the cloud what workers added since last time. Null when there is nothing to add. */
-export async function collectStaffRecords(store: StoreData): Promise<StoreData | null> {
+/** Save received records before advancing the cursor. A failed fetch returns null. */
+export async function collectStaffRecords(
+  store: StoreData,
+  save: (store: StoreData) => void,
+  current: () => StoreData | null = () => store,
+): Promise<{ store: StoreData; syncedAt: string } | null> {
   const code = store.accessCode;
-  let since: string | null = null;
-  try { since = localStorage.getItem(sinceKey(code)); } catch { /* private mode */ }
+  const since = staffRecordsSyncedAt(code);
   let reply: Record<string, any> | null = null;
   try {
     const { data, error } = await rpcAheadOfTypes('store_staff_records_since', { p_store_ref: storeRefOf(store), p_since: since });
     if (!error) reply = data as Record<string, any>;
   } catch { /* offline */ }
-  if (!reply?.ok) return null;
-  const result = addArrivedRecords(store, reply as Arrived);
+  if (!reply?.ok || typeof reply.as_of !== 'string') return null;
+  const latest = current();
+  if (!latest || latest.accessCode !== code) return null;
+  const result = addArrivedRecords(latest, reply as Arrived);
   const paid = addArrivedPayments(result.store, (reply as Arrived).payments);
   const changes = addArrivedServiceChanges(paid.store, (reply as Arrived).serviceChangeRequests);
-  try { localStorage.setItem(sinceKey(code), String(reply.as_of)); } catch { /* private mode */ }
-  return result.added || paid.added || changes.added ? changes.store : null;
+  if (result.added || paid.added || changes.added) save(changes.store);
+  try { localStorage.setItem(sinceKey(code), reply.as_of); } catch { /* Re-read safely next time. */ }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(STAFF_DOWNLOAD_CHANGED));
+  return { store: changes.store, syncedAt: reply.as_of };
 }

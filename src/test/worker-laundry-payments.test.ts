@@ -57,6 +57,20 @@ describe("the worker's phone", () => {
     expect(rpc).not.toHaveBeenCalled();
   });
 
+  it('shares concurrent retries and resends the same payment IDs after a lost reply', async () => {
+    const store = workerCopy();
+    const ids = unsentLaundryPayments(store).map(payment => payment.id);
+    rpc.mockRejectedValueOnce(new Error('Timed out after the request was sent'));
+    const retry = sendWorkerRecords(store);
+    expect(sendWorkerRecords(store)).toBe(retry);
+    expect(await retry).toEqual({ state: 'unchanged' });
+    expect(unsentLaundryPayments(store).map(payment => payment.id)).toEqual(ids);
+    rpc.mockResolvedValueOnce({ data: { ok: true, payments: ids }, error: null });
+    expect(await sendWorkerRecords(store)).toEqual({ state: 'sent' });
+    expect(rpc.mock.calls[1][1].p_payments).toEqual(rpc.mock.calls[0][1].p_payments);
+    expect(unsentLaundryPayments(store)).toEqual([]);
+  });
+
   it('a phone with nothing taken asks nothing', async () => {
     const store = { accessCode: 'STAFF-SF-WSH001', pendingPayments: [], staffDevice: { requestId: 'r1', storeRef: 'SF-WSH001', staffId: 'm1' } } as unknown as StoreData;
     expect(await sendWorkerRecords(store)).toEqual({ state: 'nothing' });

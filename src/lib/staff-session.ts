@@ -28,6 +28,7 @@ import { laundryPaymentsTakenHere, type PaymentTakenHere } from '@/lib/laundry-m
 import { saveWorkerLockTimer } from '@/lib/store-session';
 import { getServicePricingLabel, getStoredServicePricing } from '@/lib/service-pricing';
 import { shopStorage } from '@/lib/shop-storage';
+import { getLocalLaundryRecords, laundryLocalStorageKey, type LocalLaundryRecord } from '@/lib/laundry-offline';
 
 const SESSION_KEY = 'storeflow_staff_session';
 export const OFFLINE_WINDOW_MS = 24 * 60 * 60 * 1000;
@@ -168,13 +169,16 @@ export function workerStoreFromView(
 /* ── what a worker's phone sends ────────────────────────────────────────── */
 
 const sentKey = (code: string) => `storeflow_staff_sent_${code}`;
+const recoveryKey = (code: string, staffId: string) => `storeflow_staff_recovery_${code}_${staffId}`;
+export const STAFF_UPLOAD_CHANGED = 'storeflow:staff-upload-changed';
 
 function readSent(code: string): Set<string> {
   try { return new Set(JSON.parse(localStorage.getItem(sentKey(code)) || '[]')); } catch { return new Set(); }
 }
 
 function writeSent(code: string, ids: Set<string>): void {
-  try { localStorage.setItem(sentKey(code), JSON.stringify([...ids])); } catch { /* private mode */ }
+  try { localStorage.setItem(sentKey(code), JSON.stringify([...ids])); } catch { /* Retry by ID if storage is full. */ }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event(STAFF_UPLOAD_CHANGED));
 }
 
 /** Everything the cloud's copy already holds counts as sent. */
@@ -330,21 +334,32 @@ export type WorkerLaundryPayment = PaymentTakenHere;
  */
 export function unsentLaundryPayments(store: StoreData): WorkerLaundryPayment[] {
   const sent = readSent(store.accessCode);
-  return laundryPaymentsTakenHere(store).filter(payment => !sent.has(payment.id)).slice(0, 50);
+  return laundryPaymentsTakenHere(store).filter(payment => !sent.has(payment.id));
 }
 
 export type SendResult = { state: 'sent' | 'nothing' | 'unchanged' | 'shut_out' };
 
-/** Send what this phone has that the cloud has not, through the worker's door. */
-export async function sendWorkerRecords(store: StoreData): Promise<SendResult> {
+const workerUploads = new Map<string, Promise<SendResult>>();
+
+/** Share an in-flight upload across edits, reconnects and timed retries. */
+export function sendWorkerRecords(store: StoreData): Promise<SendResult> {
+  const running = workerUploads.get(store.accessCode);
+  if (running) return running;
+  const upload = uploadWorkerRecords(store).finally(() => workerUploads.delete(store.accessCode));
+  workerUploads.set(store.accessCode, upload);
+  return upload;
+}
+
+async function uploadWorkerRecords(store: StoreData): Promise<SendResult> {
   if (!store.staffDevice) return { state: 'nothing' };
   const unsent = unsentRecords(store);
-  const payments = unsentLaundryPayments(store);
+  const payments = unsentLaundryPayments(store).slice(0, 50);
   const services = unsentServices(store);
   const records = unsent.customers.length + unsent.expenseRequests.length + unsent.pieceWork.length;
   if (!records && !payments.length && !services.length) return { state: 'nothing' };
   const session = readWorkerSession();
   if (!session || !navigator.onLine) return { state: 'unchanged' };
+  if (session.storeRef !== store.staffDevice.storeRef || session.worker.id !== store.staffDevice.staffId) return { state: 'unchanged' };
   const sent = readSent(store.accessCode);
   let any = false;
 
@@ -391,7 +406,7 @@ export async function sendWorkerRecords(store: StoreData): Promise<SendResult> {
     }
   }
 
-  writeSent(store.accessCode, sent);
+  if (any) writeSent(store.accessCode, new Set([...readSent(store.accessCode), ...sent]));
   return { state: any ? 'sent' : 'unchanged' };
 }
 
@@ -425,19 +440,40 @@ async function callCloud(fn: string, args: Record<string, unknown>): Promise<Rec
   }
 }
 
-/** The worker is no longer let in: forget the copy, the pass and the approval. */
+type WorkerRecovery = { store: StoreData; laundry: LocalLaundryRecord[] };
+
+function archiveWorkerCopy(copy: StoreData): void {
+  if (!copy.staffDevice) return;
+  const code = copy.accessCode;
+  const laundry = getLocalLaundryRecords(code).filter(record => record.syncStatus === 'pending');
+  const pending = Object.values(unsentRecords(copy)).some(records => records.length > 0);
+  const manager = copy.staffMembers?.some(member => member.id === copy.staffDevice?.staffId && member.role === 'manager');
+  if (pending || laundry.length || (manager && servicesNotYetSent(copy).length) || unsentLaundryPayments(copy).length) {
+    shopStorage.setItem(recoveryKey(code, copy.staffDevice.staffId), JSON.stringify({ store: copy, laundry }));
+  }
+}
+
+/** Remove access immediately. Keep pending work for this worker's next authorized sign-in. */
 export function forgetWorkerPhone(): void {
   const session = readWorkerSession();
   const join = readJoin();
   const ref = session?.storeRef || join?.storeRef;
-  try {
-    if (ref) {
-      shopStorage.removeItem(`storeflow_${workerAccessCode(ref)}`);
-      localStorage.removeItem(sentKey(workerAccessCode(ref)));
-    }
-  } catch { /* private mode */ }
   writeWorkerSession(null);
   writeJoin(null);
+  if (!ref) return;
+  const code = workerAccessCode(ref);
+  const copyKey = `storeflow_${code}`;
+  try {
+    const raw = shopStorage.getItem(copyKey);
+    if (raw) {
+      archiveWorkerCopy(JSON.parse(raw) as StoreData);
+      shopStorage.removeItem(laundryLocalStorageKey(code));
+      shopStorage.removeItem(copyKey);
+    }
+  } catch {
+    // Keep the original data if the recovery copy could not be saved.
+    // Without a join or pass it cannot be opened by the worker.
+  }
 }
 
 const SHUT_OUT = new Set(['revoked', 'no_staff', 'not_found']);
@@ -460,12 +496,29 @@ export async function signInWorker(
 
   if (reply && reply.ok) {
     const storeRef = String(reply.store_ref || join.storeRef);
-    const existing = deps.loadCopy(workerAccessCode(storeRef));
-    const store = workerStoreFromView(reply.view || {}, join, storeRef, existing);
-    markViewAsSent(store.accessCode, reply.view || {});
-    deps.saveCopy(store);
-    saveWorkerLockTimer(store.managerSettings?.workerLockTimer);
     const worker = reply.worker as Worker;
+    const code = workerAccessCode(storeRef);
+    const archiveKey = recoveryKey(code, worker.id);
+    const local = deps.loadCopy(code);
+    if (local?.staffDevice && local.staffDevice.staffId !== worker.id) {
+      archiveWorkerCopy(local);
+      shopStorage.removeItem(laundryLocalStorageKey(code));
+    }
+    const rawArchive = shopStorage.getItem(archiveKey);
+    const archived = rawArchive ? JSON.parse(rawArchive) as WorkerRecovery : null;
+    const existing = local?.staffDevice?.staffId === worker.id ? local : archived?.store;
+    const store = workerStoreFromView(reply.view || {}, join, storeRef, existing);
+    deps.saveCopy(store);
+    if (archived) {
+      const laundry = getLocalLaundryRecords(code);
+      const localIds = new Set(laundry.map(record => record.clientRef));
+      shopStorage.setItem(laundryLocalStorageKey(code), JSON.stringify([
+        ...laundry, ...archived.laundry.filter(record => !localIds.has(record.clientRef)),
+      ]));
+      shopStorage.removeItem(archiveKey);
+    }
+    markViewAsSent(store.accessCode, reply.view || {});
+    saveWorkerLockTimer(store.managerSettings?.workerLockTimer);
     writeWorkerSession({
       token: reply.token, expiresAt: reply.expires_at, lastOnlineAt: new Date(now).toISOString(),
       pinHash: await pinHash(pin), worker, storeRef,

@@ -9,7 +9,11 @@ vi.mock('@/integrations/supabase/client', () => ({
 import {
   createLocalLaundryRecord, getLocalLaundryRecords, resumeWorkerLaundry, syncPendingLaundryRecords, updateLaundryOrderStage,
 } from '@/lib/laundry-offline';
-import { fetchWorkerBundles, mergeBundles } from '@/lib/staff-session';
+import { fetchWorkerBundles, mergeBundles, sendWorkerRecords, type WorkerLaundryPayment } from '@/lib/staff-session';
+import { collectStaffRecords, type ArrivedPayment } from '@/lib/staff-records';
+import { recordLaundryPayment } from '@/lib/laundry-money';
+import { loadStore, saveStore } from '@/lib/store-data';
+import type { StoreData } from '@/types/store';
 import { writeJoin, readJoin } from '@/lib/staff-join';
 
 /**
@@ -84,6 +88,72 @@ describe('a bundle taken in on a worker’s phone', () => {
     expect(rpc).not.toHaveBeenCalled();
     expect(getLocalLaundryRecords(WORKER)[0].syncStatus).toBe('pending');
   });
+});
+
+it('test shop: survives a reload and lost response, then shows one bundle and payment to the owner', async () => {
+  signedIn();
+  const connection = vi.spyOn(navigator, 'onLine', 'get').mockReturnValue(false);
+  const intake = bundle(WORKER, 'Test Shop Customer');
+  const workerShop = {
+    storeName: 'Laundry Test Shop', accessCode: WORKER, storeId: 'SF-WSH001',
+    products: [], sales: [], pendingPayments: [],
+    staffDevice: { requestId: 'r1', storeRef: 'SF-WSH001', staffId: 's1' },
+  } as unknown as StoreData;
+  saveStore(recordLaundryPayment(workerShop, {
+    clientRef: intake.clientRef, tagCode: intake.tagCode, customerName: intake.customerName,
+    serviceId: intake.serviceId, serviceName: intake.serviceName, total: 1500, amountPaid: 500,
+    at: '2026-11-29T08:00:00.000Z', method: 'transfer',
+  }), { skipCloudSync: true });
+  await syncPendingLaundryRecords(WORKER);
+  expect(await sendWorkerRecords(loadStore(WORKER)!)).toEqual({ state: 'unchanged' });
+  expect(rpc).not.toHaveBeenCalled();
+  expect(getLocalLaundryRecords(WORKER)[0].syncStatus).toBe('pending');
+
+  const orders = new Map<string, string>();
+  const payments = new Map<string, ArrivedPayment>();
+  let loseFirstPaymentReply = true;
+  rpc.mockImplementation(async (name: string, args: { p_client_ref?: string; p_payments?: WorkerLaundryPayment[]; p_since?: string }) => {
+    if (name === 'staff_laundry_walkin') {
+      orders.set(args.p_client_ref!, 'test-order');
+      return { data: { order_id: 'test-order' }, error: null };
+    }
+    if (name === 'staff_laundry_stage') return { data: { order_id: 'test-order' }, error: null };
+    if (name === 'staff_send_payments') {
+      const batch = args.p_payments!;
+      for (const entry of batch) {
+        expect(orders.has(entry.clientRef)).toBe(true);
+        payments.set(entry.id, {
+          ...entry, total: 1500, tagCode: intake.tagCode, serviceId: intake.serviceId,
+          serviceName: intake.serviceName, customerName: intake.customerName, staffName: 'Faith',
+        });
+      }
+      if (loseFirstPaymentReply) {
+        loseFirstPaymentReply = false;
+        throw new Error('Response lost after cloud save');
+      }
+      return { data: { ok: true, payments: batch.map(entry => entry.id) }, error: null };
+    }
+    if (name === 'store_staff_records_since') {
+      return { data: { ok: true, as_of: '2026-11-29T08:01:00.000Z', payments: args.p_since ? [] : [...payments.values()] }, error: null };
+    }
+    throw new Error(`Unexpected test shop request: ${name}`);
+  });
+  connection.mockReturnValue(true);
+  const reopened = loadStore(WORKER)!;
+  await resumeWorkerLaundry(WORKER);
+  expect(getLocalLaundryRecords(WORKER)[0].syncStatus).toBe('synced');
+  expect(await sendWorkerRecords(reopened)).toEqual({ state: 'unchanged' });
+  expect(await sendWorkerRecords(loadStore(WORKER)!)).toEqual({ state: 'sent' });
+  expect(orders.size).toBe(1);
+  expect(payments.size).toBe(1);
+
+  const owner = { ...workerShop, accessCode: 'TESTSHOP', staffDevice: undefined };
+  const saveOwner = (store: StoreData) => saveStore(store, { skipCloudSync: true });
+  await collectStaffRecords(owner, saveOwner);
+  await collectStaffRecords(loadStore(owner.accessCode)!, saveOwner);
+  const books = loadStore(owner.accessCode)!;
+  expect(books.sales.map(sale => sale.total)).toEqual([500]);
+  expect(books.pendingPayments?.[0]).toMatchObject({ paid: 500, balance: 1000 });
 });
 
 describe('the counter is unchanged', () => {

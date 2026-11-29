@@ -154,6 +154,25 @@ export function useIndexScreen() {
   useEffect(() => {
     if (currentUser?.role !== 'owner' || !watchAccessCode || !watchStoreRef) return;
     let stopped = false;
+    let collecting = false;
+    const collect = async () => {
+      if (stopped || collecting || document.visibilityState !== 'visible' || !navigator.onLine) return;
+      const current = latestStore.current;
+      if (current?.accessCode !== watchAccessCode) return;
+      collecting = true;
+      try {
+        if (!(await hasCloudSession()) || stopped) return;
+        await collectStaffRecords(current, updated => {
+          saveStore(updated);
+          latestStore.current = updated;
+          setStore(updated);
+        }, () => stopped ? null : latestStore.current);
+      } catch (error) {
+        console.warn('[StoreFlow Staff Sync] Could not save received records:', error);
+      } finally {
+        collecting = false;
+      }
+    };
     const check = async () => {
       if (stopped || document.visibilityState !== 'visible' || !navigator.onLine) return;
       if (cloudRecentlyUnreachable() || !(await hasCloudSession())) return;
@@ -167,20 +186,20 @@ export function useIndexScreen() {
         setStore(next);
         showToast('A worker’s phone is asking to join', 'info');
       }
-      // With a worker's phone let in, bring over what they recorded on it:
-      // new customers, expenses, piece work. Only what is new, so normally
-      // a reply of a few bytes.
-      if (!result.devices.some(device => device.status === 'authorized')) return;
-      const withRecords = await collectStaffRecords(latestStore.current || current);
-      if (stopped || !withRecords || latestStore.current?.accessCode !== watchAccessCode) return;
-      saveStore(withRecords);
-      setStore(withRecords);
     };
-    void check();
-    const timer = window.setInterval(() => void check(), DEVICE_WATCH_MS);
-    const onVisible = () => void check();
-    document.addEventListener('visibilitychange', onVisible);
-    return () => { stopped = true; window.clearInterval(timer); document.removeEventListener('visibilitychange', onVisible); };
+    const refresh = () => { void check().catch(console.warn); void collect(); };
+    refresh();
+    const deviceTimer = window.setInterval(() => void check().catch(console.warn), DEVICE_WATCH_MS);
+    const staffTimer = window.setInterval(() => void collect(), WORKER_BUNDLES_MS);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      stopped = true;
+      window.clearInterval(deviceTimer);
+      window.clearInterval(staffTimer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('online', refresh);
+    };
   }, [currentUser?.role, watchAccessCode, watchStoreRef]);
   const [tab, setTabStateNow] = useState<TabId>('dashboard');
   /*
@@ -368,7 +387,11 @@ export function useIndexScreen() {
   useEffect(() => {
     if (!store?.id) return;
     let active = true;
+    let loading = false;
+    let showingCache = false;
     const fetchOrdersAndNotifications = async () => {
+      if (loading || !active || document.visibilityState !== 'visible') return;
+      loading = true;
       try {
         /*
          * The saved copy first, then only what changed (src/lib/orders-cache.ts).
@@ -376,21 +399,38 @@ export function useIndexScreen() {
          * outgrown the free plan's outgoing-data allowance within a year.
          */
         const normalize = (rows: any[]) => rows.map(o => ({ ...o, status: getNormalizedStatus(o.status) }));
-        const saved = await readOrdersCache(String(store.id));
-        // Replaces whatever was showing, which may be another shop's.
-        if (active) setOrders(normalize(saved?.orders || []));
-        const select = () => supabase.from('orders').select('*, order_items(*)').eq('store_id', store.id);
+        if (!showingCache) {
+          const saved = await readOrdersCache(String(store.id));
+          if (!active) return;
+          setOrders(normalize(saved?.orders || []));
+          showingCache = true;
+        }
+        if (!navigator.onLine) return;
+        const orderQuery = () => supabase.from('orders').select('*, order_items(*)').eq('store_id', store.id);
+        type OrderRow = NonNullable<Awaited<ReturnType<typeof orderQuery>>['data']>[number];
+        const loadPages = async (watermark?: string) => {
+          const pageSize = 250;
+          const rows: OrderRow[] = [];
+          let last: OrderRow | undefined;
+          while (active) {
+            let query = orderQuery();
+            if (last) {
+              query = query.or(`updated_at.gt.${last.updated_at},and(updated_at.eq.${last.updated_at},id.gt.${last.id})`);
+            } else if (watermark) {
+              query = query.gte('updated_at', watermark);
+            }
+            const { data, error } = await query.order('updated_at').order('id').limit(pageSize);
+            if (error) throw error;
+            const page = data || [];
+            rows.push(...page);
+            if (page.length < pageSize) return rows;
+            last = page[page.length - 1];
+          }
+          throw new Error('Order refresh stopped');
+        };
         const loaded = await loadStoreOrders(String(store.id), {
-          all: async () => {
-            const { data, error } = await select().order('created_at', { ascending: false });
-            if (error) throw error;
-            return data || [];
-          },
-          since: async watermark => {
-            const { data, error } = await select().gte('updated_at', watermark);
-            if (error) throw error;
-            return data || [];
-          },
+          all: () => loadPages(),
+          since: watermark => loadPages(watermark),
         });
         if (active) {
           const next = normalize(loaded.orders);
@@ -451,12 +491,21 @@ export function useIndexScreen() {
           });
         }
       } catch (err) {
-        console.error('[StoreFlow Orders/Notifs] Error fetching on startup:', err);
+        if (active) console.warn('[StoreFlow Orders/Notifs] Refresh failed:', err);
+      } finally {
+        loading = false;
       }
     };
-    fetchOrdersAndNotifications();
+    const refresh = () => void fetchOrdersAndNotifications();
+    refresh();
+    const timer = window.setInterval(refresh, WORKER_BUNDLES_MS);
+    window.addEventListener('online', refresh);
+    document.addEventListener('visibilitychange', refresh);
     return () => {
       active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('online', refresh);
+      document.removeEventListener('visibilitychange', refresh);
     };
   }, [store?.id, getNormalizedStatus]);
   // Refresh a just-created merchant walk-in order after its child rows are saved.
@@ -581,7 +630,7 @@ export function useIndexScreen() {
                 ...data,
                 status: getNormalizedStatus(data.status)
               };
-              setOrders(prev => [normalizedItem, ...prev]);
+              setOrders(prev => mergeOrders(prev, [normalizedItem]));
             }
           } else if (payload.eventType === 'UPDATE') {
             setOrders(prev =>
@@ -1238,9 +1287,43 @@ export function useIndexScreen() {
   // A worker's phone sends what it recorded a moment after it is recorded -
   // an expense, a new customer, a piece-work claim - not on every keystroke.
   useEffect(() => {
+    if (!workerCopyCode) return;
+    let active = true;
+    const upload = async () => {
+      const current = latestStore.current;
+      if (!active || !current?.staffDevice || current.accessCode !== workerCopyCode
+        || !navigator.onLine || document.visibilityState !== 'visible') return;
+      try {
+        const result = await sendWorkerRecords(current);
+        if (!active || result.state !== 'shut_out' || latestStore.current?.accessCode !== workerCopyCode) return;
+        clearSession();
+        localStorage.removeItem('storeflow_active_user');
+        setStore(null);
+        setCurrentUser(null);
+        setOrders([]);
+        showToast('This phone has been signed out of the shop.', 'info');
+      } catch (error) {
+        console.warn('[StoreFlow Staff Sync] Upload will retry:', error);
+      }
+    };
+    const retry = () => void upload();
+    retry();
+    const timer = window.setInterval(retry, 30_000);
+    window.addEventListener('online', retry);
+    window.addEventListener(WORKER_PASS_RENEWED_EVENT, retry);
+    document.addEventListener('visibilitychange', retry);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+      window.removeEventListener('online', retry);
+      window.removeEventListener(WORKER_PASS_RENEWED_EVENT, retry);
+      document.removeEventListener('visibilitychange', retry);
+    };
+  }, [workerCopyCode]);
+  useEffect(() => {
     if (!store?.staffDevice) return;
     const timer = window.setTimeout(() => {
-      if (latestStore.current?.staffDevice) void sendWorkerRecords(latestStore.current).catch(() => {});
+      if (latestStore.current?.accessCode === store.accessCode) void sendWorkerRecords(latestStore.current).catch(() => {});
     }, 4000);
     return () => window.clearTimeout(timer);
   }, [store]);
@@ -1266,8 +1349,6 @@ export function useIndexScreen() {
       }
       if (result.state !== 'ok') return;
       since = result.asOf;
-      // What this phone recorded and the cloud has not got yet goes with it.
-      if (latestStore.current?.staffDevice) void sendWorkerRecords(latestStore.current).catch(() => {});
       const incoming = result.orders.map(order => ({ ...order, status: getNormalizedStatus(order.status) }));
       setOrders(prev => mergeBundles(prev, incoming));
     };

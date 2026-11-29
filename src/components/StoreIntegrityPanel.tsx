@@ -4,12 +4,37 @@ import { cloudSnapshot, getPendingStoreSync, inspectStoreConflict, retryStoreSyn
 import { inspectStoreRecords } from '@/lib/store-reconciliation';
 import { showToast } from './Toast';
 import { shopStorage } from '@/lib/shop-storage';
+import { getLocalLaundryRecords, LAUNDRY_LOCAL_CHANGED_EVENT, LAUNDRY_SYNC_CHANGED_EVENT } from '@/lib/laundry-offline';
+import { STAFF_DOWNLOAD_CHANGED, staffRecordsSyncedAt } from '@/lib/staff-records';
+import { STAFF_UPLOAD_CHANGED, unsentLaundryPayments, unsentRecords, unsentServices } from '@/lib/staff-session';
 
 function download(name: string, value: unknown) {
   const url = URL.createObjectURL(new Blob([JSON.stringify(value, null, 2)], { type: 'application/json' }));
   const a = document.createElement('a'); a.href = url; a.download = name; a.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+export function StaffSyncStatus({ store, owner }: { store: StoreData; owner: boolean }) {
+  const [, redraw] = useState(0);
+  useEffect(() => {
+    const events = [STAFF_UPLOAD_CHANGED, STAFF_DOWNLOAD_CHANGED, LAUNDRY_LOCAL_CHANGED_EVENT, LAUNDRY_SYNC_CHANGED_EVENT];
+    const update = () => redraw(value => value + 1);
+    events.forEach(event => window.addEventListener(event, update));
+    return () => events.forEach(event => window.removeEventListener(event, update));
+  }, []);
+  if (store.staffDevice) {
+    const pending = getLocalLaundryRecords(store.accessCode).filter(record => record.syncStatus === 'pending').length
+      + unsentLaundryPayments(store).length + unsentServices(store).length
+      + Object.values(unsentRecords(store)).reduce((sum, rows) => sum + rows.length, 0);
+    return pending > 0 ? <p role="status" className="text-xs text-muted-foreground">
+      {pending} {pending === 1 ? 'update' : 'updates'} waiting to sync
+    </p> : null;
+  }
+  const last = owner ? staffRecordsSyncedAt(store.accessCode) : null;
+  return last ? <p role="status" className="text-xs text-muted-foreground">
+    Staff records last checked {new Date(last).toLocaleString()}
+  </p> : null;
+}
+
 export default function StoreIntegrityPanel({ store, owner }: { store: StoreData; owner: boolean }) {
   const [pending, setPending] = useState(() => getPendingStoreSync(store.accessCode));
   const [open, setOpen] = useState(false);

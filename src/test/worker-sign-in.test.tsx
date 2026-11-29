@@ -11,6 +11,8 @@ vi.mock('@/integrations/supabase/client', () => ({
 import WorkerSignIn from '@/components/staff/WorkerSignIn';
 import { getStoreIndex, loadStore, saveStore } from '@/lib/store-data';
 import { getPendingStoreSync } from '@/lib/store-cloud-sync';
+import { recordLaundryPayment } from '@/lib/laundry-money';
+import { getLocalLaundryRecords, laundryLocalStorageKey } from '@/lib/laundry-offline';
 import { shouldRunGuide } from '@/lib/setup-guide';
 import {
   OFFLINE_WINDOW_MS, readWorkerSession, refreshWorkerCopy, signInWorker, workerAccessCode, workerStoreFromView,
@@ -129,6 +131,32 @@ describe('refreshing while signed in', () => {
     expect(readJoin()).toBeNull();
     expect(readWorkerSession()).toBeNull();
   });
+});
+
+it('restores unsent payments and bundles only after the same worker is approved again', async () => {
+  const signInReply = ok({ token: 'x', expires_at: new Date().toISOString(), store_ref: 'SF-WSH001', worker, view });
+  rpc.mockResolvedValue(signInReply);
+  await signInWorker('1234', deps);
+  const code = 'STAFF-SF-WSH001';
+  saveStore(recordLaundryPayment(loadStore(code)!, {
+    clientRef: 'pending-bundle', tagCode: 'TAG', customerName: 'Ada',
+    serviceId: 'p1', serviceName: 'Wash', total: 1500, amountPaid: 500,
+  }), { skipCloudSync: true });
+  localStorage.setItem(laundryLocalStorageKey(code), JSON.stringify([{ clientRef: 'pending-bundle', syncStatus: 'pending' }]));
+  rpc.mockResolvedValue(no('revoked'));
+  expect((await refreshWorkerCopy(deps)).state).toBe('shut_out');
+  expect(loadStore(code)).toBeNull();
+  expect(getLocalLaundryRecords(code)).toEqual([]);
+  writeJoin({ ...joined, requestId: 'r2', staffId: 's2' });
+  rpc.mockResolvedValue(ok({ ...signInReply.data, worker: { ...worker, id: 's2' } }));
+  await signInWorker('1234', deps);
+  expect(loadStore(code)?.pendingPayments || []).toEqual([]);
+  expect(getLocalLaundryRecords(code)).toEqual([]);
+  writeJoin({ ...joined, requestId: 'r3' });
+  rpc.mockResolvedValue(signInReply);
+  await signInWorker('1234', deps);
+  expect(loadStore(code)?.pendingPayments?.[0].paid).toBe(500);
+  expect(getLocalLaundryRecords(code)[0].clientRef).toBe('pending-bundle');
 });
 
 describe('the sign-in card', () => {

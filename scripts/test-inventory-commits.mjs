@@ -58,4 +58,25 @@ await db.exec("select set_config('request.jwt.claim.sub','',false)");
 await assert.rejects(commit(accepted,accepted), /Sign in/);
 assert.equal((await db.query("select has_function_privilege('anon','public.commit_store_snapshot(uuid,jsonb,jsonb,jsonb)','execute') as allowed")).rows[0].allowed,false);
 console.log('PASS: SQL migration, idempotent retry, competing sale rejection, stock dependency conflict, order transition rollback, trigger failure rollback, owner authorization, anonymous execute denied.');
+// Replay the database fixes for the incident with the production version of the merge helpers.
+const migration = name => readFileSync(new URL(`../supabase/migrations/${name}`, import.meta.url), 'utf8');
+const keepBoth = migration('20261125120000_keep_both_changes.sql');
+for (const name of ['merge_record_fields', 'merge_records_by_id']) {
+  const start = keepBoth.indexOf(`create or replace function public.${name}(`);
+  assert.notEqual(start, -1);
+  const end = keepBoth.indexOf('$function$;', start);
+  assert.notEqual(end, -1);
+  await db.exec(keepBoth.slice(start, end + '$function$;'.length));
+}
+await db.exec(migration('20261129065645_stop_retries_for_store_record_conflicts.sql'));
+await db.exec(migration('20261129070319_merge_decisions_for_new_service_requests.sql'));
+const mergeRequests = (device, cloud) => db.query(
+  "select public.merge_records_by_id('[]', $1::jsonb, $2::jsonb, 'serviceChangeRequests') as records",
+  [JSON.stringify(device), JSON.stringify(cloud)],
+);
+const pendingRequest = { id: 'test', status: 'pending', proposed: { price: 100 } };
+const approvedRequest = { ...pendingRequest, status: 'approved', decidedAt: '2026-11-29T09:00:00Z' };
+assert.deepEqual((await mergeRequests([approvedRequest], [pendingRequest])).rows[0].records, [approvedRequest]);
+await assert.rejects(mergeRequests([approvedRequest], [{ ...pendingRequest, status: 'rejected' }]), { code: 'P0001' });
+console.log('PASS: new service-request decisions merge safely and real conflicts return without a retryable error.');
 await db.close();

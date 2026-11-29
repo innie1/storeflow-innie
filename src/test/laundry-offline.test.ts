@@ -49,6 +49,17 @@ describe('local-first laundry records', () => {
     garments: [{ garmentType: 'Shirt', quantity: 1 }],
   };
 
+  it('retains an older unsent bundle after the synced history reaches its limit', () => {
+    const synced = Array.from({ length: 1002 }, (_, i) => ({ clientRef: `synced-${i}`, tagCode: `saved-${i}`, syncStatus: 'synced' }));
+    localStorage.setItem(laundryLocalStorageKey(base.accessCode), JSON.stringify([
+      ...synced, { clientRef: 'old-unsent', tagCode: 'OLDJOB', syncStatus: 'pending' },
+    ]));
+    const added = createLocalLaundryRecord({ ...base, customerName: 'Ada', customerPhone: '' });
+    const records = getLocalLaundryRecords(base.accessCode);
+    expect(records.filter(record => record.syncStatus === 'synced')).toHaveLength(1000);
+    expect(records.filter(record => record.syncStatus === 'pending').map(record => record.clientRef)).toEqual([added.clientRef, 'old-unsent']);
+  });
+
   it('still refuses a record with nobody attached to it', () => {
     // A bundle with no name against it cannot be handed back to anyone.
     expect(() => createLocalLaundryRecord({ ...base, customerName: '', customerPhone: '08012345678' })).toThrow(/name/i);

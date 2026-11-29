@@ -258,7 +258,9 @@ export function getLocalLaundryRecords(accessCode: string): LocalLaundryRecord[]
  */
 function writeLocalLaundryRecords(accessCode: string, records: LocalLaundryRecord[], announce = true): void {
   if (typeof localStorage === 'undefined') return;
-  shopStorage.setItem(laundryLocalStorageKey(accessCode), JSON.stringify(records.slice(0, 1000)));
+  let synced = 0;
+  const retained = records.filter(record => record.syncStatus !== 'synced' || ++synced <= 1000);
+  shopStorage.setItem(laundryLocalStorageKey(accessCode), JSON.stringify(retained));
   if (announce) emit(LAUNDRY_LOCAL_CHANGED_EVENT);
 }
 

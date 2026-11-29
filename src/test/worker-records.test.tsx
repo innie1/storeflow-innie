@@ -163,12 +163,26 @@ describe('on the owner’s phone', () => {
   it('asks only for what is new since last time', async () => {
     rpc.mockResolvedValueOnce({ data: { ok: true, as_of: '2026-10-12T13:00:00Z', customers: [{ id: 'c-new', name: 'Bisi' }], staffExpenseRequests: [], pieceWork: [] }, error: null });
     const shop = ownerShop();
-    const next = await collectStaffRecords(shop);
+    const save = vi.fn();
+    const next = await collectStaffRecords(shop, save);
     expect(rpc.mock.calls[0]).toEqual(['store_staff_records_since', { p_store_ref: 'SF-WSH001', p_since: null }]);
-    expect(next?.customers).toHaveLength(2);
+    expect(next?.store.customers).toHaveLength(2);
+    expect(save).toHaveBeenCalledTimes(1);
     rpc.mockResolvedValueOnce({ data: { ok: true, as_of: '2026-10-12T13:10:00Z', customers: [], staffExpenseRequests: [], pieceWork: [] }, error: null });
-    expect(await collectStaffRecords(next!)).toBeNull();
+    await collectStaffRecords(next!.store, save);
+    expect(save).toHaveBeenCalledTimes(1);
     expect(rpc.mock.calls[1][1]).toMatchObject({ p_since: '2026-10-12T13:00:00Z' });
+  });
+
+  it('replays an incoming record if the owner phone could not save it', async () => {
+    const reply = { data: { ok: true, as_of: '2026-10-12T13:00:00Z', customers: [{ id: 'retry', name: 'Bisi' }] }, error: null };
+    rpc.mockResolvedValue(reply);
+    const shop = ownerShop();
+    await expect(collectStaffRecords(shop, () => { throw new Error('Storage full'); })).rejects.toThrow('Storage full');
+    const save = vi.fn();
+    await collectStaffRecords(shop, save);
+    expect(rpc.mock.calls[1][1]).toMatchObject({ p_since: null });
+    expect(save.mock.calls[0][0].customers).toContainEqual(expect.objectContaining({ id: 'retry' }));
   });
 });
 
