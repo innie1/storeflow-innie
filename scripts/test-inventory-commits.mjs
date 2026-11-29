@@ -98,7 +98,7 @@ await db.exec(`
   select set_config('request.jwt.claim.sub','10000000-0000-0000-0000-000000000002',false);
 `);
 await db.exec(migration('20260828171000_upgrade_flow_message_order_details.sql'));
-await db.exec(migration('20261129160000_atomic_flow_order_retries_and_reminder_receipts.sql'));
+await db.exec(migration('20261129161953_atomic_flow_order_retries_and_reminder_receipts.sql'));
 const createFlow = (request, items) => db.query(
   "select public.merchant_commit_flow_order($1,$2,'Test Customer','08012345678',$3,'','retail','product','{}') as item",
   [request, id, JSON.stringify(items)],
