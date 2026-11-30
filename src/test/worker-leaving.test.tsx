@@ -112,10 +112,11 @@ describe('leaving, and coming back', () => {
 });
 
 describe('the staff screen', () => {
-  it('"Left" opens the leaving box, and closing moves them to Past workers', () => {
+  it('opens the leaving box from worker actions and keeps the worker in Past workers', () => {
     const onUpdate = vi.fn();
     render(<StaffManagement store={shop()} onUpdate={onUpdate} currentUser={{ role: 'owner', name: 'Owner' }} />);
-    fireEvent.click(screen.getByRole('button', { name: 'Bisi Ola left' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Manage Bisi Ola' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as left' }));
     expect(screen.getByRole('dialog', { name: 'Bisi is leaving' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Pay and close' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Close, nothing to pay' }));

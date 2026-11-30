@@ -1,11 +1,11 @@
 import { useCallback, useRef, useState } from 'react';
-import { runsATill } from '@/lib/business-runtime';
+import { resolveBusinessType, runsATill } from '@/lib/business-runtime';
 import { StoreData, StaffMember, Shift, PieceRate } from '@/types/store';
 import {
   addStaffMember, updateStaffMember, startShift, endShift, saveStore
 } from '@/lib/store-data';
 import {
-  Briefcase, UserPlus, Lock, Key, Shield, Calendar, Play, Square, FileText, CheckSquare, DoorOpen, ChevronDown, Edit, Check, X, Share2, Cloud
+  Briefcase, UserPlus, Lock, Key, Shield, Calendar, Play, Square, FileText, CheckSquare, DoorOpen, ChevronDown, Edit, Check, X, Share2, Cloud, MoreHorizontal, Receipt
 } from 'lucide-react';
 import { showToast } from '@/components/Toast';
 import { ANY_GARMENT, hasMonthlySalary, isPerPieceWorker, pendingClaims, setPieceRate, taskLabel, WORK_TASKS } from '@/lib/piece-work';
@@ -76,6 +76,7 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
    * the app feel like it is for somebody else's business.
    */
   const hasTill = runsATill(store);
+  const laundryOwner = currentUser?.role === 'owner' && resolveBusinessType(store) === 'laundry';
   /** Whether whoever has this page open is trusted with the money. */
   const seesMoney = canSeeMoney(currentUser);
   const [showAddModal, setShowAddModal] = useState(false);
@@ -85,6 +86,7 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
   /** Somebody from Past workers being brought back: saved from the edit form. */
   const [bringingBack, setBringingBack] = useState(false);
   const [showPast, setShowPast] = useState(false);
+  const [actionsFor, setActionsFor] = useState<string | null>(null);
 
   /*
    * Inviting workers needs the shop online: a worker's phone finds it by
@@ -409,6 +411,7 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
           person={{ id: reportFor.id, name: reportFor.name, role: reportFor.role }}
           sendTo={{ phone: reportFor.phone, label: reportFor.phone ? `Send to ${reportFor.name}` : 'Send on WhatsApp' }}
           onClose={() => setReportFor(null)}
+          ordersByDay={laundryOwner}
         />
       )}
       {earningsFor && seesMoney && (
@@ -432,14 +435,14 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
           <button
             onClick={() => setShowAddModal(true)}
             aria-label="Add Staff Member"
-            className="shrink-0 flex items-center gap-1.5 h-9 px-3 rounded-xl bg-yellow-500 hover:bg-yellow-600 text-primary-foreground font-display font-bold transition-all text-sm shadow-md active:scale-95 cursor-pointer"
+            className={`shrink-0 flex items-center gap-1.5 h-11 px-3 rounded-xl font-display font-bold text-sm ${laundryOwner ? 'border border-primary text-primary' : 'bg-primary text-primary-foreground'}`}
           >
             <UserPlus className="w-4 h-4" /> Add
           </button>
         )}
       </div>
 
-      {currentUser?.role === 'owner' && (
+      {currentUser?.role === 'owner' && !laundryOwner && (
         <DeviceRequests store={store} onGoOnline={goOnline} refreshKey={cloudCheck} onState={setCloudState} onAddWorker={() => setShowAddModal(true)} />
       )}
       {justAdded && (
@@ -545,7 +548,7 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
         <div className="lg:col-span-2 space-y-4">
           {/* Active Accounts list */}
           <div className="space-y-2">
-            <h3 className="font-display font-bold text-sm text-foreground">Your team</h3>
+            {!laundryOwner && <h3 className="font-display font-bold text-sm text-foreground">Your team</h3>}
             {staffMembers.length === 0 ? (
               <div className="text-center py-5 bg-card/30 rounded-2xl border border-dashed border-border/80">
                 <p className="text-muted-foreground text-xs">No workers yet. Tap Add.</p>
@@ -553,10 +556,14 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {staffMembers.map(s => (
-                  <div key={s.id} className="p-3 rounded-xl bg-background border border-border flex flex-col justify-between gap-2 text-left">
+                  <div key={s.id} className="flex flex-col justify-between gap-3 rounded-xl border border-border bg-card p-3 text-left">
                     <div className="flex justify-between items-start gap-2">
-                      <div>
+                      {laundryOwner && <span aria-hidden="true" className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-primary/15 font-display text-lg font-bold text-primary">{s.name.trim().charAt(0).toUpperCase()}</span>}
+                      <div className="min-w-0 flex-1">
                         <h4 className="font-display font-bold text-sm text-foreground">{s.name}</h4>
+                        {laundryOwner ? (
+                          <p className="text-xs capitalize text-muted-foreground">{s.role}{isPerPieceWorker(s) && (s.payType === 'salary_piece' ? ' · Salary + piece work' : ' · Piece work')}</p>
+                        ) : (
                         <div className="flex items-center gap-1 mt-1 flex-wrap">
                           <span className="inline-block px-1.5 py-0.5 rounded bg-surface-2 border border-border/80 text-[8px] font-bold text-yellow-500 uppercase">
                             {s.role}
@@ -580,8 +587,14 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
                             </span>
                           )}
                         </div>
+                        )}
                       </div>
-                      {currentUser?.role === 'owner' && (
+                      {laundryOwner && (
+                        <button type="button" aria-label={`Manage ${s.name}`} aria-expanded={actionsFor === s.id} onClick={() => setActionsFor(current => current === s.id ? null : s.id)} className="grid h-11 w-11 shrink-0 place-items-center rounded-lg border border-border bg-surface-2">
+                          <MoreHorizontal className="h-5 w-5" />
+                        </button>
+                      )}
+                      {currentUser?.role === 'owner' && !laundryOwner && (
                         <div className="flex items-center gap-1">
                           {/* So a worker already on the team can be sent the
                               link to use the shop on their own phone. */}
@@ -609,6 +622,18 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
                       )}
                     </div>
 
+                    {laundryOwner && actionsFor === s.id && (
+                      <div className="flex flex-wrap gap-2 border-t border-border pt-2 text-xs font-bold">
+                        <button type="button" onClick={() => { setActionsFor(null); startEdit(s); }} className="min-h-10 rounded-lg bg-surface-2 px-3">Edit worker</button>
+                        <button type="button" onClick={() => { setActionsFor(null); setLeavingFor(s); }} className="min-h-10 rounded-lg bg-surface-2 px-3">Mark as left</button>
+                      </div>
+                    )}
+                    {laundryOwner && (
+                      <button type="button" onClick={() => setReportFor(s)} aria-label={`View weekly activity for ${s.name}`} className="flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-2 text-sm font-display font-bold text-primary-foreground">
+                        <Calendar className="h-4 w-4" /> View weekly activity
+                      </button>
+                    )}
+
                     {/* What each worker can open is in their edit form; four
                         grey chips on every card repeated it as noise. */}
 
@@ -622,7 +647,7 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
                       <div className="flex gap-1.5">
                         <button
                           onClick={() => setRecordingFor(s)}
-                          className="flex-1 h-9 rounded-lg bg-primary text-primary-foreground text-[11px] font-display font-black"
+                          className={`flex-1 h-11 rounded-lg text-xs font-display font-bold ${laundryOwner ? 'border border-border bg-surface-2' : 'bg-primary text-primary-foreground'}`}
                         >
                           Record work
                         </button>
@@ -631,7 +656,7 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
                         {seesMoney ? (
                           <button
                             onClick={() => setEarningsFor(s)}
-                            className="flex-1 h-9 rounded-lg bg-surface-2 border border-border text-[11px] font-display font-bold"
+                            className="flex-1 h-11 rounded-lg bg-surface-2 border border-border text-xs font-display font-bold"
                           >
                             Earnings
                             {pendingFor(s.id) > 0 && (
@@ -680,6 +705,9 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
                           <button onClick={() => setReportFor(s)} aria-label={`Work report for ${s.name}`} className="h-7 px-2 rounded bg-surface-2 border border-border text-foreground text-[11px] font-display font-bold flex items-center gap-1">
                             <FileText className="w-3 h-3" /> Report
                           </button>
+                          {laundryOwner && isPerPieceWorker(s) && (
+                            <button type="button" onClick={() => setEarningsFor(s)} aria-label={`Earnings for ${s.name}`} className="h-8 rounded-lg border border-border bg-surface-2 px-2 text-xs font-bold">Earnings</button>
+                          )}
                           <button onClick={() => { startEdit(s); setBringingBack(true); }} aria-label={`Bring back ${s.name}`} className="h-7 px-2 rounded bg-surface-2 border border-border text-foreground text-[11px] font-display font-bold">
                             Bring back
                           </button>
@@ -732,7 +760,18 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
       </div>
 
       {/* A setting, set once - below the team rather than above it. */}
-      {currentUser?.role === 'owner' && <StaffExpenseSettings store={store} onUpdate={onUpdate} />}
+      {laundryOwner ? (
+        <div className="divide-y divide-border rounded-xl border border-border bg-card">
+          <DeviceRequests compact store={store} onGoOnline={goOnline} refreshKey={cloudCheck} onState={setCloudState} onAddWorker={() => setShowAddModal(true)} />
+          <details className="group">
+            <summary className="flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 text-sm font-semibold [&::-webkit-details-marker]:hidden">
+              <Receipt className="h-4 w-4 text-muted-foreground" /> Staff expenses
+              <ChevronDown className="ml-auto h-4 w-4 text-muted-foreground group-open:rotate-180" />
+            </summary>
+            <StaffExpenseSettings store={store} onUpdate={onUpdate} compact />
+          </details>
+        </div>
+      ) : currentUser?.role === 'owner' && <StaffExpenseSettings store={store} onUpdate={onUpdate} />}
 
       {/*
         The worker form, as a sheet whose middle scrolls.

@@ -143,6 +143,11 @@ export function workerStoreFromView(
   for (const key of UNION_BY_ID) {
     (next as any)[key] = unionById((base as any)[key], view[key]);
   }
+  if (Array.isArray(view.ironingClaims) && Array.isArray(view.pieceWork)) {
+    const sent = readSent(accessCode);
+    const confirmed = new Set(view.pieceWork.map((entry: { id?: string }) => entry.id));
+    next.pieceWork = next.pieceWork?.filter(entry => entry.task !== 'ironing' || !sent.has(entry.id) || confirmed.has(entry.id));
+  }
   // A manager's service the cloud has not taken yet stays, with its item
   // prices, until it has - or the refresh would take it away again.
   const role = (view.staffMembers || []).find((m: { id?: string }) => m?.id === record.staffId)?.role;
@@ -310,7 +315,7 @@ export function unsentRecords(store: StoreData): Unsent {
     expenseRequests: fresh(store.staffExpenseRequests).filter(r => r.recordedBy?.staffId === me).map(r => ({
       id: r.id, amount: r.amount, category: r.category, note: r.note, date: r.date, paidFrom: r.paidFrom,
     })),
-    pieceWork: fresh(store.pieceWork).filter(w => w.workerId === me).map(w => ({
+    pieceWork: fresh(store.pieceWork).filter(w => w.workerId === me).slice(0, 50).map(w => ({
       id: w.id, clientRef: w.clientRef, tagCode: w.tagCode, customerName: w.customerName,
       task: w.task, garmentType: w.garmentType, quantity: w.quantity,
     })),
@@ -373,7 +378,9 @@ async function uploadWorkerRecords(store: StoreData): Promise<SendResult> {
       // The cloud has answered for every one of them: kept, or refused for a
       // reason sending again would not change (a role that may not add
       // customers, an amount that is not money). Either way, not sent again.
-      for (const item of [...unsent.customers, ...unsent.expenseRequests, ...unsent.pieceWork]) sent.add(String(item.id));
+      for (const item of [...unsent.customers, ...unsent.expenseRequests, ...unsent.pieceWork.filter(item => item.task !== 'ironing')]) sent.add(String(item.id));
+      // An ironing claim waits locally if its offline order has not reached the cloud yet.
+      for (const id of (Array.isArray(reply.pieceWork) ? reply.pieceWork : [])) sent.add(String(id));
       any = true;
     }
   }

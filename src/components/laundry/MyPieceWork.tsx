@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { ClipboardCheck, Wallet } from 'lucide-react';
 import type { StoreData } from '@/types/store';
+import { resolveBusinessType } from '@/lib/business-runtime';
 import { isPerPieceWorker, pendingClaims, workerEarnings } from '@/lib/piece-work';
 import RecordWork from '@/components/laundry/RecordWork';
 import WorkerEarnings from '@/components/laundry/WorkerEarnings';
@@ -46,8 +47,10 @@ export default function MyPieceWork({ store, orders, currentUser, onUpdate }: Pr
         {/* Today's figures count only what the owner has agreed, so a claim
             just sent is shown as waiting rather than quietly missing. */}
         <p className="mt-0.5 text-xs text-muted-foreground">
-          {earnings.piecesToday} {earnings.piecesToday === 1 ? 'piece' : 'pieces'} agreed today · {money(earnings.earnedToday)}
-          {waiting > 0 && <> · {waiting} waiting for approval</>}
+          {resolveBusinessType(store) === 'laundry' ? 'See your ready ironing and other piece work in My earnings.' : <>
+            {earnings.piecesToday} {earnings.piecesToday === 1 ? 'piece' : 'pieces'} agreed today · {money(earnings.earnedToday)}
+            {waiting > 0 && <> · {waiting} waiting for approval</>}
+          </>}
         </p>
         <div className="mt-3 grid grid-cols-2 gap-2">
           <button

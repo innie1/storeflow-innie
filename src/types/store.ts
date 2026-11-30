@@ -635,6 +635,8 @@ export interface PieceWorkEntry {
    */
   approved: boolean;
   approvedAt?: string;
+  /** When the bundle first became Ready for ironing earnings. */
+  readyAt?: string;
   /** Who checked it - the owner, or a manager while the owner was away. */
   approvedBy?: string;
 }
@@ -646,6 +648,7 @@ export interface WorkerPayment {
   amount: number;
   at: string;
   note?: string;
+  pieceWorkIds?: string[];
 }
 
 export interface PieceRate {
@@ -1208,6 +1211,8 @@ export interface StoreData {
   otherAssets?: number;
   /** Work claimed by per-piece workers. See piece-work. */
   pieceWork?: PieceWorkEntry[];
+  /** Anonymous counts already assigned to other ironers on a worker device. */
+  ironingClaims?: Pick<PieceWorkEntry, 'clientRef' | 'garmentType' | 'quantity'>[];
   /** What has actually been handed over to those workers. */
   workerPayments?: WorkerPayment[];
   /**

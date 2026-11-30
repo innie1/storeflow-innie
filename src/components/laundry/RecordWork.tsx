@@ -3,6 +3,8 @@ import { Check, ChevronLeft, X } from 'lucide-react';
 import type { StaffMember, StoreData } from '@/types/store';
 import { saveStore } from '@/lib/store-data';
 import { showToast } from '@/components/Toast';
+import { resolveBusinessType } from '@/lib/business-runtime';
+import { confirmIroning, includesIroning, ironingRemaining } from '@/lib/ready-ironing';
 import {
   openJobsForTask,
   pieceRate,
@@ -47,8 +49,17 @@ export default function RecordWork({ store, worker, onUpdate, onClose, showMoney
 
   // The same bundles the Records page shows: this phone's and the cloud's.
   const records = useMemo(() => shopWorkRecords(String(store.accessCode || ''), orders || []), [store.accessCode, orders]);
-  const jobs = useMemo(() => (task ? openJobsForTask(store, task, records) : []), [store, task, records]);
+  const laundryIroning = task === 'ironing' && resolveBusinessType(store) === 'laundry';
+  const jobs = useMemo(() => {
+    if (!task) return [];
+    const available = openJobsForTask(store, task, laundryIroning ? records.filter(includesIroning) : records);
+    if (!laundryIroning) return available;
+    return available.map(job => ({ ...job, items: ironingRemaining(store, job.record).map(item => ({ ...item, total: item.quantity, remaining: item.quantity })) })).filter(job => job.items.length);
+  }, [store, task, records, laundryIroning]);
 
+  const liveItems = !task || !job ? [] : laundryIroning
+    ? ironingRemaining(store, job.record).map(item => ({ ...item, total: item.quantity, remaining: item.quantity }))
+    : remainingForTask(store, job.record, task);
   const claimTotal = useMemo(() => {
     if (!task || !job) return 0;
     return job.items.reduce((sum, item) => {
@@ -66,10 +77,14 @@ export default function RecordWork({ store, worker, onUpdate, onClose, showMoney
       .map(([garmentType, quantity]) => ({ garmentType, quantity }));
     if (!items.length) return;
 
-    const next = recordPieceWork(store, { worker, record: job.record, task, items });
+    const next = laundryIroning ? confirmIroning(store, worker, job.record, items) : recordPieceWork(store, { worker, record: job.record, task, items });
+    if (next === store) {
+      showToast('Check the remaining pieces before recording this work.', 'error');
+      return;
+    }
     saveStore(next);
     onUpdate(next);
-    showToast(`${claimPieces} ${claimPieces === 1 ? 'piece' : 'pieces'} sent for approval`, 'success');
+    showToast(`${claimPieces} ${claimPieces === 1 ? 'piece' : 'pieces'} ${laundryIroning ? 'recorded for ironing' : 'sent for approval'}`, 'success');
     onClose();
   };
 
@@ -146,7 +161,7 @@ export default function RecordWork({ store, worker, onUpdate, onClose, showMoney
             <p className="text-[11px] text-muted-foreground">
               {job.record.customerName} · tap the ones you finished
             </p>
-            {remainingForTask(store, job.record, task).map(item => {
+            {liveItems.map(item => {
               const picked = counts[item.garmentType] || 0;
               const rate = pieceRate(worker, task, item.garmentType);
               return (
@@ -204,7 +219,7 @@ export default function RecordWork({ store, worker, onUpdate, onClose, showMoney
             disabled={claimPieces === 0}
             className="w-full h-12 rounded-xl bg-primary text-primary-foreground font-display font-black text-sm flex items-center justify-center gap-2 disabled:opacity-40"
           >
-            <Check className="w-4 h-4" /> Send for approval
+            <Check className="w-4 h-4" /> {laundryIroning ? 'Record ironing' : 'Send for approval'}
           </button>
           {/* Said plainly, because "submitted" and "paid" are not the same and
               somebody counting on this money should know which just happened. */}

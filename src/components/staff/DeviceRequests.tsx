@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Cloud, Copy, QrCode, RefreshCw, Share2, Smartphone, UserPlus } from 'lucide-react';
+import { ChevronDown, Cloud, Copy, QrCode, RefreshCw, Share2, Smartphone, UserPlus } from 'lucide-react';
 import type { StoreData } from '@/types/store';
 import {
   approveDevice, inviteLink, inviteMessage, lastSeen, shopIsOnline, listDevices, rejectDevice, revokeAllDevices, revokeDevice, spacedCode, type DeviceRow,
@@ -51,6 +51,7 @@ interface Props {
   onState?: (state: CloudState) => void;
   /** Open the add-worker form: a worker has to exist before the link means anything. */
   onAddWorker?: () => void;
+  compact?: boolean;
 }
 
 interface ShownCode {
@@ -69,7 +70,7 @@ const when = (iso?: string) => iso
 
 type Revoking = { kind: 'one'; device: DeviceRow } | { kind: 'all'; staffId: string; name: string; count: number };
 
-export default function DeviceRequests({ store, onGoOnline, refreshKey = 0, onState, onAddWorker }: Props) {
+export default function DeviceRequests({ store, onGoOnline, refreshKey = 0, onState, onAddWorker, compact = false }: Props) {
   const [devices, setDevices] = useState<DeviceRow[]>([]);
   const [state, setState] = useState<CloudState>('loading');
   const [busy, setBusy] = useState('');
@@ -198,14 +199,18 @@ export default function DeviceRequests({ store, onGoOnline, refreshKey = 0, onSt
   }, new Map<string, DeviceRow[]>())];
   const secondsLeft = shown ? Math.max(0, Math.round((shown.expiresAt - now) / 1000)) : 0;
 
+  const Panel = compact ? 'details' : 'section';
+  const summaryClass = 'flex min-h-12 cursor-pointer list-none items-center gap-2 px-3 py-2 text-sm font-semibold [&::-webkit-details-marker]:hidden';
   return (
     <>
     {invite && (
-      <section aria-label="Invite workers" className="p-3 rounded-2xl bg-card border border-primary/30 space-y-2">
+      <Panel aria-label="Invite workers" className={compact ? 'group' : 'p-3 rounded-2xl bg-card border border-primary/30 space-y-2'}>
+        {compact && <summary className={summaryClass}><UserPlus className="h-4 w-4 text-muted-foreground" /> Invite workers <ChevronDown className="ml-auto h-4 w-4 text-muted-foreground group-open:rotate-180" /></summary>}
+        <div className={compact ? 'space-y-2 px-3 pb-3' : 'contents'}>
         <div className="flex items-center justify-between gap-2">
-          <h3 className="font-display font-bold text-sm text-foreground flex items-center gap-1.5">
+          {!compact && <h3 className="font-display font-bold text-sm text-foreground flex items-center gap-1.5">
             <UserPlus className="w-4 h-4 text-primary" /> Invite workers
-          </h3>
+          </h3>}
           {/* For a worker joining by hand: Join a Store, then this and their PIN. */}
           <span className="text-[10px] text-muted-foreground">ID <span className="font-mono font-semibold text-foreground">{store.storeId}</span></span>
         </div>
@@ -263,20 +268,30 @@ export default function DeviceRequests({ store, onGoOnline, refreshKey = 0, onSt
             Sign in on this phone to approve workers
           </button>
         )}
-      </section>
+        </div>
+      </Panel>
     )}
     {/*
       Only when there is something to act on or a reason it cannot be seen:
       an empty "Workers' phones" box with a paragraph in it was most of the
       page's text and none of its use.
     */}
-    {(devices.length > 0 || state === 'offline') && (
-    <section className="p-3 rounded-2xl bg-card border border-border space-y-2">
+    {(compact || devices.length > 0 || state === 'offline') && (
+    <Panel className={compact ? 'group' : 'p-3 rounded-2xl bg-card border border-border space-y-2'}>
+      {compact && (
+        <summary className={summaryClass}>
+          <Smartphone className="h-4 w-4 shrink-0 text-muted-foreground" /> Workers' phones
+          <span className="ml-auto text-xs font-normal text-muted-foreground">{pending.length ? `${pending.length} new` : approved.length ? `${approved.length} approved` : ''}</span>
+          <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground group-open:rotate-180" />
+        </summary>
+      )}
+      <div className={compact ? 'space-y-2 px-3 pb-3' : 'contents'}>
       <div className="flex items-center justify-between gap-2">
-        <h3 className="font-display font-bold text-sm text-foreground flex items-center gap-1.5">
+        {!compact && <h3 className="font-display font-bold text-sm text-foreground flex items-center gap-1.5">
           <Smartphone className="w-4 h-4 text-muted-foreground" /> Workers' phones
           {pending.length > 0 && <span className="px-1.5 py-0.5 rounded-md bg-amber-500 text-background text-[10px] font-black">{pending.length} new</span>}
-        </h3>
+        </h3>}
+        {compact && <span className="text-xs text-muted-foreground">{state === 'ready' && !pending.length && !waitingForCode.length && !approved.length ? 'No phones yet.' : 'Phone access'}</span>}
         <button type="button" onClick={() => void load()} aria-label="Refresh" className="p-1 rounded-lg text-muted-foreground hover:text-foreground">
           <RefreshCw className="w-3.5 h-3.5" />
         </button>
@@ -355,7 +370,8 @@ export default function DeviceRequests({ store, onGoOnline, refreshKey = 0, onSt
           ))}
         </div>
       )}
-    </section>
+      </div>
+    </Panel>
     )}
 
       {revoking && (

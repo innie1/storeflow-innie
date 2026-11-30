@@ -42,15 +42,18 @@ import { bundleModifiers } from '@/lib/laundry-modifiers';
 import { Bike } from 'lucide-react';
 import LaundryEquipmentPanel from '@/components/laundry/LaundryEquipmentPanel';
 import { bundleTimeline, decorateRecord, type DecoratedRecord } from '@/lib/laundry-records';
-import { shopLaundryRecords } from '@/lib/shop-laundry';
+import { orderToLaundryRecord, shopLaundryRecords } from '@/lib/shop-laundry';
 import { methodLabel, type CounterMethod } from '@/lib/payment-method';
+import { isPerPieceWorker, workRecordFromOrder } from '@/lib/piece-work';
+import { ironingRemaining, type IroningBundle } from '@/lib/ready-ironing';
+import ConfirmIroning from '@/components/laundry/ConfirmIroning';
 
 interface Props {
   store: StoreData;
   orders: any[];
   onUpdate: (store: StoreData) => void;
   /** Stamped onto every record taken in, so the shop can tell who did what. */
-  currentUser?: { name?: string; role?: string } | null;
+  currentUser?: { id?: string; name?: string; role?: string } | null;
 }
 
 type RecordFilter = 'all' | 'active' | 'ready' | 'overdue' | 'collected';
@@ -107,6 +110,10 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
   const [showEquipment, setShowEquipment] = useState(false);
   const [localRecords, setLocalRecords] = useState(() => getLocalLaundryRecords(store.accessCode));
   const [stageBusy, setStageBusy] = useState<string | null>(null);
+  const [ironingBundle, setIroningBundle] = useState<IroningBundle | null>(null);
+  const worker = currentUser?.id && currentUser.role !== 'owner'
+    ? (store.staffMembers || []).find(member => member.id === currentUser.id && isPerPieceWorker(member))
+    : undefined;
   /** A bundle about to be handed over with money still owed on it. */
   const [collectGuard, setCollectGuard] = useState<DecoratedRecord | null>(null);
   /** A bundle being handed over that lists other people who may collect it: who came? */
@@ -457,6 +464,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
 
   return (
     <div className="space-y-4 pt-1">
+      {ironingBundle && worker && <ConfirmIroning store={store} worker={worker} bundle={ironingBundle} onUpdate={onUpdate} onClose={() => setIroningBundle(null)} />}
       {serviceChange && (
         <ChangeServiceSheet store={store} record={serviceChange} onUpdate={onUpdate} onClose={() => setServiceChange(null)} />
       )}
@@ -901,6 +909,9 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
               {visibleRecords.map(record => {
                 const next = nextLaundryStage(record.stage);
                 const busy = stageBusy === record.key;
+                const work = worker && record.stage !== 'collected' && !['cancelled', 'canceled', 'rejected'].includes(String(record.order?.status || '').toLowerCase()) ? workRecordFromOrder(record.order) : null;
+                const ironingOrder = work ? { ...orderToLaundryRecord(record.order, store.accessCode), garments: work.garments, clientRef: record.clientRef, workflowStage: record.stage } : null;
+                const canConfirmIroning = ironingOrder && ironingRemaining(store, ironingOrder).length > 0;
 
                 return (
                   <div
@@ -1038,6 +1049,11 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                     )}
 
                     <div className="mt-3 flex flex-wrap items-center gap-2">
+                      {canConfirmIroning && (
+                        <button type="button" onClick={() => setIroningBundle(ironingOrder)} disabled={busy} className="h-10 rounded-xl border border-primary/40 bg-primary/10 px-3 text-xs font-bold text-primary disabled:opacity-50">
+                          Finished ironing
+                        </button>
+                      )}
                       {next && (
                         <button
                           onClick={() => changeStage(record, next.id)}

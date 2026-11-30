@@ -54,7 +54,7 @@ const knownKey = (code: string) => `storeflow_cloud_known_${code}`;
 export function markStoreInCloud(code: string): void {
   try { localStorage.setItem(knownKey(code), '1'); } catch { /* a flag; the next sync sets it again */ }
 }
-function storeInCloud(code: string): boolean {
+export function storeInCloud(code: string): boolean {
   try { return localStorage.getItem(knownKey(code)) === '1'; } catch { return false; }
 }
 function readShop(code: string): StoreData | null {

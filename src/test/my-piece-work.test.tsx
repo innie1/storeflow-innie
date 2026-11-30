@@ -32,7 +32,7 @@ const counterBundle = {
   id: 'o1', client_ref: 'r9', order_number: 'LT-900', customer_name: 'Ada', workflow_stage: 'washing',
   business_type: 'laundry', order_kind: 'service',
   service_metadata: {
-    source: 'walk_in_laundry', intake_type: 'physical_store', client_ref: 'r9', tag_code: 'LT-900',
+    source: 'walk_in_laundry', intake_type: 'physical_store', client_ref: 'r9', tag_code: 'LT-900', service_id: 'wash-iron', service_name: 'Full Service',
     garment_lines: [{ garmentType: 'Shirt', quantity: 4 }],
   },
   order_items: [{ item_name: 'Shirt', quantity: 4, metadata: { source: 'walk_in_laundry' } }],
@@ -73,7 +73,7 @@ describe("a per-piece worker's home screen", () => {
     fireEvent.click(screen.getByText('LT-900'));
     const more = screen.getByLabelText('One more Shirt');
     for (let i = 0; i < 6; i++) fireEvent.click(more);
-    fireEvent.click(screen.getByRole('button', { name: /Send for approval/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Record ironing/ }));
 
     const saved = onUpdate.mock.calls.at(-1)![0] as StoreData;
     expect(saved.pieceWork).toHaveLength(1);
@@ -92,7 +92,7 @@ describe("a per-piece worker's home screen", () => {
     fireEvent.click(screen.getByText('LT-900'));
     const more = screen.getByLabelText('One more Shirt') as HTMLButtonElement;
     act(() => { more.click(); more.click(); more.click(); });
-    fireEvent.click(screen.getByRole('button', { name: /Send for approval/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Record ironing/ }));
     expect((onUpdate.mock.calls.at(-1)![0] as StoreData).pieceWork![0].quantity).toBe(3);
   });
 
@@ -106,9 +106,10 @@ describe("a per-piece worker's home screen", () => {
     } as unknown as StoreData;
     render(<MyPieceWork store={store} currentUser={{ id: 'w1', role: 'attendant' }} onUpdate={() => {}} />);
 
-    expect(screen.getByText(/1 waiting for approval/)).toBeTruthy();
+    expect(screen.getByText(/See your ready ironing/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /My earnings/ }));
-    expect(screen.getByText('₦100 more is waiting to be checked.')).toBeTruthy();
+    expect(screen.getByText('2 recorded pieces waiting for a Ready order.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Mark paid/ })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Approve all' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Pay' })).toBeNull();
   });

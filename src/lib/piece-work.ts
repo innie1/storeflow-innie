@@ -112,6 +112,8 @@ export interface WorkRecord {
   customerName: string;
   garments: { garmentType: string; quantity: number }[];
   workflowStage?: string;
+  serviceId?: string;
+  serviceName?: string;
 }
 
 /** One bundle in the order shape the Records page uses, or null if it has no reference. */
@@ -142,6 +144,8 @@ export function workRecordFromOrder(order: any): WorkRecord | null {
       .map(line => ({ garmentType: String(line?.garmentType || line?.garment_type || '').trim(), quantity: Math.max(0, Number(line?.quantity) || 0) }))
       .filter(line => line.garmentType && line.quantity > 0),
     workflowStage: String(order?.workflow_stage || 'received'),
+    ...(meta.service_id ? { serviceId: String(meta.service_id) } : {}),
+    ...(meta.service_name ? { serviceName: String(meta.service_name) } : {}),
   };
 }
 
@@ -158,7 +162,7 @@ function claimedOn(store: Pick<StoreData, 'pieceWork'>, clientRef: string, task:
   const claimed = new Map<string, number>();
   for (const entry of store.pieceWork || []) {
     if (entry.clientRef !== clientRef || entry.task !== task) continue;
-    const key = entry.garmentType.toLowerCase();
+    const key = entry.garmentType.trim().toLowerCase();
     claimed.set(key, (claimed.get(key) || 0) + (Number(entry.quantity) || 0));
   }
   return claimed;
@@ -178,12 +182,14 @@ export function remainingForTask(
   task: string,
 ): RemainingItem[] {
   const claimed = claimedOn(store, record.clientRef, task);
-  return (record.garments || [])
-    .map(garment => {
-      const total = Math.max(0, Number(garment.quantity) || 0);
-      const done = claimed.get(garment.garmentType.toLowerCase()) || 0;
-      return { garmentType: garment.garmentType, total, remaining: Math.max(0, total - done) };
-    })
+  const totals = new Map<string, { garmentType: string; total: number }>();
+  for (const garment of record.garments || []) {
+    const key = garment.garmentType.trim().toLowerCase();
+    const item = totals.get(key) || { garmentType: garment.garmentType.trim(), total: 0 };
+    item.total += Math.max(0, Number(garment.quantity) || 0);
+    totals.set(key, item);
+  }
+  return [...totals].map(([key, item]) => ({ ...item, remaining: Math.max(0, item.total - (claimed.get(key) || 0)) }))
     .filter(item => item.remaining > 0);
 }
 
@@ -234,9 +240,11 @@ export function recordPieceWork(store: StoreData, claim: WorkClaim, at: Date = n
 
   const entries: PieceWorkEntry[] = [];
   for (const item of claim.items) {
-    const left = remaining.get(item.garmentType.toLowerCase()) || 0;
+    const key = item.garmentType.toLowerCase();
+    const left = remaining.get(key) || 0;
     const quantity = Math.min(Math.max(0, Math.floor(Number(item.quantity) || 0)), left);
     if (quantity <= 0) continue;
+    remaining.set(key, left - quantity);
 
     const rate = pieceRate(claim.worker, claim.task, item.garmentType);
     entries.push({
@@ -357,7 +365,7 @@ export function workerEarnings(store: StoreData, workerId: string, now: number =
 
   for (const entry of store.pieceWork || []) {
     if (entry.workerId !== workerId) continue;
-    const at = new Date(entry.at).getTime();
+    const at = new Date(entry.readyAt || entry.at).getTime();
     const amount = Number(entry.amount) || 0;
 
     if (!entry.approved) {
@@ -378,13 +386,17 @@ export function workerEarnings(store: StoreData, workerId: string, now: number =
     }
   }
 
-  const paid = (store.workerPayments || [])
-    .filter(payment => payment.workerId === workerId)
-    .reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0);
+  const payments = (store.workerPayments || []).filter(payment => payment.workerId === workerId);
+  const linked = new Set(payments.flatMap(payment => payment.pieceWorkIds || []));
+  const paid = payments.reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0);
+  const approved = (store.pieceWork || []).filter(entry => entry.workerId === workerId && entry.approved);
+  const linkedPieces = approved.filter(entry => linked.has(entry.id)).reduce((sum, entry) => sum + entry.quantity, 0);
   const pieces = piecesCoveredByPayments(
-    (store.pieceWork || []).filter(entry => entry.workerId === workerId && entry.approved),
-    paid,
+    approved.filter(entry => !linked.has(entry.id)),
+    payments.filter(payment => !payment.pieceWorkIds?.length).reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0),
   );
+  pieces.piecesApproved += linkedPieces;
+  pieces.piecesPaid += linkedPieces;
 
   return {
     ...pieces,
@@ -419,6 +431,7 @@ export function payWorker(
   note?: string,
   at: Date = new Date(),
   paidFrom?: ExpensePaidFrom,
+  options?: { pieceWorkIds?: string[]; deferSave?: boolean },
 ): StoreData {
   const value = money(Math.max(0, Number(amount) || 0));
   if (value <= 0) return store;
@@ -430,6 +443,7 @@ export function payWorker(
     amount: value,
     at: at.toISOString(),
     note: note?.trim() || undefined,
+    ...(options?.pieceWorkIds && { pieceWorkIds: options.pieceWorkIds }),
   };
 
   let next: StoreData = { ...store, workerPayments: [payment, ...(store.workerPayments || [])] };
@@ -439,7 +453,7 @@ export function payWorker(
     date: at.toISOString(),
     note: `${worker.name} — piece work${note?.trim() ? ` (${note.trim()})` : ''}`,
     ...(paidFrom ? { paidFrom } : {}),
-  });
+  }, undefined, undefined, undefined, options);
   return next;
 }
 
@@ -459,7 +473,7 @@ export function payWorker(
 export function approvedLabourBetween(store: Pick<StoreData, 'pieceWork'>, from: number, to: number): number {
   return money((store.pieceWork || []).reduce((sum, entry) => {
     if (!entry.approved) return sum;
-    const at = new Date(entry.at).getTime();
+    const at = new Date(entry.readyAt || entry.at).getTime();
     if (!Number.isFinite(at) || at < from || at >= to) return sum;
     return sum + (Number(entry.amount) || 0);
   }, 0));

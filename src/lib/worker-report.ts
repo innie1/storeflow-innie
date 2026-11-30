@@ -52,6 +52,9 @@ export interface ReportBundle {
 }
 
 export interface ReportPayment {
+  id: string;
+  clientRef: string;
+  intakeAt: number;
   at: number;
   tagCode: string;
   customerName: string;
@@ -63,6 +66,8 @@ export interface ReportPayment {
 }
 
 export interface ReportMove {
+  clientRef: string;
+  intakeAt: number;
   at: number;
   stage: string;
   tagCode: string;
@@ -83,9 +88,9 @@ export interface WorkerReport {
   takenInValue: number;
   takenInPieces: number;
   payments: ReportPayment[];
-  money: { total: number; cash: number; transfer: number; notRecorded: number };
+  money: { total: number; cash: number; transfer: number; hybrid: number; notRecorded: number };
   moves: ReportMove[];
-  /** How many moves of each kind, in the order the wash goes. */
+  /** How many distinct bundles reached each stage under this worker. */
   moveCounts: { stage: string; label: string; count: number }[];
   expenses: ReportExpense[];
   /** Approved and waiting; a rejected one was not spent from the shop. */
@@ -202,23 +207,24 @@ export function workerReport(
       if (!STAGE_LABELS[step.stage] || !sameName(step.by, person.name)) continue;
       const at = timeOf(step.at);
       if (!inWindow(at)) continue;
-      moves.push({ at, stage: step.stage, tagCode: String(bundle.tagCode || '').toUpperCase(), customerName: String(bundle.customerName || 'Walk-in customer') });
+      moves.push({ clientRef: bundle.clientRef, intakeAt: timeOf(bundle.createdAt), at, stage: step.stage, tagCode: String(bundle.tagCode || '').toUpperCase(), customerName: String(bundle.customerName || 'Walk-in customer') });
     }
   }
   moves.sort((a, b) => a.at - b.at);
   const moveCounts = STAGE_ORDER
-    .map(stage => ({ stage, label: STAGE_LABELS[stage], count: moves.filter(move => move.stage === stage).length }))
+    .map(stage => ({ stage, label: STAGE_LABELS[stage], count: new Set(moves.filter(move => move.stage === stage).map(move => move.clientRef)).size }))
     .filter(row => row.count > 0);
 
   // The money this person took, and how.
   const debts = new Map((store.pendingPayments || []).map(entry => [entry.id, entry]));
-  const payments: ReportPayment[] = [];
+  const paymentRows: ReportPayment[] = [];
+  const laundrySplitRows = new Set<string>();
   for (const sale of store.sales || []) {
     if (!sameName((sale as { recordedByName?: string }).recordedByName, person.name)) continue;
     const at = timeOf(sale.date);
     const amount = round(Math.max(0, Number(sale.total) || 0));
     if (!inWindow(at) || amount <= 0) continue;
-    const ref = String(sale.pendingPaymentId || '').replace(/^laundry-/, '');
+    const ref = sale.pendingPaymentId?.startsWith('laundry-') ? sale.pendingPaymentId.slice('laundry-'.length) : '';
     const bundle = byRef.get(ref);
     const debt = sale.pendingPaymentId ? debts.get(sale.pendingPaymentId) : undefined;
     const fromName = String(sale.productName || '').split(' · ');
@@ -226,23 +232,41 @@ export function workerReport(
     if (sale.paymentMethod === 'cash') cash = amount;
     else if (sale.paymentMethod === 'transfer' || sale.paymentMethod === 'pos') transfer = amount;
     else if (sale.paymentMethod === 'mixed' && sale.paymentAllocation) {
-      cash = round(Math.min(amount, Number(sale.paymentAllocation.cash) || 0));
+      cash = round(Math.max(0, Math.min(amount, Number(sale.paymentAllocation.cash) || 0)));
       transfer = round(amount - cash);
     } else notRecorded = amount;
-    payments.push({
-      at,
+    if (ref && sale.id === `laundry-${ref}-${sale.date}`) laundrySplitRows.add(sale.id);
+    paymentRows.push({
+      id: sale.id, clientRef: ref, intakeAt: timeOf(bundle?.createdAt), at,
       tagCode: String(bundle?.tagCode || fromName[1] || '').toUpperCase(),
       customerName: String(bundle?.customerName || debt?.customerName || (sale as { customerName?: string }).customerName || fromName[0] || 'Customer'),
       amount, cash, transfer, notRecorded,
     });
   }
-  payments.sort((a, b) => a.at - b.at);
+  paymentRows.sort((a, b) => a.at - b.at);
+  const payments: ReportPayment[] = [];
+  const transferByBundle = new Map<string, ReportPayment>();
+  for (const payment of paymentRows) {
+    const transfer = transferByBundle.get(payment.clientRef);
+    // Laundry split checkout records transfer first and cash exactly 1 ms later.
+    if (transfer && payment.at === transfer.at + 1 && payment.cash === payment.amount && laundrySplitRows.has(payment.id)) {
+      transfer.cash = payment.cash;
+      transfer.amount = round(transfer.amount + payment.amount);
+      transferByBundle.delete(payment.clientRef);
+      continue;
+    }
+    payments.push(payment);
+    if (payment.transfer === payment.amount && laundrySplitRows.has(payment.id)) {
+      transferByBundle.set(payment.clientRef, payment);
+    }
+  }
   const money = payments.reduce((sum, payment) => ({
     total: round(sum.total + payment.amount),
     cash: round(sum.cash + payment.cash),
     transfer: round(sum.transfer + payment.transfer),
+    hybrid: round(sum.hybrid + (payment.cash > 0 && payment.transfer > 0 ? payment.amount : 0)),
     notRecorded: round(sum.notRecorded + payment.notRecorded),
-  }), { total: 0, cash: 0, transfer: 0, notRecorded: 0 });
+  }), { total: 0, cash: 0, transfer: 0, hybrid: 0, notRecorded: 0 });
 
   // The spending this person put in. A request and the book entry it became are one expense.
   const mine = (recorder?: { staffId?: string; name?: string }) =>
@@ -301,33 +325,47 @@ export function workerReport(
 
 // ─── The message ──────────────────────────────────────────────────────────────
 
-const naira = (value: number) => `₦${Math.round(value).toLocaleString()}`;
+const naira = (value: number) => `₦${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 const plural = (count: number, one: string, many = `${one}s`) => `${count.toLocaleString()} ${count === 1 ? one : many}`;
 const when = (at: number) => `${shortDay(at)}, ${clockTime(at)}`;
 
-/** "Cash ₦27,000 · Transfer ₦12,000", with what was not said only when there is some. */
-export function methodLine(money: WorkerReport['money']): string {
+const percent = (value: number, total: number) => `${((total > 0 ? value / total : 0) * 100).toFixed(1).replace(/\.0$/, '')}%`;
+
+function methodLine(money: WorkerReport['money']): string {
+  const share = (label: string, amount: number) => `${label} ${naira(amount)} (${percent(amount, money.total)})`;
   return [
-    `Cash ${naira(money.cash)}`,
-    `Transfer ${naira(money.transfer)}`,
-    money.notRecorded > 0 ? `Not recorded ${naira(money.notRecorded)}` : '',
+    share('Cash', money.cash),
+    share('Transfer', money.transfer),
+    money.notRecorded > 0 ? share('Method not recorded', money.notRecorded) : '',
   ].filter(Boolean).join(' · ');
 }
 
-/**
- * The totals, one line each. The summary is exactly these; the full breakdown
- * puts each one at the head of its section, so the two always agree.
- */
-export function reportTotals(report: WorkerReport): { key: string; heading: string; line: string; extra?: string }[] {
-  const rows: { key: string; heading: string; line: string; extra?: string }[] = [];
-  if (report.takenIn.length) {
-    rows.push({ key: 'in', heading: 'Clothes taken in', line: `${plural(report.takenIn.length, 'bundle')} · ${plural(report.takenInPieces, 'piece')} · ${naira(report.takenInValue)}` });
-  }
+export function reportTotals(report: WorkerReport): { key: string; heading: string; line: string; extra?: string[] }[] {
+  const rows: { key: string; heading: string; line: string; extra?: string[] }[] = [];
   if (report.payments.length) {
-    rows.push({ key: 'money', heading: 'Money taken', line: `${naira(report.money.total)} from ${plural(report.payments.length, 'payment')}`, extra: methodLine(report.money) });
+    const extra = [methodLine(report.money)];
+    if (report.money.hybrid > 0) {
+      extra.push(`Hybrid payments ${naira(report.money.hybrid)} (${percent(report.money.hybrid, report.money.total)} of money collected, included above)`);
+    }
+    const earlier = report.payments.filter(p => p.intakeAt > 0 && p.intakeAt < report.window.from).reduce((sum, p) => sum + p.amount, 0);
+    const current = report.payments.filter(p => p.intakeAt >= report.window.from && p.intakeAt < report.window.to).reduce((sum, p) => sum + p.amount, 0);
+    const unknown = round(report.money.total - earlier - current);
+    extra.push([
+      `${naira(current)} from orders taken in during this period`,
+      `${naira(earlier)} from earlier orders`,
+      unknown > 0 ? `${naira(unknown)} with intake date unavailable` : '',
+    ].filter(Boolean).join(' · '));
+    rows.push({ key: 'money', heading: 'Money collected', line: `${naira(report.money.total)} across ${plural(report.payments.length, 'payment')}`, extra });
+  }
+  if (report.takenIn.length) {
+    rows.push({
+      key: 'in', heading: 'New laundry', line: `${plural(report.takenIn.length, 'bundle')} · ${plural(report.takenInPieces, 'piece')}`,
+      extra: [`Total order value ${naira(report.takenInValue)}`],
+    });
   }
   if (report.moveCounts.length) {
-    rows.push({ key: 'work', heading: 'Work done', line: report.moveCounts.map(row => `${row.label} ${row.count}`).join(' · ') });
+    const work = report.moveCounts.map(({ label, count }) => `${label} ${plural(count, 'bundle')}`);
+    rows.push({ key: 'work', heading: 'Work completed', line: work.join(' · ') });
   }
   if (report.expenses.length) {
     const waiting = report.expenses.filter(item => item.status === 'waiting').length;
@@ -337,6 +375,55 @@ export function reportTotals(report: WorkerReport): { key: string; heading: stri
     rows.push({ key: 'pieces', heading: 'Piece work', line: `${plural(report.pieceWork.pieces, 'piece')} · ${naira(report.pieceWork.approved)} approved${report.pieceWork.waiting > 0 ? ` · ${naira(report.pieceWork.waiting)} waiting` : ''}` });
   }
   return rows;
+}
+
+interface OrderDetail {
+  tagCode: string;
+  customerName: string;
+  intakeAt: number;
+  intake?: ReportBundle;
+  payments: ReportPayment[];
+  moves: Map<string, ReportMove>;
+}
+
+function orderDetails(report: WorkerReport): string[] {
+  const orders = new Map<string, OrderDetail>();
+  function orderFor(key: string, record: Pick<OrderDetail, 'tagCode' | 'customerName' | 'intakeAt'>): OrderDetail {
+    let order = orders.get(key);
+    if (!order) {
+      order = { tagCode: record.tagCode, customerName: record.customerName, intakeAt: record.intakeAt, payments: [], moves: new Map() };
+      orders.set(key, order);
+    }
+    return order;
+  }
+
+  for (const intake of report.takenIn) orderFor(`order:${intake.clientRef}`, { ...intake, intakeAt: intake.at }).intake = intake;
+  for (const payment of report.payments) {
+    const key = payment.clientRef ? `order:${payment.clientRef}` : `payment:${payment.id}`;
+    orderFor(key, payment).payments.push(payment);
+  }
+  for (const move of report.moves) orderFor(`order:${move.clientRef}`, move).moves.set(move.stage, move);
+
+  const groups: Record<'intake' | 'earlier' | 'other', string[]> = { intake: [], earlier: [], other: [] };
+  for (const order of orders.values()) {
+    const fields = [order.tagCode || 'No code', order.customerName];
+    if (order.intake) fields.push(`${plural(order.intake.pieces, 'piece')} taken in ${when(order.intake.at)}`, `order value ${naira(order.intake.total)}`);
+    for (const p of order.payments) {
+      const how = p.cash && p.transfer ? `hybrid, cash ${naira(p.cash)} + transfer ${naira(p.transfer)}` : p.cash ? 'cash' : p.transfer ? 'transfer' : 'method not recorded';
+      fields.push(`${naira(p.amount)} received ${when(p.at)} (${how})`);
+    }
+    if (order.intake && !order.payments.length) fields.push('no payment recorded by this worker in this period');
+    for (const move of [...order.moves.values()].sort((a, b) => a.at - b.at)) {
+      fields.push(`${STAGE_LABELS[move.stage].toLowerCase()} ${when(move.at)}`);
+    }
+    const group = order.intake ? 'intake' : order.intakeAt > 0 && order.intakeAt < report.window.from ? 'earlier' : 'other';
+    groups[group].push(`• ${fields.join(' · ')}`);
+  }
+  return [
+    ...(groups.intake.length ? ['', '*Orders taken in*', ...groups.intake] : []),
+    ...(groups.earlier.length ? ['', '*Earlier orders*', ...groups.earlier] : []),
+    ...(groups.other.length ? ['', '*Other payments and work*', ...groups.other] : []),
+  ];
 }
 
 export function workerReportMessage(store: Pick<StoreData, 'storeName'>, report: WorkerReport, detail: ReportDetail): string {
@@ -350,19 +437,12 @@ export function workerReportMessage(store: Pick<StoreData, 'storeName'>, report:
   }
 
   for (const total of reportTotals(report)) {
-    lines.push('', `*${total.heading}:* ${total.line}`);
-    if (total.extra) lines.push(total.extra);
-    if (detail !== 'full') continue;
-    if (total.key === 'in') {
-      for (const b of report.takenIn) lines.push(`• ${when(b.at)} · ${b.tagCode || 'No code'} · ${b.customerName} · ${plural(b.pieces, 'piece')} · ${naira(b.total)}`);
-    } else if (total.key === 'money') {
-      for (const p of report.payments) {
-        const how = p.cash && p.transfer ? `cash ${naira(p.cash)} + transfer ${naira(p.transfer)}` : p.cash ? 'cash' : p.transfer ? 'transfer' : 'not recorded';
-        lines.push(`• ${when(p.at)} · ${[p.tagCode, p.customerName].filter(Boolean).join(' · ')} · ${naira(p.amount)} · ${how}`);
-      }
-    } else if (total.key === 'work') {
-      for (const m of report.moves) lines.push(`• ${when(m.at)} · ${STAGE_LABELS[m.stage]} · ${[m.tagCode, m.customerName].filter(Boolean).join(' · ')}`);
-    } else if (total.key === 'spent') {
+    lines.push('', `*${total.heading}:* ${total.line}`, ...(total.extra ?? []));
+  }
+  if (detail === 'full') {
+    lines.push(...orderDetails(report));
+    if (report.expenses.length) {
+      lines.push('', '*Expense details*');
       for (const e of report.expenses) lines.push(`• ${shortDay(e.at)} · ${e.what} · ${naira(e.amount)} · ${e.status === 'waiting' ? 'waiting for approval' : e.status}`);
     }
   }

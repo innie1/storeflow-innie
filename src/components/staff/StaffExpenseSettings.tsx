@@ -13,9 +13,10 @@ import { showToast } from '@/components/Toast';
 interface Props {
   store: StoreData;
   onUpdate: (store: StoreData) => void;
+  compact?: boolean;
 }
 
-export default function StaffExpenseSettings({ store, onUpdate }: Props) {
+export default function StaffExpenseSettings({ store, onUpdate, compact = false }: Props) {
   const rule = staffExpenseRule(store);
   const [limit, setLimit] = useState(String(rule.freeLimit || ''));
 
@@ -40,11 +41,11 @@ export default function StaffExpenseSettings({ store, onUpdate }: Props) {
   }`;
 
   return (
-    <section className="p-3 rounded-2xl bg-card border border-border space-y-2">
+    <section className={compact ? 'p-3 space-y-2' : 'p-3 rounded-2xl bg-card border border-border space-y-2'}>
       <div className="flex items-center justify-between gap-2 flex-wrap">
-        <h3 className="font-display font-bold text-sm text-foreground flex items-center gap-1.5">
+        {!compact && <h3 className="font-display font-bold text-sm text-foreground flex items-center gap-1.5">
           <Receipt className="w-4 h-4 text-muted-foreground" /> Staff expenses
-        </h3>
+        </h3>}
         <div role="group" aria-label="Staff expenses" className="flex p-0.5 rounded-xl bg-surface-2 border border-border">
           <button type="button" aria-pressed={rule.needsApproval} className={option(rule.needsApproval)} onClick={() => save({ staffExpenseApproval: 'approval' })}>
             Need my approval

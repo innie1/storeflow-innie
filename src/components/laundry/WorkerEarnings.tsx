@@ -4,6 +4,8 @@ import type { StaffMember, StoreData } from '@/types/store';
 import { saveStore } from '@/lib/store-data';
 import { recordActivityLog } from '@/lib/activity-log';
 import { showToast } from '@/components/Toast';
+import { resolveBusinessType } from '@/lib/business-runtime';
+import ReadyIroningEarnings from '@/components/laundry/ReadyIroningEarnings';
 import {
   approvePieceWork,
   payWorker,
@@ -42,10 +44,21 @@ const money = (value: number) => `₦${Math.round(value).toLocaleString()}`;
 
 export default function WorkerEarnings({ store, worker, canApprove, canPay, approver, onUpdate, onClose }: Props) {
   const [payAmount, setPayAmount] = useState('');
-  const earnings = useMemo(() => workerEarnings(store, worker.id), [store, worker.id]);
+  const isLaundry = resolveBusinessType(store) === 'laundry';
+  const legacyStore = useMemo(() => {
+    if (!isLaundry) return store;
+    const payments = store.workerPayments || [];
+    const linked = new Set(payments.flatMap(payment => payment.pieceWorkIds || []));
+    return {
+      ...store,
+      pieceWork: (store.pieceWork || []).filter(entry => !linked.has(entry.id) && (entry.task !== 'ironing' || entry.approved)),
+      workerPayments: payments.filter(payment => !payment.pieceWorkIds?.length),
+    };
+  }, [store, isLaundry]);
+  const earnings = useMemo(() => workerEarnings(legacyStore, worker.id), [legacyStore, worker.id]);
   const waiting = useMemo(
-    () => pendingClaims(store).filter(entry => entry.workerId === worker.id),
-    [store, worker.id],
+    () => pendingClaims(legacyStore).filter(entry => entry.workerId === worker.id),
+    [legacyStore, worker.id],
   );
 
   const persist = (next: StoreData) => { saveStore(next); onUpdate(next); };
@@ -92,6 +105,10 @@ export default function WorkerEarnings({ store, worker, canApprove, canPay, appr
       </div>
 
       <div className="flex-1 overflow-y-auto p-4 space-y-4">
+        {isLaundry && <ReadyIroningEarnings store={store} worker={worker} canPay={canPay} onUpdate={onUpdate} />}
+        <details open={!isLaundry} className={isLaundry ? 'rounded-xl border border-border bg-card px-3' : undefined}>
+          <summary className={isLaundry ? 'cursor-pointer py-3 text-sm font-bold' : 'hidden'}>Other piece work</summary>
+          <div className="space-y-4 pb-3">
         <div className="grid grid-cols-3 gap-2">
           <div className="rounded-2xl bg-card border border-border p-3">
             <p className="font-display font-black text-xl">{earnings.piecesToday}</p>
@@ -218,6 +235,8 @@ export default function WorkerEarnings({ store, worker, canApprove, canPay, appr
             </p>
           </div>
         )}
+          </div>
+        </details>
       </div>
     </div>
   );

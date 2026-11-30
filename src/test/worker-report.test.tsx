@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import type { StoreData } from '@/types/store';
 import { reportTotals, reportWindow, workerReport, workerReportMessage } from '@/lib/worker-report';
+import { recordSplitLaundryPayment } from '@/lib/laundry-money';
 import WorkerReportSheet from '@/components/staff/WorkerReportSheet';
+import WorkerOrderDays from '@/components/staff/WorkerOrderDays';
 import { readSource } from './helpers/source';
 
 const at = (d: number, h = 10, m = 0) => new Date(2026, 10, d, h, m).toISOString();
@@ -79,7 +81,7 @@ describe('what goes in it', () => {
   });
 
   it('money taken, split into cash, transfer and not recorded', () => {
-    expect(report.money).toEqual({ total: 5_500, cash: 2_000, transfer: 1_500, notRecorded: 2_000 });
+    expect(report.money).toEqual({ total: 5_500, cash: 2_000, transfer: 1_500, hybrid: 0, notRecorded: 2_000 });
     expect(report.payments[0]).toMatchObject({ tagCode: 'LND-201', customerName: 'Ada Obi', amount: 2_000, cash: 2_000 });
   });
 
@@ -97,17 +99,45 @@ describe('what goes in it', () => {
       expect(summary).toContain(line);
       expect(full).toContain(line);
     }
-    expect(summary).toContain('Cash ₦2,000 · Transfer ₦1,500 · Not recorded ₦2,000');
-    expect(full).toContain('Cash ₦2,000 · Transfer ₦1,500 · Not recorded ₦2,000');
+    expect(summary).toContain('Cash ₦2,000 (36.4%) · Transfer ₦1,500 (27.3%) · Method not recorded ₦2,000 (36.4%)');
+    expect(full).toContain('Cash ₦2,000 (36.4%) · Transfer ₦1,500 (27.3%) · Method not recorded ₦2,000 (36.4%)');
     // The summary has no lines; the full breakdown has every one, with its time.
     expect(summary).not.toContain('•');
-    expect(full).toContain('• Mon 16 Nov, 9:12am · LND-201 · Ada Obi · 8 pieces · ₦4,000');
-    expect(full).toContain('• Tue 17 Nov, 4:40pm · LND-202 · Musa · ₦1,500 · transfer');
-    expect(full).toContain('• Wed 18 Nov, 9:00am · LND-201 · Ada Obi · ₦2,000 · not recorded');
+    expect(full.match(/• LND-201/g)).toHaveLength(1);
+    expect(full).toContain('• LND-201 · Ada Obi · 8 pieces taken in Mon 16 Nov, 9:12am · order value ₦4,000');
+    expect(full).toContain('₦1,500 received Tue 17 Nov, 4:40pm (transfer)');
+    expect(full).toContain('₦2,000 received Wed 18 Nov, 9:00am (method not recorded)');
+    expect(summary.indexOf('Money collected')).toBeLessThan(summary.indexOf('New laundry'));
     expect(full).toContain('• Wed 18 Nov · Bike to customer · ₦500 · waiting for approval');
     expect(full).not.toContain('Bola');
     expect(summary.startsWith('*Work summary: Destiny*\nClean Co · Mon 16 Nov – Wed 18 Nov')).toBe(true);
     expect(full.startsWith('*Work report: Destiny*')).toBe(true);
+  });
+
+  it('groups split checkout without counting money twice and shows earlier orders separately', () => {
+    const splitStore = recordSplitLaundryPayment(store, {
+      clientRef: 'b4', tagCode: 'LND-150', serviceId: 'wash', serviceName: 'Wash',
+      customerName: 'Kemi', total: 3000, cash: 1000, transfer: 2000, takenBy: 'Destiny', at: at(18, 13),
+    });
+    const report = workerReport(splitStore, bundles, destiny, reportWindow('this-week', NOW));
+    expect(report.money).toEqual({ total: 8500, cash: 3000, transfer: 3500, hybrid: 3000, notRecorded: 2000 });
+    expect(report.payments).toHaveLength(4);
+
+    const summary = workerReportMessage(splitStore, report, 'summary');
+    expect(summary).toContain('Cash ₦3,000 (35.3%) · Transfer ₦3,500 (41.2%)');
+    expect(summary).toContain('Hybrid payments ₦3,000 (35.3% of money collected, included above)');
+    expect(summary).toContain('₦5,500 from orders taken in during this period · ₦3,000 from earlier orders');
+    const full = workerReportMessage(splitStore, report, 'full');
+    expect(full).toContain('*Earlier orders*\n• LND-150 · Kemi · ₦3,000 received Wed 18 Nov, 1:00pm (hybrid, cash ₦1,000 + transfer ₦2,000)');
+  });
+
+  it('counts bundles that reach the same stage twice only once', () => {
+    const repeatedReady = { stage: 'ready', by: 'Destiny', at: at(18, 10) };
+    const withRepeat = [{ ...bundles[0], stageHistory: [...bundles[0].stageHistory, repeatedReady] }, ...bundles.slice(1)];
+    const report = workerReport(store, withRepeat, destiny, reportWindow('this-week', NOW));
+    expect(report.moveCounts.find(row => row.stage === 'ready')?.count).toBe(1);
+    const full = workerReportMessage(store, report, 'full');
+    expect(full.match(/made ready Wed 18 Nov, 10:00am/g)).toHaveLength(1);
   });
 
   it('says so when there is nothing under the name', () => {
@@ -119,15 +149,39 @@ describe('what goes in it', () => {
 
 describe('on screen', () => {
   it('picks the time and summary or full, and shows the message that will be sent', () => {
-    render(<WorkerReportSheet store={store} person={destiny} sendTo={{ label: 'Send to the shop' }} onClose={() => {}} />);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(NOW);
+    try {
+      render(<WorkerReportSheet store={store} person={destiny} sendTo={{ label: 'Send to the shop' }} onClose={() => {}} />);
+    } finally {
+      clock.mockRestore();
+    }
     const sheet = screen.getByRole('dialog');
-    fireEvent.click(within(sheet).getByRole('button', { name: 'Pick dates' }));
+    expect(sheet.querySelector('[data-report-totals]')?.textContent).toContain('Cash ₦2,000 (36.4%)');
+    expect(sheet.querySelector('[data-report-message]')).toBeNull();
+    fireEvent.change(within(sheet).getByRole('combobox', { name: 'Report period' }), { target: { value: 'custom' } });
     expect(sheet.querySelector('[data-report-dates]')).toBeTruthy();
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Share report' }));
+    expect(sheet.querySelector('[data-report-totals]')).toBeNull();
     fireEvent.click(within(sheet).getByRole('button', { name: /Full breakdown/ }));
-    expect(sheet.querySelector('[data-report-message]')?.textContent).toContain('*Work report: Destiny*');
+    expect(sheet.querySelector('[data-report-message]')?.textContent).toContain('Work report: Destiny');
     fireEvent.click(within(sheet).getByRole('button', { name: /Summary/ }));
-    expect(sheet.querySelector('[data-report-message]')?.textContent).toContain('*Work summary: Destiny*');
+    expect(sheet.querySelector('[data-report-message]')?.textContent).toContain('Work summary: Destiny');
     expect(within(sheet).getByRole('button', { name: /Send to the shop/ })).toBeTruthy();
+  });
+
+  it('groups intake and later work by the day that person did it', () => {
+    const report = workerReport(store, bundles, destiny, reportWindow('this-week', NOW));
+    const view = render(<WorkerOrderDays report={report} bundles={bundles} />);
+    expect(view.getByText('2 bundles taken in · 13 pieces')).toBeInTheDocument();
+    const monday = view.getByRole('button', { name: /Mon 16 Nov/ });
+    expect(monday).toHaveTextContent('1 taken in · 8 pieces');
+    expect(monday).toHaveAttribute('aria-expanded', 'true');
+    expect(view.getByText('Ada Obi · lnd-201')).toBeInTheDocument();
+    fireEvent.click(view.getByRole('button', { name: /Tue 17 Nov/ }));
+    expect(monday).toHaveAttribute('aria-expanded', 'false');
+    expect(view.getByText('Musa · lnd-202')).toBeInTheDocument();
+    expect(view.getByText('Made ready · 4:00pm')).toBeInTheDocument();
+    expect(view.queryByText('Bola · lnd-203')).toBeNull();
   });
 
   it('the worker has My report on her home screen, the owner a Report button on each staff row', () => {

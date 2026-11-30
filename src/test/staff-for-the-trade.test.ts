@@ -28,7 +28,7 @@ describe('the till only appears where there is a till', () => {
     // This screen used to carry its own CASH_DRAWER_TRADES array, a second
     // copy of a judgement the templates already make. A drawer belongs to a
     // till, and the 'sales' module is what says a shop has one.
-    expect(staff).toContain("import { runsATill } from '@/lib/business-runtime'");
+    expect(staff).toMatch(/import {[^}]*\brunsATill\b[^}]*} from '@\/lib\/business-runtime'/);
     expect(staff).toContain('const hasTill = runsATill(store)');
     expect(staff).not.toContain('CASH_DRAWER_TRADES');
   });
