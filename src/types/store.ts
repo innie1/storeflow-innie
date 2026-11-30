@@ -683,6 +683,10 @@ export interface StaffMember {
   payMethod?: ExpensePaidFrom;
   /** When this person was added, so they are never asked about a payday from before. */
   addedAt?: string;
+  /** Only on someone in pastStaff: their last day of work. */
+  leftAt?: string;
+  /** Only on someone in pastStaff: what they were paid when they left. */
+  lastPay?: { amount: number; paidFrom: ExpensePaidFrom; at: string };
   /**
    * How this person is paid.
    *
@@ -1162,6 +1166,8 @@ export interface StoreData {
   memoryTimeline?: MemoryEvent[];
   diaryEntries?: DiaryEntry[];
   staffMembers?: StaffMember[];
+  /** People who left. Kept for their history; they cannot sign in and are never reminded about. No PIN is kept. */
+  pastStaff?: StaffMember[];
   shifts?: Shift[];
   cashSessions?: CashSession[];
   lostSales?: LostSale[];

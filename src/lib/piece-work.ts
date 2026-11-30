@@ -23,7 +23,7 @@
  * drawer yet is a separate question, answered by the payments below.
  */
 
-import type { PieceRate, PieceWorkEntry, StaffMember, StoreData, WorkerPayment } from '@/types/store';
+import type { ExpensePaidFrom, PieceRate, PieceWorkEntry, StaffMember, StoreData, WorkerPayment } from '@/types/store';
 import { getLocalLaundryRecords, mergeLaundryRecords } from '@/lib/laundry-offline';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { parseLaundryRecordMetadata } from '@/lib/laundry-workspace';
@@ -418,6 +418,7 @@ export function payWorker(
   amount: number,
   note?: string,
   at: Date = new Date(),
+  paidFrom?: ExpensePaidFrom,
 ): StoreData {
   const value = money(Math.max(0, Number(amount) || 0));
   if (value <= 0) return store;
@@ -437,6 +438,7 @@ export function payWorker(
     category: PIECE_WORK_CATEGORY,
     date: at.toISOString(),
     note: `${worker.name} — piece work${note?.trim() ? ` (${note.trim()})` : ''}`,
+    ...(paidFrom ? { paidFrom } : {}),
   });
   return next;
 }

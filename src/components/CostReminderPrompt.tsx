@@ -197,7 +197,7 @@ function Shell({ label, onClose, children }: { label: string; onClose: () => voi
   );
 }
 
-function MethodPick({ value, onChange }: { value: ExpensePaidFrom; onChange: (value: ExpensePaidFrom) => void }) {
+export function MethodPick({ value, onChange }: { value: ExpensePaidFrom; onChange: (value: ExpensePaidFrom) => void }) {
   return (
     <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="How you pay">
       {([['cash', 'Cash', Banknote], ['bank', 'Transfer', Landmark]] as const).map(([id, word, Icon]) => (

@@ -2,10 +2,10 @@ import { useCallback, useRef, useState } from 'react';
 import { runsATill } from '@/lib/business-runtime';
 import { StoreData, StaffMember, Shift, PieceRate } from '@/types/store';
 import {
-  addStaffMember, deleteStaffMember, updateStaffMember, startShift, endShift, saveStore
+  addStaffMember, updateStaffMember, startShift, endShift, saveStore
 } from '@/lib/store-data';
 import {
-  Briefcase, UserPlus, Lock, Key, Shield, Calendar, Play, Square, FileText, CheckSquare, Trash2, Edit, Check, X, Share2, Cloud
+  Briefcase, UserPlus, Lock, Key, Shield, Calendar, Play, Square, FileText, CheckSquare, DoorOpen, ChevronDown, Edit, Check, X, Share2, Cloud
 } from 'lucide-react';
 import { showToast } from '@/components/Toast';
 import { ANY_GARMENT, hasMonthlySalary, isPerPieceWorker, pendingClaims, setPieceRate, taskLabel, WORK_TASKS } from '@/lib/piece-work';
@@ -15,7 +15,8 @@ import { getLaundryPricingConfig } from '@/lib/laundry-pricing';
 import RecordWork from '@/components/laundry/RecordWork';
 import WorkerEarnings from '@/components/laundry/WorkerEarnings';
 import ContactPickButton from '@/components/ContactPickButton';
-import ConfirmModal from '@/components/ConfirmModal';
+import WorkerLeavingSheet from '@/components/staff/WorkerLeavingSheet';
+import { bringBackWorker } from '@/lib/worker-leaving';
 import ScrollLock from '@/components/ScrollLock';
 import { canSeeMoney } from '@/lib/permissions';
 import StaffExpenseSettings from '@/components/staff/StaffExpenseSettings';
@@ -79,7 +80,11 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
   const seesMoney = canSeeMoney(currentUser);
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingStaff, setEditingStaff] = useState<StaffMember | null>(null);
-  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  /** Who is leaving: the box with their last day and last pay. */
+  const [leavingFor, setLeavingFor] = useState<StaffMember | null>(null);
+  /** Somebody from Past workers being brought back: saved from the edit form. */
+  const [bringingBack, setBringingBack] = useState(false);
+  const [showPast, setShowPast] = useState(false);
 
   /*
    * Inviting workers needs the shop online: a worker's phone finds it by
@@ -275,7 +280,7 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
       return;
     }
 
-    const nextStore = updateStaffMember(store, editingStaff.id, {
+    const details = {
       name: name.trim(),
       pin: pin.trim(),
       phone: phone.trim(),
@@ -292,23 +297,19 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
         // Only ever for a supervisor; every other role ignores it.
         money: role === 'supervisor' && moneyAccess
       }
-    });
+    };
+    if (bringingBack) {
+      onUpdate(bringBackWorker(store, editingStaff.id, details));
+      showToast(`${details.name} is back on the team`);
+      resetForm();
+      return;
+    }
+    const nextStore = updateStaffMember(store, editingStaff.id, details);
     onUpdate(nextStore);
     showToast('Employee settings updated!');
     resetForm();
   };
 
-  const handleDeleteStaff = (id: string) => {
-    setPendingDeleteId(id);
-  };
-
-  const confirmDeleteStaff = () => {
-    if (!pendingDeleteId) return;
-    const nextStore = deleteStaffMember(store, pendingDeleteId);
-    onUpdate(nextStore);
-    showToast('Employee deleted.');
-    setPendingDeleteId(null);
-  };
 
   const handleStartShift = () => {
     if (!activeStaffId) {
@@ -362,9 +363,11 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
     setMoneyAccess(false);
     setShowAddModal(false);
     setEditingStaff(null);
+    setBringingBack(false);
   };
 
   const startEdit = (s: StaffMember) => {
+    setBringingBack(false);
     setEditingStaff(s);
     setName(s.name);
     setPin(s.pin);
@@ -384,6 +387,7 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
   };
 
   const staffMembers = store.staffMembers || [];
+  const pastStaff = store.pastStaff || [];
   const shifts = store.shifts || [];
 
   return (
@@ -596,8 +600,10 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
                           <button onClick={() => startEdit(s)} className="p-1.5 rounded bg-surface-2 border border-border text-muted-foreground hover:text-yellow-500 transition-all">
                             <Edit className="w-3 h-3" />
                           </button>
-                          <button onClick={() => handleDeleteStaff(s.id)} className="p-1.5 rounded bg-surface-2 border border-border text-muted-foreground hover:text-destructive transition-all">
-                            <Trash2 className="w-3 h-3" />
+                          {/* Leaving, not deleting: what they are still owed is
+                              paid, and they move to Past workers. */}
+                          <button onClick={() => setLeavingFor(s)} aria-label={`${s.name} left`} className="h-7 px-2 rounded bg-surface-2 border border-yellow-500/60 text-yellow-600 dark:text-yellow-400 text-[11px] font-display font-bold flex items-center gap-1 transition-all">
+                            <DoorOpen className="w-3 h-3" /> Left
                           </button>
                         </div>
                       )}
@@ -643,6 +649,45 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
                     )}
                   </div>
                 ))}
+              </div>
+            )}
+
+            {/* People who left: kept for their history, folded shut. */}
+            {currentUser?.role === 'owner' && pastStaff.length > 0 && (
+              <div className="pt-1" data-past-workers>
+                <button
+                  type="button"
+                  onClick={() => setShowPast(open => !open)}
+                  aria-expanded={showPast}
+                  className="w-full flex items-center justify-between h-9 px-1 text-sm font-display font-bold text-muted-foreground"
+                >
+                  <span>Past workers ({pastStaff.length})</span>
+                  <ChevronDown className={`w-4 h-4 transition-transform ${showPast ? 'rotate-180' : ''}`} />
+                </button>
+                {showPast && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {pastStaff.map(s => (
+                      <div key={s.id} className="p-3 rounded-xl bg-background border border-border/70 text-left space-y-2">
+                        <div>
+                          <h4 className="font-display font-bold text-sm text-foreground">{s.name}</h4>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            Left {s.leftAt ? new Date(s.leftAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) : ''}
+                            {' · '}
+                            {s.lastPay ? `last pay ₦${s.lastPay.amount.toLocaleString()} ${s.lastPay.paidFrom === 'bank' ? 'by transfer' : 'cash'}` : 'nothing paid on leaving'}
+                          </p>
+                        </div>
+                        <div className="flex gap-1.5">
+                          <button onClick={() => setReportFor(s)} aria-label={`Work report for ${s.name}`} className="h-7 px-2 rounded bg-surface-2 border border-border text-foreground text-[11px] font-display font-bold flex items-center gap-1">
+                            <FileText className="w-3 h-3" /> Report
+                          </button>
+                          <button onClick={() => { startEdit(s); setBringingBack(true); }} aria-label={`Bring back ${s.name}`} className="h-7 px-2 rounded bg-surface-2 border border-border text-foreground text-[11px] font-display font-bold">
+                            Bring back
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>
@@ -707,8 +752,8 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
             onClick={e => e.stopPropagation()}
           >
             <div className="shrink-0 px-5 pt-5 pb-3 border-b border-border/60">
-              <h3 className="font-display font-bold text-lg">{editingStaff ? 'Edit worker' : 'Add a worker'}</h3>
-              <p className="text-xs text-muted-foreground mt-0.5">Give them a login and choose what they can open.</p>
+              <h3 className="font-display font-bold text-lg">{bringingBack && editingStaff ? `Bring back ${editingStaff.name}` : editingStaff ? 'Edit worker' : 'Add a worker'}</h3>
+              <p className="text-xs text-muted-foreground mt-0.5">{bringingBack ? 'Check their details and give them a new PIN.' : 'Give them a login and choose what they can open.'}</p>
             </div>
 
             <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-5 py-4 space-y-3.5">
@@ -1071,17 +1116,9 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
         </div>
       )}
 
-      <ConfirmModal
-        isOpen={Boolean(pendingDeleteId)}
-        title="Remove Employee Account?"
-        description="Are you sure you want to permanently remove this employee account? Access will be revoked immediately."
-        confirmText="Remove Account"
-        cancelText="Cancel"
-        variant="danger"
-        icon="👤"
-        onConfirm={confirmDeleteStaff}
-        onCancel={() => setPendingDeleteId(null)}
-      />
+      {leavingFor && (
+        <WorkerLeavingSheet store={store} member={leavingFor} onUpdate={onUpdate} onClose={() => setLeavingFor(null)} />
+      )}
     </div>
     </>
   );

@@ -439,8 +439,11 @@ const unpaidKey = (store: StoreData) => `storeflow_cost_unpaid_${codeOf(store)}`
 export function unpaidAsks(store: StoreData, now: number = Date.now()): UnpaidAsk[] {
   const all = readJson<Record<string, UnpaidAsk>>(unpaidKey(store));
   const answers = reminderAnswers(codeOf(store));
+  const team = new Set((store.staffMembers || []).map(member => member.id));
   return Object.values(all)
     .filter(ask => ask && now - ask.due < UNPAID_DAYS * DAY)
+    // Somebody who has left is not asked about again.
+    .filter(ask => !String(ask.cycle).startsWith('salary:') || team.has(String(ask.cycle).split(':')[1]))
     .filter(ask => {
       const answer = answers[ask.cycle];
       return !(answer?.answer === 'later' && Date.parse(String(answer.until || '')) > now);
