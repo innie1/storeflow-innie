@@ -2,7 +2,8 @@ import { useState, useMemo } from 'react';
 import { canDelete, canSeeMoney, type ActingUser } from '@/lib/permissions';
 import { byContributor, recordedByLabel } from '@/lib/recorded-by';
 import RecordedByFilter from '@/components/RecordedByFilter';
-import { format, startOfDay, startOfWeek, startOfMonth, subDays } from 'date-fns';
+import { format, startOfDay, startOfMonth, subDays } from 'date-fns';
+import { rangeWindow } from '@/lib/revenue-window';
 import { StoreData, Sale, Expense, Restock } from '@/types/store';
 import { clearSales, deleteSale, deleteExpense, getTrash } from '@/lib/store-data';
 import { exportHistoryCSV, exportHistoryPDF } from '@/lib/export-data';
@@ -50,6 +51,8 @@ interface HistoryEntry {
   code?: string;
   /** Words the search box also matches: the bundle code and the customer. */
   searchText?: string;
+  /** A matching restock row already represents this expense in the totals. */
+  mirroredRestock?: boolean;
 }
 
 /**
@@ -168,6 +171,8 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
   // shop's, and a chip that only narrows the list must not change them.
   const allEntries = useMemo<HistoryEntry[]>(() => {
     const items: HistoryEntry[] = [];
+    const restocks = store.restocks || [];
+    const restockBatches = new Set(restocks.map(restock => restock.batchId).filter(Boolean));
     const laundryCustomer = (ref: string) => (store.pendingPayments || []).find(p => p.id === `laundry-${ref}`)?.customerName || '';
 
     {
@@ -249,7 +254,6 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
     }
 
     {
-      const restocks = store.restocks || [];
       const grouped = new Map<string, Restock[]>();
       const singles: Restock[] = [];
       restocks.forEach(r => {
@@ -310,6 +314,7 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
           icon: <Receipt className="w-4 h-4" />,
           raw: e,
           // Expenses keep who entered them as an object; the list reads names.
+          mirroredRestock: e.source === 'restock' && restockBatches.has(e.restockBatchId),
           recordedByName: e.recordedBy?.name,
           recordedByRole: e.recordedBy?.role,
         });
@@ -321,7 +326,7 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
   }, [store]);
 
   const entries = useMemo(() => {
-    if (filter === 'all') return allEntries;
+    if (filter === 'all') return allEntries.filter(e => !e.mirroredRestock);
     const type = filter === 'sales' ? 'sale' : filter === 'restocks' ? 'restock' : 'expense';
     return allEntries.filter(e => e.type === type);
   }, [allEntries, filter]);
@@ -334,25 +339,30 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
 
   const periodEntries = useMemo(() => entries.filter(e => inDateRange(e.date)), [entries, dateRange]);
 
-  // The chosen stretch, and the four fixed ones under it, from every record.
+  // Money summaries follow the person and date, across all record types.
+  const moneyEntries = useMemo(
+    () => byContributor(allEntries.filter(e => !e.mirroredRestock), recordedBy),
+    [allEntries, recordedBy],
+  );
   const periodSummary = useMemo(
-    () => moneyTotals(allEntries.filter(e => inDateRange(e.date))),
-    [allEntries, dateRange],
+    () => moneyTotals(moneyEntries.filter(e => inDateRange(e.date))),
+    [moneyEntries, dateRange],
   );
 
   const referenceStats = useMemo(() => {
     const now = new Date();
-    const inRange = (start: number | null, end: number | null) => moneyTotals(allEntries.filter(e => {
+    const week = rangeWindow('week', now.getTime());
+    const inRange = (start: number, end: number | null) => moneyTotals(moneyEntries.filter(e => {
       const t = new Date(e.date).getTime();
-      return (start === null || t >= start) && (end === null || t < end);
+      return t >= start && (end === null || t < end);
     }));
     return [
       { label: 'Today', totals: inRange(startOfDay(now).getTime(), null) },
       { label: 'Yesterday', totals: inRange(startOfDay(subDays(now, 1)).getTime(), startOfDay(now).getTime()) },
-      { label: 'This week', totals: inRange(startOfWeek(now).getTime(), null) },
+      { label: 'This week', totals: inRange(week.from, week.to) },
       { label: 'This month', totals: inRange(startOfMonth(now).getTime(), null) },
     ];
-  }, [allEntries]);
+  }, [moneyEntries]);
 
   // Person, then date, then text. Choosing a person narrows what is listed,
   // never who may see it: the whole point is telling the work apart.
@@ -490,7 +500,7 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
             <p className="font-display font-bold text-sm text-destructive truncate">{naira(periodSummary.spent)}</p>
           </div>
           <div className="px-2 py-1.5 rounded-lg bg-surface-2 border border-border min-w-0">
-            <p className="text-[10px] text-muted-foreground">Left</p>
+            <p className="text-[10px] text-muted-foreground">Money left after recorded spending</p>
             <p className={`font-display font-bold text-sm truncate ${periodSummary.left < 0 ? 'text-destructive' : 'text-foreground'}`}>{signed(periodSummary.left)}</p>
           </div>
         </div>
@@ -503,7 +513,7 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
               <th className="text-left font-normal pt-1.5"><span className="sr-only">When</span></th>
               <th className="text-right font-normal pt-1.5">Came in</th>
               <th className="text-right font-normal pt-1.5">Spent</th>
-              <th className="text-right font-normal pt-1.5">Left</th>
+              <th className="text-right font-normal pt-1.5">Left after spending</th>
             </tr>
           </thead>
           <tbody>

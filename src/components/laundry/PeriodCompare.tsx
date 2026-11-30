@@ -267,15 +267,27 @@ export default function PeriodCompare({ store, now: at }: { store: StoreData; no
 
         {report.bundles > 0 && (
           <div className="rounded-xl border border-border p-3 space-y-1.5">
-            <div className="flex items-baseline justify-between text-xs">
-              <span className="text-muted-foreground">Paid on these clothes</span>
-              <span className="tabular-nums"><b>{naira(report.paid)}</b> of {naira(report.workTakenIn)} · {report.paidShare}%</span>
-            </div>
-            <div className="h-1.5 rounded-full bg-surface-2 overflow-hidden">
-              <div className="h-full rounded-full bg-success" style={{ width: `${report.paidShare}%` }} />
-            </div>
+            {(report.unknownPaymentBundles === 0 || report.paid + report.owed > 0) && (
+              <>
+                <div className="flex items-baseline justify-between text-xs">
+                  <span className="text-muted-foreground">
+                    {report.unknownPaymentBundles > 0 ? 'Paid on verified bundles' : 'Paid on these clothes'}
+                  </span>
+                  <span className="tabular-nums"><b>{naira(report.paid)}</b> of {naira(report.paid + report.owed)} · {report.paidShare}%</span>
+                </div>
+                <div className="h-1.5 rounded-full bg-surface-2 overflow-hidden">
+                  <div className="h-full rounded-full bg-success" style={{ width: `${report.paidShare}%` }} />
+                </div>
+                <p className="text-[11px] text-muted-foreground">{naira(report.owed)} not paid yet</p>
+              </>
+            )}
+            {report.unknownPaymentBundles > 0 && (
+              <p className="text-xs text-muted-foreground">
+                Payment status unknown on {report.unknownPaymentBundles} {report.unknownPaymentBundles === 1 ? 'bundle' : 'bundles'}
+              </p>
+            )}
             <p className="text-[11px] text-muted-foreground">
-              {naira(report.owed)} not paid yet · {report.collected} of {report.bundles} {report.bundles === 1 ? 'bundle' : 'bundles'} collected · {report.customers} {report.customers === 1 ? 'customer' : 'customers'}
+              {report.collected} of {report.bundles} {report.bundles === 1 ? 'bundle' : 'bundles'} collected · {report.customers} {report.customers === 1 ? 'customer' : 'customers'}
             </p>
           </div>
         )}

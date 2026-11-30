@@ -23,7 +23,6 @@
 
 import type { StoreData } from '@/types/store';
 import { receivedBetween, receivedBySource, type MoneySources } from '@/lib/money-figures';
-import { laundryBalance } from '@/lib/laundry-money';
 import { receivedByMethod, type ReceivedByMethod } from '@/lib/payment-method';
 import { dayKey } from '@/lib/day-records';
 
@@ -80,7 +79,9 @@ export interface PeriodReport extends PeriodFigures {
   owed: number;
   /** Paid so far on the clothes that came in during it, whenever it was paid. */
   paid: number;
-  /** Of what those clothes are priced at, how much is paid, 0-100. */
+  /** Priced bundles whose outstanding balance could not be verified. */
+  unknownPaymentBundles: number;
+  /** Share of verified bundle value that has been paid, 0–100. */
   paidShare: number;
   /** The money received in it, by how old the clothes it paid for were. */
   sources: MoneySources;
@@ -223,13 +224,19 @@ export function periodReport(
   }
   const against = current ? figures(store, bundles, previousStart, sameStretchEnd) : previous;
 
-  let owed = 0, paid = 0, collected = 0;
+  let owed = 0, paid = 0, collected = 0, unknownPaymentBundles = 0;
+  const invoices = new Map((store.pendingPayments || []).map(invoice => [invoice.id, invoice]));
   const people = new Set<string>();
   for (const bundle of these.inside) {
     const total = Math.max(0, Number(bundle.total) || 0);
-    const balance = Math.min(total, laundryBalance(store, bundle.clientRef));
-    owed += balance;
-    paid += total - balance;
+    const balance = invoices.get(`laundry-${bundle.clientRef}`)?.balance;
+    if (balance != null && Number.isFinite(Number(balance))) {
+      const due = Math.min(total, Math.max(0, Number(balance)));
+      owed += due;
+      paid += total - due;
+    } else if (total > 0) {
+      unknownPaymentBundles += 1;
+    }
     if (bundle.workflowStage === 'collected') collected += 1;
     people.add(String(bundle.customerId || bundle.customerPhone || bundle.customerName || bundle.clientRef).trim().toLowerCase());
   }
@@ -276,7 +283,8 @@ export function periodReport(
     received: these.received,
     owed: Math.round(owed),
     paid: Math.round(paid),
-    paidShare: these.workTakenIn > 0 ? Math.round((paid / these.workTakenIn) * 100) : 0,
+    unknownPaymentBundles,
+    paidShare: paid + owed > 0 ? Math.round((paid / (paid + owed)) * 100) : 0,
     sources: receivedBySource(store, start, end, previousStart),
     methods: receivedByMethod(store, start, end),
     collected,

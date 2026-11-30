@@ -98,7 +98,7 @@ export function monthReport(store: StoreData, at: Date = new Date()): MonthRepor
   /*
    * Money received this month, not the price of the drop-offs. A month that
    * took in plenty of work and was paid for little of it has not earned what
-   * it took in, and "you kept" must not say it has.
+   * it took in, and the profit estimate must not say it has.
    */
   const revenue = receivedBetween(store, window.start, window.end);
   const workTakenIn = records.reduce((sum, record) => sum + (Number(record.total) || 0), 0);
@@ -150,7 +150,7 @@ function summarise(part: {
     const when = part.breakEvenOn
       ? ` You covered your costs on the ${new Date(part.breakEvenOn).getDate()}${ordinal(new Date(part.breakEvenOn).getDate())}.`
       : '';
-    return `${took} ${costs} You kept ${money(part.profit)}.${when}`;
+    return `${took} ${costs} Estimated profit ${money(part.profit)}.${when}`;
   }
 
   return `${took} ${costs} That is ${money(Math.abs(part.profit))} short — the month did not cover itself.`;
