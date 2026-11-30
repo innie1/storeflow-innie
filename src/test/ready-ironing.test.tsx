@@ -9,6 +9,8 @@ import { shopStorage } from '@/lib/shop-storage';
 import { laundryLocalStorageKey } from '@/lib/laundry-offline';
 import ReadyIroningEarnings from '@/components/laundry/ReadyIroningEarnings';
 import { useState } from 'react';
+import { leavingPay, workerLeaves } from '@/lib/worker-leaving';
+import { monthlySpending } from '@/lib/where-money-goes';
 
 const monday = new Date(2026, 10, 23, 9);
 const friday = new Date(2026, 10, 27, 9);
@@ -97,6 +99,27 @@ describe('ready ironing payroll in a test shop', () => {
     fireEvent.click(earnings.getByRole('button', { name: 'Confirm paid' }));
     expect(await earnings.findByText('Paid', { selector: 'span' })).toBeInTheDocument();
     expect(earnings.queryByRole('button', { name: /Mark paid/ })).toBeNull();
+  });
+
+  it('lists older bundles without a Ready date in review and excludes them from payroll', () => {
+    const store = claim(shop(), destiny, 6);
+    const early = { ...bundle, stageHistory: [] };
+    const report = readyIroning(store, destiny, [early], from, to);
+    expect(report.undated).toEqual([early]);
+    expect(report.rows).toEqual([]);
+  });
+
+  it('uses the same ready ironing in final pay and in current-month commitments', () => {
+    const store = claim(shop(), destiny, 6);
+    shopStorage.setItem(laundryLocalStorageKey(store.accessCode), JSON.stringify([{ ...bundle, accessCode: store.accessCode, createdAt: monday.toISOString() }]));
+    const previous = new Date(2026, 9, 31, 17);
+    store.expenses = [{ id: 'fixed-ex', category: 'Utilities', amount: 500, date: previous.toISOString() }];
+    expect(monthlySpending(store, friday.getTime())).toMatchObject({ paid: 0, expectedTotal: 600 });
+    expect(leavingPay(store, destiny, friday.getTime())).toMatchObject({ pieces: 600, readyIroningAmount: 600, total: 600, piecesWaiting: 0 });
+    const closed = workerLeaves(store, destiny.id, { lastDay: friday.getTime(), amount: 600, paidFrom: 'cash', now: friday.getTime() });
+    expect(closed.workerPayments).toMatchObject([{ amount: 600, pieceWorkIds: [store.pieceWork![0].id] }]);
+    expect(readyIroning(closed, destiny, [bundle], from, to).rows[0].status).toBe('paid');
+    expect(monthlySpending(closed, friday.getTime())).toMatchObject({ paid: 600, expectedTotal: 0 });
   });
 
   it('prefills exactly the unclaimed pieces and allows the worker to confirm only their share', async () => {

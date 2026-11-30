@@ -119,7 +119,7 @@ describe('the staff screen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Mark as left' }));
     expect(screen.getByRole('dialog', { name: 'Bisi is leaving' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Pay and close' })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Close, nothing to pay' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close without recording payment' }));
     const saved = onUpdate.mock.calls.at(-1)![0] as StoreData;
     expect(saved.pastStaff?.map(member => member.id)).toEqual(['b']);
   });

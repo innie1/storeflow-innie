@@ -315,7 +315,7 @@ export function unsentRecords(store: StoreData): Unsent {
     expenseRequests: fresh(store.staffExpenseRequests).filter(r => r.recordedBy?.staffId === me).map(r => ({
       id: r.id, amount: r.amount, category: r.category, note: r.note, date: r.date, paidFrom: r.paidFrom,
     })),
-    pieceWork: fresh(store.pieceWork).filter(w => w.workerId === me).slice(0, 50).map(w => ({
+    pieceWork: fresh(store.pieceWork).filter(w => w.workerId === me).map(w => ({
       id: w.id, clientRef: w.clientRef, tagCode: w.tagCode, customerName: w.customerName,
       task: w.task, garmentType: w.garmentType, quantity: w.quantity,
     })),
@@ -368,21 +368,25 @@ async function uploadWorkerRecords(store: StoreData): Promise<SendResult> {
   const sent = readSent(store.accessCode);
   let any = false;
 
-  if (records) {
+  const batchLimit = Math.max(unsent.customers.length, unsent.expenseRequests.length, unsent.pieceWork.length);
+  for (let offset = 0; offset < batchLimit; offset += 50) {
+    const customers = unsent.customers.slice(offset, offset + 50);
+    const expenses = unsent.expenseRequests.slice(offset, offset + 50);
+    const pieceWork = unsent.pieceWork.slice(offset, offset + 50);
     const reply = await callCloud('staff_send_records', {
       p_token: session.token, p_device_key: deviceKey(),
-      p_customers: unsent.customers, p_expense_requests: unsent.expenseRequests, p_piece_work: unsent.pieceWork,
+      p_customers: customers, p_expense_requests: expenses, p_piece_work: pieceWork,
     });
     if (reply && !reply.ok && SHUT_OUT.has(reply.error)) { forgetWorkerPhone(); return { state: 'shut_out' }; }
-    if (reply?.ok) {
-      // The cloud has answered for every one of them: kept, or refused for a
-      // reason sending again would not change (a role that may not add
-      // customers, an amount that is not money). Either way, not sent again.
-      for (const item of [...unsent.customers, ...unsent.expenseRequests, ...unsent.pieceWork.filter(item => item.task !== 'ironing')]) sent.add(String(item.id));
-      // An ironing claim waits locally if its offline order has not reached the cloud yet.
-      for (const id of (Array.isArray(reply.pieceWork) ? reply.pieceWork : [])) sent.add(String(id));
-      any = true;
+    if (!reply?.ok) break;
+    for (const [sentBatch, acknowledged] of [[customers, reply.customers], [expenses, reply.expenses], [pieceWork, reply.pieceWork]] as const) {
+      const ids = new Set(sentBatch.map(item => String(item.id)));
+      for (const id of Array.isArray(acknowledged) ? acknowledged : []) {
+        if (ids.has(String(id))) sent.add(String(id));
+      }
     }
+    writeSent(store.accessCode, new Set([...readSent(store.accessCode), ...sent]));
+    any = true;
   }
 
   if (payments.length) {

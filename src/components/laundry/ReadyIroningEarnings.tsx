@@ -31,7 +31,7 @@ export default function ReadyIroningEarnings({ store, worker, canPay, onUpdate }
   const inFlight = useRef(false);
   const bundles = useMemo(() => shopLaundryRecords(store.accessCode), [store.accessCode, version]);
   const window = reportWindow(range, Date.now(), { from: start, to: end });
-  const { rows, unassigned, waiting } = readyIroning(store, worker, bundles, window.from, window.to);
+  const { rows, unassigned, waiting, undated } = readyIroning(store, worker, bundles, window.from, window.to);
   const owed = rows.filter(row => row.status === 'owed');
   const earned = rows.filter(row => row.status === 'paid' || row.status === 'owed');
   const earnedTotal = earned.reduce((sum, row) => sum + row.amount, 0);
@@ -123,6 +123,15 @@ export default function ReadyIroningEarnings({ store, worker, canPay, onUpdate }
                 <button type="button" onClick={() => setAssign(bundle)} className="min-h-10 shrink-0 rounded-lg border border-border px-2 text-xs font-bold">Confirm ironer</button>
               </li>
             ))}
+          </ul>
+        </details>
+      )}
+      {canPay && undated.length > 0 && (
+        <details className="rounded-xl border border-border bg-card p-3">
+          <summary className="cursor-pointer text-sm font-bold">Needs review · {undated.length} without a Ready date</summary>
+          <p className="mt-2 text-xs text-muted-foreground">These older orders have no recorded Ready date and sit outside the selected period.</p>
+          <ul className="mt-1 divide-y divide-border text-sm">
+            {undated.map(bundle => <li key={bundle.clientRef} className="py-2">{bundle.tagCode} · {bundle.customerName}</li>)}
           </ul>
         </details>
       )}

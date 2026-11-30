@@ -1,76 +1,58 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { useShopLaundryVersion } from '@/hooks/use-shop-laundry';
-import { whereMoneyGoes, whereMoneyGoesSentence } from '@/lib/where-money-goes';
+import { monthlySpending } from '@/lib/where-money-goes';
 import type { StoreData } from '@/types/store';
-import { Wallet } from 'lucide-react';
+import { ChevronDown, Wallet } from 'lucide-react';
 
-const naira = (value: number) => `₦${Math.round(value).toLocaleString()}`;
+const naira = (value: number) => `₦${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
+const date = (at: number | string) => new Date(at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
 
-/**
- * Where a service shop's money goes: soap, light, fuel, the people who do the
- * work and the rent, each against the money that came in over the same days.
- *
- * `compact` shows the largest few with the rest a tap away, for the Overview;
- * the Analysis page shows all of it.
- */
 export default function WhereMoneyGoesCard({ store, compact = false }: { store: StoreData; compact?: boolean }) {
   const version = useShopLaundryVersion();
-  const report = useMemo(() => whereMoneyGoes(store), [store, version]);
-  const [showAll, setShowAll] = useState(!compact);
-  if (report.rows.length === 0) return null;
+  const today = new Date().toDateString();
+  const report = useMemo(() => monthlySpending(store), [store, version, today]);
+  if (!report.rows.length && !report.expected.length) return (
+    <section className="space-y-1 rounded-2xl bg-card p-4" data-where-money-goes>
+      <h3 className="font-display text-sm font-bold">Where money is going</h3>
+      <p className="text-xs text-muted-foreground">This month · {date(report.from)} – {date(report.to)}</p>
+      <p className="text-sm text-muted-foreground">No shop expenses or expected costs recorded this month.</p>
+    </section>
+  );
 
-  const rows = showAll ? report.rows : report.rows.slice(0, 3);
-  const top = Math.max(1, ...report.rows.map(row => row.amount));
-  const short = report.left < 0;
+  const paidRows = report.rows.map(row => (
+    <details key={row.label} className="group border-t border-border" data-money-row={row.label}>
+      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 text-sm [&::-webkit-details-marker]:hidden">
+        <span>{row.label}</span>
+        <span className="flex shrink-0 items-center gap-2 font-semibold">{naira(row.amount)}<ChevronDown className="h-4 w-4 text-muted-foreground group-open:rotate-180" /></span>
+      </summary>
+      <ul className="space-y-1 pb-2 text-xs text-muted-foreground">
+        {row.entries.map(entry => <li key={entry.id} className="flex justify-between gap-2"><span>{date(entry.date)}{entry.note && ` · ${entry.note}`}</span><span className="shrink-0">{naira(Number(entry.amount))}</span></li>)}
+      </ul>
+    </details>
+  ));
 
   return (
-    <div className="p-4 rounded-2xl bg-card shadow-card space-y-3" data-where-money-goes>
+    <section className="space-y-3 rounded-2xl bg-card p-4 shadow-card" data-where-money-goes>
       <div>
-        <h3 className="font-display font-bold text-sm flex items-center gap-1.5"><Wallet className="w-4 h-4" /> Where money is going</h3>
-        <p className="text-[11px] text-muted-foreground">Last {report.days} days</p>
+        <h3 className="flex items-center gap-1.5 font-display text-sm font-bold"><Wallet className="h-4 w-4" /> Where money is going</h3>
+        <p className="text-xs text-muted-foreground">This month · {date(report.from)} – {date(report.to)}</p>
       </div>
-
-      <p className="text-sm leading-snug">{whereMoneyGoesSentence(report)}</p>
-
-      <div className="grid grid-cols-3 gap-2">
-        <div className="p-2.5 rounded-lg bg-surface-2"><p className="text-[10px] text-muted-foreground uppercase">Came in</p><p className="font-display font-bold text-sm">{naira(report.received)}</p></div>
-        <div className="p-2.5 rounded-lg bg-surface-2"><p className="text-[10px] text-muted-foreground uppercase">Went out</p><p className="font-display font-bold text-sm">{naira(report.spent)}</p></div>
-        <div className={`p-2.5 rounded-lg ${short ? 'bg-destructive/10 border border-destructive/20' : 'bg-surface-2'}`}>
-          <p className="text-[10px] text-muted-foreground uppercase">{short ? 'Short by' : 'Left'}</p>
-          <p className={`font-display font-bold text-sm ${short ? 'text-destructive' : ''}`}>{naira(Math.abs(report.left))}</p>
-        </div>
+      <div className="space-y-1">
+        <div className="flex justify-between gap-2 text-sm font-bold"><h4>Paid this month</h4><span>{naira(report.paid)}</span></div>
+        {paidRows.slice(0, compact ? 3 : paidRows.length)}
+        {compact && paidRows.length > 3 && <details><summary className="cursor-pointer py-2 text-xs font-bold text-primary">More paid expenses</summary>{paidRows.slice(3)}</details>}
       </div>
-
-      <div className="space-y-3">
-        {rows.map(row => (
-          <div key={row.key} data-money-row={row.key}>
-            <div className="flex items-baseline justify-between gap-2">
-              <span className="text-sm font-display font-semibold">
-                {row.label}
-                {row.fixed && <span className="text-[10px] font-normal text-muted-foreground"> · every month</span>}
-              </span>
-              <span className="text-sm font-display font-bold shrink-0">{naira(row.amount)}</span>
-            </div>
-            <div className="h-1.5 mt-1.5 rounded-full bg-surface-2 overflow-hidden">
-              <div className={`h-full rounded-full ${row.fixed ? 'bg-primary/50' : 'bg-primary'}`} style={{ width: `${(row.amount / top) * 100}%` }} />
-            </div>
-            <p className="text-[11px] text-muted-foreground mt-1 leading-relaxed">
-              {row.per100 !== null && <b className="text-foreground">₦{Math.round(row.per100)} of every ₦100 that came in. </b>}
-              {row.detail}
-            </p>
-          </div>
+      <div className="space-y-1 border-t border-border pt-2">
+        <div className="flex justify-between gap-2 text-sm font-bold"><h4>Still owed or expected</h4><span>{naira(report.expectedTotal)}</span></div>
+        {report.expected.map(row => (
+          <details key={row.label} className="group">
+            <summary className="flex min-h-9 cursor-pointer list-none items-center justify-between gap-2 text-sm [&::-webkit-details-marker]:hidden">
+              <span>{row.label}</span><span className="flex shrink-0 items-center gap-2">{naira(row.amount)}<ChevronDown className="h-4 w-4 text-muted-foreground group-open:rotate-180" /></span>
+            </summary>
+            <p className="pb-2 text-xs text-muted-foreground">{row.detail}</p>
+          </details>
         ))}
       </div>
-
-      {compact && report.rows.length > 3 && (
-        <button type="button" onClick={() => setShowAll(all => !all)} className="text-[11px] font-display font-semibold text-primary">
-          {showAll ? 'Show fewer' : `Show all ${report.rows.length}`}
-        </button>
-      )}
-
-      <p className="text-[11px] text-muted-foreground leading-relaxed">
-        Money that came in is payments received in these {report.days} days. Rent and salaries are counted at what a month of them costs, paid yet or not.
-      </p>
-    </div>
+    </section>
   );
 }

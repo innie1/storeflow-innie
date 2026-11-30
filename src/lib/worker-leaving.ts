@@ -13,8 +13,12 @@ import { addExpense, saveStore } from '@/lib/store-data';
 import { recordActivityLog } from '@/lib/activity-log';
 import { hasMonthlySalary, payWorker, workerEarnings } from '@/lib/piece-work';
 import { paydayIn } from '@/lib/payday';
+import { readyIroning, settleReadyIroning } from '@/lib/ready-ironing';
+import { shopLaundryRecords } from '@/lib/shop-laundry';
+import { resolveBusinessType } from '@/lib/business-runtime';
 
 const DAY = 86_400_000;
+const money = (value: number) => Math.round(value * 100) / 100;
 
 function startOfDay(at: number): number {
   const date = new Date(at);
@@ -33,17 +37,40 @@ export interface LeavingPay {
   onSalary: boolean;
   /** Approved pieces not yet paid for. */
   pieces: number;
+  readyIroningAmount: number;
   /** Pieces still waiting for the owner's OK: not counted. */
   piecesWaiting: number;
   total: number;
 }
 
+function lastDayEnd(lastDay: number): number {
+  const end = new Date(startOfDay(lastDay));
+  end.setDate(end.getDate() + 1);
+  return end.getTime();
+}
+
+function ironingForLeaving(store: StoreData, member: StaffMember, lastDay: number) {
+  const bundles = resolveBusinessType(store) === 'laundry' ? shopLaundryRecords(store.accessCode) : [];
+  const to = lastDayEnd(lastDay);
+  const rows = readyIroning(store, member, bundles, 0, to).rows.filter(row => row.status === 'owed');
+  return { bundles, to, rows, amount: money(rows.reduce((sum, row) => sum + row.amount, 0)) };
+}
+
 /** What the shop still owes someone whose last day of work is `lastDay`. */
 export function leavingPay(store: StoreData, member: StaffMember, lastDay: number): LeavingPay {
   const last = startOfDay(lastDay);
-  const earnings = workerEarnings(store, member.id, last + DAY - 1);
-  const pieces = Math.max(0, Math.round(earnings.balance));
-  const piecesWaiting = Math.max(0, Math.round(earnings.awaitingApproval));
+  const ready = ironingForLeaving(store, member, lastDay);
+  const readyIds = new Set(ready.rows.map(row => row.entry.id));
+  const payments = store.workerPayments || [];
+  const linked = new Set(payments.flatMap(payment => payment.pieceWorkIds || []));
+  const legacyStore = {
+    ...store,
+    pieceWork: (store.pieceWork || []).filter(entry => !linked.has(entry.id) && !readyIds.has(entry.id) && Date.parse(entry.readyAt || entry.at) < ready.to),
+    workerPayments: payments.filter(payment => !payment.pieceWorkIds?.length),
+  };
+  const earnings = workerEarnings(legacyStore, member.id, ready.to - 1);
+  const pieces = money(earnings.balance + ready.amount);
+  const piecesWaiting = money(earnings.awaitingApproval);
   const monthly = Math.max(0, Number(member.monthlySalary) || 0);
   const onSalary = hasMonthlySalary(member) && monthly > 0;
 
@@ -72,7 +99,7 @@ export function leavingPay(store: StoreData, member: StaffMember, lastDay: numbe
     salaryFrom = from;
   }
 
-  return { salary, salaryFrom, onSalary, pieces, piecesWaiting, total: (salary ?? 0) + pieces };
+  return { salary, salaryFrom, onSalary, pieces, readyIroningAmount: ready.amount, piecesWaiting, total: money((salary ?? 0) + pieces) };
 }
 
 /**
@@ -88,15 +115,21 @@ export function workerLeaves(
   if (!member) return store;
   const now = options.now ?? Date.now();
   const at = new Date(now);
-  const amount = Math.max(0, Math.round(Number(options.amount) || 0));
+  const amount = money(Math.max(0, Number(options.amount) || 0));
   const first = String(member.name || '').trim().split(/\s+/)[0] || 'staff';
 
   let next = store;
   if (amount > 0) {
-    const owedPieces = leavingPay(store, member, options.lastDay).pieces;
-    const forPieces = Math.min(amount, owedPieces);
-    const forSalary = amount - forPieces;
-    if (forPieces > 0) next = payWorker(next, member, forPieces, 'last pay', at, options.paidFrom);
+    const owed = leavingPay(store, member, options.lastDay);
+    const ready = ironingForLeaving(store, member, options.lastDay);
+    if (amount < ready.amount) return store;
+    if (ready.rows.length) {
+      next = settleReadyIroning(next, member, ready.bundles, ready.rows.map(row => row.entry.id), 0, ready.to, options.paidFrom, at);
+      if (next === store) return store;
+    }
+    const forPieces = money(Math.min(amount - ready.amount, owed.pieces - ready.amount));
+    const forSalary = money(amount - ready.amount - forPieces);
+    if (forPieces > 0) next = payWorker(next, member, forPieces, 'last pay', at, options.paidFrom, { deferSave: true });
     if (forSalary > 0) {
       next = addExpense(next, {
         amount: forSalary,
@@ -105,7 +138,7 @@ export function workerLeaves(
         note: `Salary for ${first}, last pay`,
         paidFrom: options.paidFrom,
         paidTo: member.id,
-      });
+      }, undefined, undefined, undefined, { deferSave: true });
     }
   }
 

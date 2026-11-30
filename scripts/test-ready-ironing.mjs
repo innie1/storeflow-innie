@@ -19,7 +19,7 @@ try {
       where m->>'id' = p_token
     $$;
   `);
-  await db.exec(readFileSync(new URL('../supabase/migrations/20261130100000_worker_ironing_availability.sql', import.meta.url), 'utf8'));
+  await db.exec(readFileSync(new URL('../supabase/migrations/20261130171339_worker_ironing_availability.sql', import.meta.url), 'utf8'));
   const shop = '20000000-0000-0000-0000-000000000001';
   const staff = [
     { id: 'destiny', name: 'Destiny', payType: 'salary_piece', pieceRates: [{ task: 'ironing', garmentType: '*', rate: 100 }] },

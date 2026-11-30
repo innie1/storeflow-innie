@@ -6,7 +6,7 @@ import { periodReport, periodStart } from '@/lib/period-report';
 import { generateInsights, generateWeeklyRecap, averageJobByWeek, withAverageChanges, averageJobByMonth } from '@/lib/manager-intel';
 import { likelyMethod, receivedByMethod } from '@/lib/payment-method';
 import { recordLaundryPayment } from '@/lib/laundry-money';
-import { whereMoneyGoes, whereMoneyGoesSentence } from '@/lib/where-money-goes';
+import { monthlySpending } from '@/lib/where-money-goes';
 import { readSource } from '@/test/helpers/source';
 
 /*
@@ -228,43 +228,34 @@ describe('where a laundry\'s money goes', () => {
       { id: 'e4', amount: 50_000, category: 'Restock', note: 'stock', date: at(8, 10) },
     ] as any,
     profile: { rent: { isRented: true, amount: 300_000 } } as any,
-    staffMembers: [{ id: 'st', name: 'Ada', role: 'staff', monthlySalary: 20_000 }] as any,
+    staffMembers: [{ id: 'st', name: 'Ada', role: 'staff', payType: 'monthly', monthlySalary: 20_000 }] as any,
   });
 
-  it('names each thing the way the shop does, largest first', () => {
-    const report = whereMoneyGoes(store(), 30, now);
-    expect(report.rows.map(row => [row.label, row.amount])).toEqual([
-      ['Rent', 25_000], ['Salaries', 20_000], ['Detergent', 9_000], ['Light', 6_000], ['Fuel', 4_000],
+  it('shows the recorded expenses this calendar month and the source entries', () => {
+    const sample = store();
+    sample.expenses.push({ id: 'oct', amount: 19_000, category: 'Utilities', date: new Date(2026, 9, 31, 12).toISOString() });
+    const report = monthlySpending(sample, now);
+    expect(report.paid).toBe(19_000);
+    expect(report.from).toBe(new Date(2026, 10, 1).getTime());
+    expect(report.rows.map(row => [row.label, row.amount, row.entries.map(expense => expense.id)])).toEqual([
+      ['Utilities', 10_000, ['e3', 'e1']], ['Consumables', 9_000, ['e2']],
     ]);
   });
 
-  it('sets it all against the money that came in over the same days', () => {
-    const report = whereMoneyGoes(store(), 30, now);
-    expect(report).toMatchObject({ received: 100_000, spent: 64_000, left: 36_000 });
-    expect(report.rows.find(row => row.key === 'rent')!.per100).toBe(25);
-    expect(whereMoneyGoesSentence(report)).toBe('Of every ₦100 that came in, ₦64 went on running the shop and ₦36 was left.');
+  it('shows a rent estimate and monthly wages separately from recorded payments', () => {
+    const report = monthlySpending(store(), now);
+    expect(report.expectedTotal).toBe(45_000);
+    expect(report.expected.map(row => [row.label, row.amount])).toEqual([['Rent', 25_000], ['Salaries', 20_000]]);
+    expect(report.expected[0].detail).toContain('planning estimate');
   });
 
-  it('counts a month of rent and salaries before they are recorded as paid, and says so', () => {
-    const report = whereMoneyGoes(store(), 30, now);
-    const rent = report.rows.find(row => row.key === 'rent')!;
-    expect(rent).toMatchObject({ fixed: true, partlyDue: true });
-    expect(rent.detail).toContain('whether or not clothes come in');
-    expect(rent.detail).toContain('not yet recorded as paid');
-  });
-
-  it('does not count the same rent twice once it is recorded', () => {
-    const paid = store();
-    paid.expenses = [...(paid.expenses || []), { id: 'r', amount: 25_000, category: 'Rent', note: 'Shop rent', date: at(1, 10) }] as any;
-    const rent = whereMoneyGoes(paid, 30, now).rows.find(row => row.key === 'rent')!;
-    expect(rent.amount).toBe(25_000);
-    expect(rent.partlyDue).toBe(false);
-  });
-
-  it('says so plainly when more went out than came in', () => {
-    const lean = store();
-    lean.sales = [sale('a', at(2, 10), 20_000)] as any;
-    expect(whereMoneyGoesSentence(whereMoneyGoes(lean, 30, now))).toContain('More went out than came in');
+  it('moves recorded rent into paid spending without counting it as still expected', () => {
+    const sample = store();
+    sample.expenses.push({ id: 'r', amount: 25_000, category: 'Rent', note: 'Shop rent', date: at(1, 10) });
+    const report = monthlySpending(sample, now);
+    expect(report.paid).toBe(44_000);
+    expect(report.expectedTotal).toBe(20_000);
+    expect(report.expected.some(row => row.label === 'Rent')).toBe(false);
   });
 
   it('replaces the stock-and-margin card for a shop that sells work', () => {

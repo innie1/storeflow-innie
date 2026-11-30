@@ -95,7 +95,11 @@ export function readyIroning(store: StoreData, worker: StaffMember, bundles: Iro
     const bundle = orders.get(entry.clientRef);
     return entry.workerId === worker.id && !entry.approved && (!bundle || firstReadyAt(bundle) === null);
   });
-  return { rows, unassigned, waiting };
+  const undated = [...orders.values()].filter(bundle => {
+    if (!['ready', 'collected'].includes(bundle.workflowStage || '') || firstReadyAt(bundle) !== null) return false;
+    return ironingRemaining(store, bundle).length > 0 || waiting.some(entry => entry.clientRef === bundle.clientRef);
+  });
+  return { rows, unassigned, waiting, undated };
 }
 
 export function settleReadyIroning(store: StoreData, worker: StaffMember, bundles: IroningBundle[], ids: string[], from: number, to: number, paidFrom: ExpensePaidFrom, at = new Date()) {

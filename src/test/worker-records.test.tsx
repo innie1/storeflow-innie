@@ -112,6 +112,16 @@ describe('on the worker’s phone', () => {
     expect(rpc).toHaveBeenCalledTimes(1);
   });
 
+  it('batches an offline backlog and keeps IDs the cloud did not acknowledge pending', async () => {
+    signedIn();
+    const copy = { ...workerCopy(), customers: Array.from({ length: 60 }, (_, i) => ({ id: `c-${i}`, name: 'Test customer' })) as never } as StoreData;
+    rpc.mockResolvedValueOnce({ data: { ok: true, customers: Array.from({ length: 49 }, (_, i) => `c-${i + 1}`) }, error: null });
+    rpc.mockResolvedValueOnce({ data: { ok: true, customers: Array.from({ length: 10 }, (_, i) => `c-${i + 50}`) }, error: null });
+    expect((await sendWorkerRecords(copy)).state).toBe('sent');
+    expect(rpc.mock.calls.map(([, args]) => args.p_customers.length)).toEqual([50, 10]);
+    expect(unsentRecords(copy).customers.map(record => record.id)).toEqual(['c-0']);
+  });
+
   it('keeps them when it cannot send, and is signed out if revoked', async () => {
     signedIn();
     const copy = { ...workerCopy(), customers: [{ id: 'c-new', name: 'Bisi', phone: '0803' } as never] } as StoreData;

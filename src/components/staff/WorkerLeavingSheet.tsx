@@ -7,7 +7,7 @@ import SheetHandle from '@/components/SheetHandle';
 import ScrollLock from '@/components/ScrollLock';
 import { showToast } from '@/components/Toast';
 
-const naira = (value: number) => `₦${Math.round(value).toLocaleString()}`;
+const naira = (value: number) => `₦${value.toLocaleString(undefined, { maximumFractionDigits: 2 })}`;
 const SHORT = { day: 'numeric', month: 'short' } as const;
 
 function toDateBox(at: number): string {
@@ -39,15 +39,23 @@ export default function WorkerLeavingSheet({ store, member, onUpdate, onClose }:
 
   const close = (paid: number) => {
     const next = workerLeaves(store, member.id, { lastDay, amount: paid, paidFrom: method });
+    if (next === store) {
+      setError('Final pay could not be recorded. Check the earnings before trying again.');
+      return;
+    }
     onUpdate(next);
     showToast(paid > 0 ? `${first} paid ${naira(paid)} and moved to Past workers` : `${first} moved to Past workers`);
     onClose();
   };
 
   const pay = () => {
-    const value = Math.round(Number(amount) || 0);
+    const value = Number(amount) || 0;
     if (value <= 0) {
       setError('Type the amount you are paying, or tap "Close, nothing to pay".');
+      return;
+    }
+    if (value < owed.readyIroningAmount) {
+      setError(`Enter at least ${naira(owed.readyIroningAmount)} to cover the ready ironing, or close without recording a payment.`);
       return;
     }
     close(value);
@@ -102,6 +110,7 @@ export default function WorkerLeavingSheet({ store, member, onUpdate, onClose }:
                 <span>{naira(owed.total)}</span>
               </div>
             </div>
+            {owed.readyIroningAmount > 0 && <p className="text-xs text-muted-foreground">Includes {naira(owed.readyIroningAmount)} for ready ironing.</p>}
             {owed.piecesWaiting > 0 && (
               <p className="text-xs text-muted-foreground">{naira(owed.piecesWaiting)} of pieces still wait for your OK. They are not counted.</p>
             )}
@@ -110,10 +119,10 @@ export default function WorkerLeavingSheet({ store, member, onUpdate, onClose }:
           <label className="block space-y-1">
             <span className="text-[11px] font-bold text-muted-foreground uppercase tracking-wider">Amount you are paying</span>
             <input
-              inputMode="numeric"
+              inputMode="decimal"
               aria-label="Amount you are paying"
               value={amount}
-              onChange={event => { setTyped(event.target.value.replace(/[^0-9]/g, '')); setError(''); }}
+              onChange={event => { setTyped(event.target.value.replace(/[^0-9.]/g, '')); setError(''); }}
               className="w-full h-11 rounded-xl bg-background border border-border px-3 text-sm font-bold"
             />
           </label>
@@ -127,7 +136,7 @@ export default function WorkerLeavingSheet({ store, member, onUpdate, onClose }:
             Pay and close
           </button>
           <button type="button" onClick={() => close(0)} className="w-full h-11 rounded-xl bg-surface-2 border border-border font-display font-bold text-sm">
-            Close, nothing to pay
+            {owed.total > 0 ? 'Close without recording payment' : 'Close, nothing to pay'}
           </button>
         </div>
       </div>
