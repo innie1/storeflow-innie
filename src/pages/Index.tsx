@@ -63,9 +63,12 @@ import BottomNav from './index/BottomNav';
 import BarcodeScannerSheet from './index/BarcodeScannerSheet';
 import NewProductPrompt from './index/NewProductPrompt';
 import MoreMenuSheet from './index/MoreMenuSheet';
+import { useHeaderHeight } from '@/hooks/use-header-height';
 
 export default function Index() {
   const s = useIndexScreen();
+  // Back stays pinned under the top bar while the page scrolls.
+  const headerHeight = useHeaderHeight();
   const {
     store, setStore, locked, setLocked, settingsSubView, setSettingsSubView, autoOpenRestock,
     setAutoOpenRestock, currentUser, tab, orders, focusOrderId, setFocusOrderId, notificationAct,
@@ -287,6 +290,7 @@ export default function Index() {
               or an iPhone there is no hardware back, and nobody should have to
               guess. */}
           {tab !== 'dashboard' && (
+            <div className="sticky z-20 -mx-3 px-3 py-1 -mb-2 bg-background/95 backdrop-blur-sm" style={{ top: headerHeight }} data-back-bar>
             <button
               /*
                * Up one level while there is one, out to the dashboard at the
@@ -302,10 +306,11 @@ export default function Index() {
                */
               onClick={() => { if (settingsSubView) window.history.back(); else setTab('dashboard'); }}
               aria-label={settingsSubView ? 'Back' : 'Back to dashboard'}
-              className="-mb-2 -ml-1 flex w-fit items-center gap-1 h-8 pl-1.5 pr-3 rounded-full text-sm font-display font-semibold text-muted-foreground hover:text-foreground hover:bg-surface-2 active:scale-95 transition"
+              className="-ml-1 flex w-fit items-center gap-1 h-8 pl-1.5 pr-3 rounded-full text-sm font-display font-semibold text-muted-foreground hover:text-foreground hover:bg-surface-2 active:scale-95 transition"
             >
               <ChevronLeft className="w-5 h-5" /> Back
             </button>
+            </div>
           )}
 
           <Suspense fallback={<ScreenLoading />}>

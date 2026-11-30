@@ -81,7 +81,7 @@ const quickActions: Record<string, { label: string; tab: string; icon: ReactNode
 export default function BusinessOwnerDashboard({ store, orders = [], onNavigate, currentUser }: BusinessOwnerDashboardProps) {
   const isLaundry = String(store.businessType || store.storeType || '').toLowerCase() === 'laundry';
   const [showAnalysis, setShowAnalysis] = useState(false);
-  // Analysis has no back arrow now: Home at the bottom brings the owner back.
+  // Home at the bottom also leads out of Analysis, as well as its back arrow.
   useEffect(() => {
     const close = () => setShowAnalysis(false);
     window.addEventListener('storeflow:home-tapped', close);
@@ -120,7 +120,7 @@ export default function BusinessOwnerDashboard({ store, orders = [], onNavigate,
    */
   if (showAnalysis) {
     return (
-      <BusinessAnalytics store={store} />
+      <BusinessAnalytics store={store} onBack={() => setShowAnalysis(false)} />
     );
   }
 

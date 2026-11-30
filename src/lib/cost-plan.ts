@@ -29,6 +29,8 @@ import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { shopStorage } from '@/lib/shop-storage';
 
 const DAY = 86400000;
+/** A pay day picked in Staff, not the last-day-of-the-month stand-in. */
+const payDayChosen = (member: { payDay?: number }) => Number(member.payDay) >= 1 && Number(member.payDay) <= 31;
 const YEAR_DAYS = 365;
 const naira = (value: number) => `₦${Math.round(value).toLocaleString()}`;
 const cap = (text: string) => (text ? `${text[0].toUpperCase()}${text.slice(1)}` : text);
@@ -143,7 +145,7 @@ function supplyLine(pace: SupplyPace, label: string, key: string, records: { at:
   const today = startOfDay(now);
 
   const byDays = startOfDay(latest.boughtAt + gapDays * DAY);
-  let nextDue = Math.max(byDays, today);
+  let due = byDays;
   let moved: string | undefined;
 
   // By the clothes: how many a lot usually washes, scaled to what was bought, and how fast they come now.
@@ -156,14 +158,23 @@ function supplyLine(pace: SupplyPace, label: string, key: string, records: { at:
     const recent = records.filter(record => record.at >= now - 14 * DAY && record.at <= now).reduce((sum, record) => sum + record.pieces, 0) / 14;
     const rate = recent > 0 ? recent : usual / gapDays;
     const byClothes = left <= 0 ? today : startOfDay(now + (left / rate) * DAY);
-    nextDue = Math.max(byClothes, today);
+    due = byClothes;
+    const when = Math.max(byClothes, today);
     const shift = Math.round((byClothes - byDays) / DAY);
     if (shift >= 2) {
-      moved = `Fewer clothes than usual were washed since the last buy (${Math.round(latest.washed)} so far; one usually lasts about ${Math.round(lasts)}). So it should last until ${dayName(nextDue, now)}.`;
+      moved = `Fewer clothes than usual were washed since the last buy (${Math.round(latest.washed)} so far; one usually lasts about ${Math.round(lasts)}). So it should last until ${dayName(when, now)}.`;
     } else if (shift <= -2) {
-      moved = `More clothes than usual are coming in (${Math.round(latest.washed)} washed since the last buy), so it may run out sooner: ${dayName(nextDue, now)}.`;
+      moved = `More clothes than usual are coming in (${Math.round(latest.washed)} washed since the last buy), so it may run out sooner: ${dayName(when, now)}.`;
     }
   }
+
+  // A date is only given once there is a pattern to go by: two gaps between
+  // buys, not one. And a day already well past means the buy was not
+  // recorded, or the shop stopped: saying "due today" again every morning
+  // would be a guess, so it waits for the next buy instead.
+  const knownDate = trips.length >= 3 && due >= today - DAY;
+  const nextDue = knownDate ? Math.max(due, today) : null;
+  if (!knownDate) moved = undefined;
 
   return {
     key,
@@ -223,6 +234,25 @@ export function costPlan(store: StoreData, now: number = Date.now()): CostPlan {
   const salaried = (store.staffMembers || []).filter(isSalaried);
   for (const member of salaried) {
     const amount = Number(member.monthlySalary) || 0;
+    const first = String(member.name || '').trim().split(/\s+/)[0] || 'staff';
+    const perDay = (amount * 12) / YEAR_DAYS;
+    // No pay day chosen in Staff: the date is not known, so none is guessed.
+    // The salary still counts in what to keep aside.
+    if (!payDayChosen(member)) {
+      lines.push({
+        key: `salary:${member.id}`,
+        label: `Salary · ${first}`,
+        kind: 'salary',
+        amount,
+        howOften: `${naira(amount)} a month`,
+        perDay,
+        nextDue: null,
+        readyByNow: null,
+        learned: false,
+        cycle: `salary:${member.id}:none`,
+      });
+      continue;
+    }
     const date = new Date(now);
     let payday = paydayIn(member, date.getFullYear(), date.getMonth());
     const month = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
@@ -231,8 +261,6 @@ export function costPlan(store: StoreData, now: number = Date.now()): CostPlan {
     }
     const before = new Date(payday);
     const previous = paydayIn(member, before.getMonth() === 0 ? before.getFullYear() - 1 : before.getFullYear(), (before.getMonth() + 11) % 12);
-    const perDay = (amount * 12) / YEAR_DAYS;
-    const first = String(member.name || '').trim().split(/\s+/)[0] || 'staff';
     lines.push({
       key: `salary:${member.id}`,
       label: `Salary · ${first}`,
@@ -282,6 +310,9 @@ export function costPlan(store: StoreData, now: number = Date.now()): CostPlan {
   }
   for (const pace of utilityPace(store)) {
     if (billKeys.has(pace.key)) continue;
+    // Payments saved with no name: light, water and fuel mixed together
+    // cannot say when any one of them is next due.
+    if (pace.key === 'utilities') continue;
     const label = pace.key === 'electricity' ? 'Light' : cap(pace.key);
     const line = supplyLine(pace, label, `utility:${pace.key}`, allRecords, now);
     if (line) lines.push(line);

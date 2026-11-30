@@ -190,3 +190,35 @@ describe('the screens use them', () => {
     expect(readSource('src/components/CostReminderPrompt.tsx')).toContain('paydaysDue(store).length > 0');
   });
 });
+
+describe('no guessed dates', () => {
+  it('a salary with no pay day chosen gets no date and no reminder, but still counts in Keep aside', () => {
+    const store = laundry({ staffMembers: [{ id: 'm', name: 'Bisi Ola', role: 'manager', pin: 'x', monthlySalary: 50_000, payType: 'monthly', permissions: {} }] as any });
+    // The 29th: the old stand-in, the last day of the month, was tomorrow.
+    const late = new Date(2026, 10, 29, 12).getTime();
+    const line = costPlan(store, late).lines.find(entry => entry.kind === 'salary')!;
+    expect(line.nextDue).toBeNull();
+    expect(Math.round(line.perDay)).toBe(1644);
+    expect(costRemindersDue(store, late)).toHaveLength(0);
+  });
+
+  it('utility payments saved with no name are not turned into a date', () => {
+    bundles([{ date: daysBefore(25), pieces: 40 }, { date: daysBefore(15), pieces: 40 }]);
+    const store = laundry({ expenses: [
+      { id: 'u1', amount: 5_000, category: 'Utilities', date: daysBefore(26) },
+      { id: 'u2', amount: 5_000, category: 'Utilities', date: daysBefore(20) },
+    ] as any });
+    expect(costPlan(store, NOW).lines).toHaveLength(0);
+    expect(costRemindersDue(store, NOW)).toHaveLength(0);
+  });
+
+  it('two buys are not yet a pattern, and a day long past is not "due today" every morning', () => {
+    bundles([{ date: daysBefore(12), pieces: 40 }, { date: daysBefore(5), pieces: 40 }]);
+    const twice = laundry({ expenses: [light(5_000, daysBefore(14)), light(5_000, daysBefore(7))] as any });
+    expect(costPlan(twice, NOW).lines[0].nextDue).toBeNull();
+    // Bought every 6 days, the last one 20 days ago: the next buy was not recorded.
+    const overdue = laundry({ expenses: [light(5_000, daysBefore(32)), light(5_000, daysBefore(26)), light(5_000, daysBefore(20))] as any });
+    expect(costPlan(overdue, NOW).lines[0].nextDue).toBeNull();
+    expect(costRemindersDue(overdue, NOW)).toHaveLength(0);
+  });
+});
