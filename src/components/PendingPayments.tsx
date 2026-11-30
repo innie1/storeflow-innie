@@ -1,12 +1,36 @@
 import { useMemo, useState, useEffect } from 'react';
 import { StoreData, PendingPayment, PaymentMethod } from '@/types/store';
-import { addPaymentToPending, deletePendingPayment, getPendingSummary } from '@/lib/store-data';
+import { addPaymentToPending, deletePendingPayment, getPendingSummary, setPendingPayBy } from '@/lib/store-data';
 import { getRepaymentInsights, CustomerRepaymentInsight } from '@/lib/manager-intel';
 import { showToast } from '@/components/Toast';
 import ConfirmModal from '@/components/ConfirmModal';
 import ScrollLock from '@/components/ScrollLock';
 
 interface Props { store: StoreData; onUpdate: (s: StoreData) => void; }
+
+/** The pay-by day as the date box shows it, 2026-12-05, on this phone's calendar. */
+function toDateBox(iso?: string): string {
+  if (!iso) return '';
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return '';
+  return `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+}
+
+/** Midnight on the day picked, or nothing when the box was cleared. */
+function fromDateBox(value: string): string | null {
+  const [year, month, day] = value.split('-').map(Number);
+  return year && month && day ? new Date(year, month - 1, day).toISOString() : null;
+}
+
+/** Whole days to that day: 0 today, -2 two days late. */
+function daysTo(iso?: string): number | null {
+  if (!iso) return null;
+  const at = new Date(iso); at.setHours(0, 0, 0, 0);
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  return Math.round((at.getTime() - today.getTime()) / 86400000);
+}
+
+const SHORT_DAY = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 
 function daysFromNow(iso?: string) {
   if (!iso) return null;
@@ -175,7 +199,9 @@ export default function PendingPayments({ store, onUpdate }: Props) {
             const days = daysFromNow(p.dueDate);
             // Clothes still in the shop are not late in paying: they pay when they collect.
             const held = heldIds.has(p.id);
-            const isOverdue = !held && days !== null && days < 0;
+            // A pay-by day the owner wrote down wins over the ready-by day.
+            const payDays = daysTo(p.payBy);
+            const isOverdue = p.payBy ? payDays! < 0 : !held && days !== null && days < 0;
             const tone = p.status === 'paid' ? 'text-success' : isOverdue ? 'text-destructive' : 'text-warning';
             const ins = insightFor(p.customerName);
             const rel = ins?.reliabilityScore ?? null;
@@ -200,7 +226,11 @@ export default function PendingPayments({ store, onUpdate }: Props) {
                   </div>
                   <div className="text-right flex-shrink-0">
                     <p className={`font-display font-bold ${tone}`}>₦{p.balance.toLocaleString()}</p>
-                    {p.dueDate && (
+                    {p.payBy ? (
+                      <p className={`text-[10px] ${isOverdue ? 'text-destructive' : payDays === 0 ? 'text-warning font-bold' : 'text-muted-foreground'}`}>
+                        {isOverdue ? `Overdue ${Math.abs(payDays!)}d` : payDays === 0 ? 'Pay today' : `Pay by ${SHORT_DAY(p.payBy)}`}
+                      </p>
+                    ) : p.dueDate && (
                       <p className={`text-[10px] ${isOverdue ? 'text-destructive' : 'text-muted-foreground'}`}>
                         {held ? 'To pay on collection' : isOverdue ? `Overdue ${Math.abs(days!)}d` : days === 0 ? 'Due today' : `${days}d left`}
                       </p>
@@ -218,6 +248,25 @@ export default function PendingPayments({ store, onUpdate }: Props) {
                     <div className="h-full bg-gradient-to-r from-success/80 to-success transition-all" style={{ width: `${Math.min(100, (p.paid / p.total) * 100)}%` }} />
                   </div>
                 </div>
+
+                {/* The day it should be paid: written once, reminded on the day. */}
+                {p.status === 'pending' && (
+                  <label className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-surface-2 border border-border" data-pay-by>
+                    <span className="text-[11px] text-muted-foreground">Pay by</span>
+                    <input
+                      type="date"
+                      value={toDateBox(p.payBy)}
+                      min={toDateBox(new Date().toISOString())}
+                      onChange={event => {
+                        const next = setPendingPayBy(store, p.id, fromDateBox(event.target.value));
+                        onUpdate(next);
+                        if (event.target.value) showToast(`${p.customerName} should pay by ${SHORT_DAY(fromDateBox(event.target.value)!)}`);
+                      }}
+                      className="bg-transparent text-xs font-display font-bold text-right focus:outline-none"
+                      aria-label={`Pay by date for ${p.customerName}`}
+                    />
+                  </label>
+                )}
 
                 {/* Per-customer predictive insight strip */}
                 {p.status === 'pending' && ins && ins.sampleSize >= 2 && (

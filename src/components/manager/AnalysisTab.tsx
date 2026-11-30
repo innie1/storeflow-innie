@@ -17,6 +17,7 @@ import WhereMoneyGoesCard from './WhereMoneyGoesCard';
 import KeepAsideCard from './KeepAsideCard';
 import FairCostCard from './FairCostCard';
 import { costPlan } from '@/lib/cost-plan';
+import ComingUpCard from '@/components/ComingUpCard';
 import { BusiestDaysCard, CustomersCard, ServiceSpeedCard, TopCustomersCard } from './ServiceFiguresCards';
 import type { ManagerState } from './useManager';
 
@@ -178,6 +179,8 @@ export default function AnalysisTab({ s }: { s: ManagerState }) {
               </div>
             )}
 
+            {/* What comes round next: moved here from Home, which was getting long. */}
+            <ComingUpCard store={store} />
             {/* Replaces the card that only knew the rent. */}
             <KeepAsideCard store={store} />
             {isService && <FairCostCard store={store} />}

@@ -183,10 +183,11 @@ describe('the screens use them', () => {
     expect(source).not.toContain('Put aside a week');
   });
 
-  it('home: Coming up; and the reminder on the owner\'s phone after the payday question', () => {
-    expect(readSource('src/components/dashboards/BusinessOwnerDashboard.tsx')).toContain('<ComingUpCard store={store} />');
-    expect(readSource('src/components/simple/BusinessSimpleHome.tsx')).toContain('<ComingUpCard store={store} />');
-    expect(readSource('src/pages/Index.tsx')).toMatch(/currentUser\?\.role === 'owner' && !store\.staffDevice[^\n]*\n\s*<CostReminderPrompt/);
+  it('Coming up lives in Flow, not on Home; and the reminder on the owner\'s phone after the payday question', () => {
+    expect(readSource('src/components/manager/AnalysisTab.tsx')).toContain('<ComingUpCard store={store} />');
+    expect(readSource('src/components/dashboards/BusinessOwnerDashboard.tsx')).not.toContain('ComingUpCard');
+    expect(readSource('src/components/simple/BusinessSimpleHome.tsx')).not.toContain('ComingUpCard');
+    expect(readSource('src/pages/Index.tsx')).toMatch(/currentUser\?\.role === 'owner' && !store\.staffDevice[^\n]*\n\s*<CostReminderPrompt store=\{store\} onUpdate=\{setStore\} \/>/);
     expect(readSource('src/components/CostReminderPrompt.tsx')).toContain('paydaysDue(store).length > 0');
   });
 });

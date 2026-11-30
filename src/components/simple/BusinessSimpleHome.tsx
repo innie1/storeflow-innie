@@ -5,7 +5,6 @@ import { BREAK_EVEN_SPOTLIGHT } from '@/components/BreakEvenCard';
 import { requestSpotlight } from '@/lib/spotlight';
 import BreakEvenWatcher from '@/components/BreakEvenWatcher';
 import LaundryDayBoard, { LaundryMoneyLines, useLaundryDayBoard } from '@/components/laundry/LaundryDayBoard';
-import ComingUpCard from '@/components/ComingUpCard';
 import RevenueCard from '@/components/RevenueCard';
 import { isServiceShop } from '@/lib/flow-service-brain';
 import FlowStrategyCard from '@/components/FlowStrategyCard';
@@ -121,8 +120,6 @@ export default function BusinessSimpleHome({ store, onNavigate, currentUser, ord
           <LaundryMoneyLines board={board} onNavigate={onNavigate} />
         </div>
       )}
-      {/* Soap, light, salaries and rent: what comes round next. */}
-      {canSeeMoney(currentUser) && <ComingUpCard store={store} />}
 
       {/* The evening "How today went" card lived here. The day is recorded
           by date on its own now, and read back in Analysis. */}

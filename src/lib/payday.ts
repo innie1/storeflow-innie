@@ -153,6 +153,9 @@ export function paydaysDue(store: StoreData, now: number = Date.now()): PaydayDu
   const today = new Date(now);
   const due: PaydayDue[] = [];
   for (const member of (store.staffMembers || []).filter(isSalaried)) {
+    // No pay day chosen: the day is not known, so nobody is asked on a guess.
+    // The cost reminder asks "When do you pay ...?" instead, once.
+    if (!(Number(member.payDay) >= 1 && Number(member.payDay) <= 31)) continue;
     const added = new Date(String(member.addedAt || '')).getTime();
     for (const back of [1, 0]) {
       const year = today.getFullYear();

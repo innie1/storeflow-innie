@@ -20,7 +20,8 @@
  * why it moved.
  */
 
-import type { StoreData } from '@/types/store';
+import type { ExpenseCategory, ExpensePaidFrom, StaffMember, StoreData } from '@/types/store';
+import { addExpense } from '@/lib/store-data';
 import { monthlyRent, rentFrequency } from '@/lib/rent';
 import { receivedBetween } from '@/lib/money-figures';
 import { consumablePace, utilityKey, utilityPace, washesClothes, MIN_PIECES_TO_ESTIMATE, type SupplyPace } from '@/lib/cost-estimator';
@@ -98,6 +99,10 @@ export interface CostLine {
   cycle: string;
   /** Why a learned date moved from the usual gap, when it did. */
   moved?: string;
+  /** What a payment of it is saved under when the owner says it is paid. */
+  category: ExpenseCategory;
+  /** The supply it is, so a buy saved from the reminder teaches the next guess. */
+  supply?: string;
 }
 
 export interface CostPlan {
@@ -131,7 +136,7 @@ function counted(store: StoreData, soap: boolean): { at: number; pieces: number 
 }
 
 /** When a supply will next be bought: from the usual gap, then from the clothes washed. */
-function supplyLine(pace: SupplyPace, label: string, key: string, records: { at: number; pieces: number }[], now: number): CostLine | null {
+function supplyLine(pace: SupplyPace, label: string, key: string, records: { at: number; pieces: number }[], now: number, category: ExpenseCategory): CostLine | null {
   const trips = pace.lots;
   if (trips.length < 2) return null;
   const recentTrips = trips.slice(-4);
@@ -188,6 +193,8 @@ function supplyLine(pace: SupplyPace, label: string, key: string, records: { at:
     learned: true,
     cycle: `${key}:${new Date(latest.boughtAt).toISOString().slice(0, 10)}`,
     moved,
+    category,
+    supply: pace.key,
   };
 }
 
@@ -227,6 +234,7 @@ export function costPlan(store: StoreData, now: number = Date.now()): CostPlan {
       readyByNow: since !== null ? Math.min(amount, Math.max(0, ((now - since) / DAY) * perDay)) : null,
       learned: false,
       cycle: `rent:${nextDue ?? 'none'}`,
+      category: 'Rent',
     });
   }
 
@@ -250,6 +258,7 @@ export function costPlan(store: StoreData, now: number = Date.now()): CostPlan {
         readyByNow: null,
         learned: false,
         cycle: `salary:${member.id}:none`,
+        category: 'Salaries',
       });
       continue;
     }
@@ -272,6 +281,7 @@ export function costPlan(store: StoreData, now: number = Date.now()): CostPlan {
       readyByNow: Math.min(amount, Math.max(0, ((now - previous) / DAY) * perDay)),
       learned: false,
       cycle: `salary:${member.id}:${payday}`,
+      category: 'Salaries',
     });
   }
 
@@ -296,6 +306,7 @@ export function costPlan(store: StoreData, now: number = Date.now()): CostPlan {
       readyByNow: since !== null ? Math.min(amount, Math.max(0, ((now - since) / DAY) * perDay)) : null,
       learned: false,
       cycle: `bill:${bill.id}:${nextDue ?? 'none'}`,
+      category: bill.category || 'Other',
     });
   }
 
@@ -305,7 +316,7 @@ export function costPlan(store: StoreData, now: number = Date.now()): CostPlan {
   const allRecords = counted(store, false);
   for (const pace of consumablePace(store)) {
     const label = cap(pace.key.replace(/\s+[x×]\s*\d+$/i, ''));
-    const line = supplyLine(pace, label, `supply:${pace.key}`, soapRecords, now);
+    const line = supplyLine(pace, label, `supply:${pace.key}`, soapRecords, now, 'Consumables');
     if (line) lines.push(line);
   }
   for (const pace of utilityPace(store)) {
@@ -314,7 +325,7 @@ export function costPlan(store: StoreData, now: number = Date.now()): CostPlan {
     // cannot say when any one of them is next due.
     if (pace.key === 'utilities') continue;
     const label = pace.key === 'electricity' ? 'Light' : cap(pace.key);
-    const line = supplyLine(pace, label, `utility:${pace.key}`, allRecords, now);
+    const line = supplyLine(pace, label, `utility:${pace.key}`, allRecords, now, 'Utilities');
     if (line) lines.push(line);
   }
 
@@ -386,4 +397,152 @@ export function costRemindersDue(store: StoreData, now: number = Date.now(), pla
     if (answer.answer === 'later') return Date.parse(String(answer.until || '')) <= now;
     return false;
   });
+}
+
+/* ─── Pay day, set once from the reminder ──────────────────────────────── */
+
+/** Salaried people with no pay day chosen yet, unless "Later" was said today. */
+export function paydaysToSet(store: StoreData, now: number = Date.now()): StaffMember[] {
+  const later = readJson<Record<string, string>>(`storeflow_payday_set_later_${codeOf(store)}`);
+  return (store.staffMembers || [])
+    .filter(isSalaried)
+    .filter(member => !payDayChosen(member))
+    .filter(member => !(Date.parse(String(later[member.id] || '')) > now));
+}
+
+/** "Later": asked again tomorrow. */
+export function paydaySetLater(store: StoreData, memberId: string, now: number = Date.now()): void {
+  const key = `storeflow_payday_set_later_${codeOf(store)}`;
+  const later = readJson<Record<string, string>>(key);
+  later[memberId] = new Date(startOfDay(now) + DAY).toISOString();
+  writeJson(key, later);
+}
+
+/* ─── "Have you paid?" and what was not paid yet ───────────────────────── */
+
+/** A cost that came round and was answered "Not yet": asked again each day for a week. */
+export interface UnpaidAsk {
+  cycle: string;
+  label: string;
+  kind: CostLine['kind'];
+  amount: number;
+  category: ExpenseCategory;
+  supply?: string;
+  /** Midnight on the day it was due. */
+  due: number;
+}
+
+const UNPAID_DAYS = 7;
+const unpaidKey = (store: StoreData) => `storeflow_cost_unpaid_${codeOf(store)}`;
+
+/** Costs answered "Not yet", due to be asked about again now. */
+export function unpaidAsks(store: StoreData, now: number = Date.now()): UnpaidAsk[] {
+  const all = readJson<Record<string, UnpaidAsk>>(unpaidKey(store));
+  const answers = reminderAnswers(codeOf(store));
+  return Object.values(all)
+    .filter(ask => ask && now - ask.due < UNPAID_DAYS * DAY)
+    .filter(ask => {
+      const answer = answers[ask.cycle];
+      return !(answer?.answer === 'later' && Date.parse(String(answer.until || '')) > now);
+    })
+    .sort((a, b) => a.due - b.due);
+}
+
+/** "Not yet": kept, and asked again tomorrow. */
+export function notPaidYet(store: StoreData, line: CostLine | UnpaidAsk, now: number = Date.now()): void {
+  const all = readJson<Record<string, UnpaidAsk>>(unpaidKey(store));
+  all[line.cycle] = {
+    cycle: line.cycle,
+    label: line.label,
+    kind: line.kind,
+    amount: line.amount,
+    category: line.category,
+    supply: line.supply,
+    due: 'due' in line ? line.due : startOfDay(line.nextDue ?? now),
+  };
+  writeJson(unpaidKey(store), all);
+  answerCostReminder(codeOf(store), line.cycle, 'later', now);
+}
+
+/** Paid, or not being paid this time: not asked about again. */
+export function closeCostAsk(store: StoreData, cycle: string, now: number = Date.now()): void {
+  const all = readJson<Record<string, UnpaidAsk>>(unpaidKey(store));
+  delete all[cycle];
+  writeJson(unpaidKey(store), all);
+  answerCostReminder(codeOf(store), cycle, 'seen', now);
+}
+
+/** "Yes, paid": saved as the expense it is, so the books and the next guess both know. */
+export function recordCostPaid(
+  store: StoreData,
+  line: Pick<UnpaidAsk, 'cycle' | 'label' | 'category' | 'supply'>,
+  options: { amount: number; paidFrom: ExpensePaidFrom; now?: number },
+): StoreData {
+  const amount = Math.max(0, Math.round(Number(options.amount) || 0));
+  const now = options.now ?? Date.now();
+  if (amount <= 0) return store;
+  const next = addExpense(
+    store,
+    {
+      amount,
+      category: line.category,
+      date: new Date(now).toISOString(),
+      note: line.label,
+      ...(line.supply ? { supply: line.supply } : {}),
+      paidFrom: options.paidFrom,
+    },
+    'Owner',
+    'owner',
+    `Recorded ${line.label}, ${naira(amount)}, from the cost reminder`,
+  );
+  closeCostAsk(store, line.cycle, now);
+  return next;
+}
+
+function codeOf(store: StoreData): string {
+  return String(store.accessCode || '').toUpperCase();
+}
+
+function readJson<T extends object>(key: string): T {
+  try {
+    const parsed = JSON.parse(shopStorage.getItem(key) || '{}');
+    return (parsed && typeof parsed === 'object' ? parsed : {}) as T;
+  } catch {
+    return {} as T;
+  }
+}
+
+function writeJson(key: string, value: unknown): void {
+  try { shopStorage.setItem(key, JSON.stringify(value)); } catch { /* storage full: asked again, nothing lost */ }
+}
+
+/* ─── Money owed with a pay-by day ─────────────────────────────────────── */
+
+/** A balance whose pay-by day has come, for the reminder on the owner's phone. */
+export interface PayByDue {
+  id: string;
+  name: string;
+  balance: number;
+  /** Midnight on the pay-by day. */
+  payBy: number;
+  cycle: string;
+}
+
+/** Balances due today, or up to three days late, not yet answered. */
+export function payByDue(store: StoreData, now: number = Date.now()): PayByDue[] {
+  const answers = reminderAnswers(codeOf(store));
+  return (store.pendingPayments || [])
+    .filter(owed => owed.status === 'pending' && owed.payBy && Number(owed.balance) > 0)
+    .map(owed => {
+      const payBy = startOfDay(Date.parse(String(owed.payBy)));
+      return { id: owed.id, name: owed.customerName, balance: Number(owed.balance) || 0, payBy, cycle: `payby:${owed.id}:${payBy}` };
+    })
+    .filter(item => Number.isFinite(item.payBy))
+    .filter(item => { const away = daysAway(item.payBy, now); return away <= 0 && away >= -3; })
+    .filter(item => {
+      const answer = answers[item.cycle];
+      if (!answer) return true;
+      return answer.answer === 'later' && Date.parse(String(answer.until || '')) <= now;
+    })
+    .sort((a, b) => a.payBy - b.payBy);
 }

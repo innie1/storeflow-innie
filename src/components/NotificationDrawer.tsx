@@ -1,4 +1,5 @@
 import { Flame, X } from 'lucide-react';
+import SheetHandle from '@/components/SheetHandle';
 import type { TabId } from '@/types/store';
 import { StoreData } from '@/types/store';
 import { saveStore } from '@/lib/store-data';
@@ -101,7 +102,7 @@ export default function NotificationDrawer({ store, onClose, onUpdate, onNavigat
   return (
     <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm flex items-end" onClick={handleClose}>
       <div className="w-full bg-card rounded-t-3xl shadow-2xl animate-slide-up max-h-[80vh] flex flex-col" style={{ maxWidth: '448px', margin: '0 auto' }} onClick={e => e.stopPropagation()}>
-        <div className="flex justify-center pt-3 pb-1"><div className="w-10 h-1.5 rounded-full bg-border" /></div>
+        <SheetHandle onClose={handleClose} className="flex justify-center pt-3 pb-2" />
         <div className="px-5 pt-2 pb-3 flex items-center justify-between">
           <h3 className="font-display font-bold text-[17px] text-foreground">Notifications</h3>
           {notes.length > 0 && (

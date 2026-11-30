@@ -194,6 +194,21 @@ export function deletePendingPayment(store: StoreData, id: string): StoreData {
  * bundle. Owed means something was still unpaid at the end of the day it was
  * brought, or is unpaid now.
  */
+/** Write down, change or clear the day a balance should be paid. */
+export function setPendingPayBy(store: StoreData, id: string, payBy: string | null): StoreData {
+  const updated: StoreData = {
+    ...store,
+    pendingPayments: (store.pendingPayments || []).map(p => {
+      if (p.id !== id) return p;
+      const next = { ...p };
+      if (payBy) next.payBy = payBy; else delete next.payBy;
+      return next;
+    }),
+  };
+  saveStore(updated);
+  return updated;
+}
+
 export function wasEverOwed(payment: PendingPayment): boolean {
   if (payment.status === 'pending') return true;
   if (payment.status === 'written_off') return true;
@@ -241,6 +256,10 @@ export function getPendingSummary(store: StoreData) {
     });
   });
   const recoveryRate = originatedAllTime > 0 ? Math.round((collectedAllTime / originatedAllTime) * 100) : 0;
-  const overdue = list.filter(p => p.dueDate && new Date(p.dueDate) < new Date());
+  // Late: past the pay-by day the owner wrote down, or past its due date.
+  // Clothes still in the shop are late only once a pay-by day has passed.
+  const today = new Date(); today.setHours(0, 0, 0, 0);
+  const late = (p: PendingPayment) => p.payBy ? new Date(p.payBy) < today : !!p.dueDate && new Date(p.dueDate) < new Date();
+  const overdue = [...list.filter(late), ...split.onCollection.filter(p => !!p.payBy && late(p))];
   return { totalOwed, customerCount, collectedThisMonth, recoveryRate, overdue, list, onCollection };
 }

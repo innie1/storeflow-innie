@@ -166,6 +166,11 @@ export interface PendingPayment {
   paid: number;
   balance: number;
   dueDate?: string;
+  /**
+   * The day the owner wrote down for it to be paid, from Money owed. Kept
+   * apart from dueDate, which on a laundry bundle is the day it is ready.
+   */
+  payBy?: string;
   createdAt: string;
   status: 'pending' | 'paid' | 'written_off';
   events: PendingPaymentEvent[];
@@ -674,6 +679,8 @@ export interface StaffMember {
    * owner is asked whether it was paid, and a yes records it.
    */
   payDay?: number;
+  /** Cash or transfer: how the salary is usually paid, set once from the reminder or Staff. */
+  payMethod?: ExpensePaidFrom;
   /** When this person was added, so they are never asked about a payday from before. */
   addedAt?: string;
   /**

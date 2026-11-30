@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import SheetHandle from '@/components/SheetHandle';
 import { showToast } from '@/components/Toast';
 
 export interface ContactOptionsSheetProps {
@@ -121,10 +122,8 @@ Thank you.`;
         style={{ maxWidth: '448px', margin: '0 auto', maxHeight: '90vh' }}
         onClick={e => e.stopPropagation()}
       >
-        {/* Drag handle */}
-        <div className="flex justify-center pt-3 pb-1 shrink-0">
-          <div className="w-10 h-1.5 rounded-full bg-border" />
-        </div>
+        {/* Drag handle: pull down to close */}
+        <SheetHandle onClose={onClose} />
 
         {activeTab === 'menu' && (
           <>

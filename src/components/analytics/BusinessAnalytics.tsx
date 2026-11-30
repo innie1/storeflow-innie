@@ -363,8 +363,8 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
   return (
     <div className="animate-fade-in space-y-4 pb-8">
       {onBack && (
-        <div className="sticky z-20 -mx-3 px-3 py-1.5 -mt-2 -mb-2 bg-background/95 backdrop-blur-sm" style={{ top: pinTop }} data-back-bar>
-          <button onClick={onBack} aria-label="Back to home" className="w-8 h-8 rounded-lg border border-border bg-card flex items-center justify-center active:scale-95 transition">
+        <div className="sticky z-20 w-fit py-1.5 -mt-2 -mb-2" style={{ top: pinTop }} data-back-bar>
+          <button onClick={onBack} aria-label="Back to home" className="w-8 h-8 rounded-lg border border-border bg-card shadow-sm flex items-center justify-center active:scale-95 transition">
             <ArrowLeft className="w-4 h-4" />
           </button>
         </div>

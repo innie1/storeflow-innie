@@ -7,7 +7,6 @@ import { getBusinessTemplate } from '@/lib/business-templates';
 import { getLaundryActionView, requestLaundryWorkspace } from '@/lib/laundry-workspace';
 import BusinessAnalytics from '@/components/analytics/BusinessAnalytics';
 import LaundryDayBoard, { LaundryMoneyLines, useLaundryDayBoard } from '@/components/laundry/LaundryDayBoard';
-import ComingUpCard from '@/components/ComingUpCard';
 import RevenueCard from '@/components/RevenueCard';
 import BreakEvenPip from '@/components/BreakEvenPip';
 import { BREAK_EVEN_SPOTLIGHT } from '@/components/BreakEvenCard';
@@ -233,8 +232,6 @@ export default function BusinessOwnerDashboard({ store, orders = [], onNavigate,
         </RevenueCard>
       )}
 
-      {/* Soap, light, salaries and rent: what comes round next. */}
-      {seesMoney && <ComingUpCard store={store} />}
 
       {/*
         A laundry's strip read "0 Services · 9 Customers · 63 Recorded" in

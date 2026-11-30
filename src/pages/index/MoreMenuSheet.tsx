@@ -1,4 +1,5 @@
 import { TabId } from '@/types/store';
+import SheetHandle from '@/components/SheetHandle';
 import { saveStore } from '@/lib/store-data';
 import ToggleRow from '@/components/Toggle';
 import { Settings as SettingsIcon, ChevronDown, BarChart3 } from 'lucide-react';
@@ -22,8 +23,8 @@ export default function MoreMenuSheet({ s }: { s: IndexScreenReady }) {
         style={{ maxWidth: '480px', margin: '0 auto' }}
         onClick={e => e.stopPropagation()}
       >
-        {/* Drawer Handle */}
-        <div className="flex justify-center -mt-2"><div className="w-10 h-1.5 rounded-full bg-border" /></div>
+        {/* Drawer handle: pull down to close */}
+        <SheetHandle onClose={() => setShowMoreMenu(false)} className="flex justify-center -mt-3 pt-1 pb-2" />
 
         <div className="flex items-center justify-between pb-2 border-b border-border">
           <h3 className="font-display font-bold text-base">More Tools & Features</h3>

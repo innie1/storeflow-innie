@@ -272,7 +272,7 @@ export default function Index() {
         )}
         {/* Two days before soap, light, rent or a bill comes round. Owner only, like payday. */}
         {currentUser?.role === 'owner' && !store.staffDevice && !showReady && !milestoneShowing && !inviteAsk && (
-          <CostReminderPrompt store={store} />
+          <CostReminderPrompt store={store} onUpdate={setStore} />
         )}
 
         <main className={`flex-1 ${store.uiMode === 'simple' && tab === 'dashboard' ? 'px-3 pt-1 pb-16 md:pt-2 space-y-3' : 'px-4 pt-2 pb-20 md:px-6 md:pt-3 md:pb-6 space-y-4'} w-full max-w-5xl lg:max-w-6xl mx-auto`} style={{ paddingLeft: 'max(0.75rem, env(safe-area-inset-left))', paddingRight: 'max(0.75rem, env(safe-area-inset-right))', paddingBottom: 'max(5rem, calc(5rem + env(safe-area-inset-bottom)))' }}>
@@ -290,7 +290,7 @@ export default function Index() {
               or an iPhone there is no hardware back, and nobody should have to
               guess. */}
           {tab !== 'dashboard' && (
-            <div className="sticky z-20 -mx-3 px-3 py-1 -mb-2 bg-background/95 backdrop-blur-sm" style={{ top: headerHeight }} data-back-bar>
+            <div className="sticky z-20 w-fit py-1 -mb-2" style={{ top: headerHeight }} data-back-bar>
             <button
               /*
                * Up one level while there is one, out to the dashboard at the
@@ -306,7 +306,7 @@ export default function Index() {
                */
               onClick={() => { if (settingsSubView) window.history.back(); else setTab('dashboard'); }}
               aria-label={settingsSubView ? 'Back' : 'Back to dashboard'}
-              className="-ml-1 flex w-fit items-center gap-1 h-8 pl-1.5 pr-3 rounded-full text-sm font-display font-semibold text-muted-foreground hover:text-foreground hover:bg-surface-2 active:scale-95 transition"
+              className="-ml-1 flex w-fit items-center gap-1 h-8 pl-1.5 pr-3 rounded-full text-sm font-display font-semibold text-foreground bg-card/95 border border-border shadow-sm hover:bg-surface-2 active:scale-95 transition"
             >
               <ChevronLeft className="w-5 h-5" /> Back
             </button>

@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import SheetHandle from '@/components/SheetHandle';
 import { StoreData } from '@/types/store';
 import { getDashboardStats, getTopSellers } from '@/lib/store-data';
 import { generatePerformanceSummary, generateFullTextReport, generateFullCSV } from '@/lib/reports';
@@ -221,10 +222,8 @@ export default function ExportSheet({ store, onClose }: { store: StoreData; onCl
         style={{ maxWidth: '448px', margin: '0 auto' }}
         onClick={e => e.stopPropagation()}
       >
-        {/* Drag handle */}
-        <div className="flex justify-center pt-3 pb-2">
-          <div className="w-10 h-1.5 rounded-full bg-border" />
-        </div>
+        {/* Drag handle: pull down to close */}
+        <SheetHandle onClose={onClose} className="flex justify-center pt-3 pb-2" />
         <div className="px-5 pb-3">
           <h3 className="font-display font-bold text-lg">Export Data</h3>
           <p className="text-xs text-muted-foreground mt-0.5">Choose export format or sharing method</p>

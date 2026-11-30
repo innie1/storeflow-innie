@@ -85,9 +85,15 @@ describe('payday comes from the staff settings', () => {
   });
 
   it("last month's payday is still asked about a few days into the new month, then let go", () => {
-    const store = shop({ staffMembers: [{ ...shop().staffMembers![0], payDay: undefined }] as any });
+    const store = shop({ staffMembers: [{ ...shop().staffMembers![0], payDay: 30 }] as any });
     expect(paydaysDue(store, at(2026, 12, 2))[0]).toMatchObject({ month: '2026-11', daysSince: 2 });
     expect(paydaysDue(store, at(2026, 12, 20))).toHaveLength(0);
+  });
+
+  it('with no pay day chosen, nobody is asked on a guessed day', () => {
+    const store = shop({ staffMembers: [{ ...shop().staffMembers![0], payDay: undefined }] as any });
+    expect(paydaysDue(store, at(2026, 11, 30))).toHaveLength(0);
+    expect(paydaysDue(store, at(2026, 12, 2))).toHaveLength(0);
   });
 
   it('never asks about a payday from before the person joined, nor about the owner or piece workers', () => {
