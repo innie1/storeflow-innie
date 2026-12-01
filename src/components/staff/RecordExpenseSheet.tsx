@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { CheckCircle2, Clock, Droplets, Lightbulb, Receipt, Truck, type LucideIcon } from 'lucide-react';
 import type { ExpenseCategory, ExpensePaidFrom, StoreData } from '@/types/store';
 import { saveStore } from '@/lib/store-data';
@@ -6,6 +6,9 @@ import { mustWait, PAID_FROM_LABEL, STAFF_EXPENSE_CATEGORIES, submitStaffExpense
 import ScrollLock from '@/components/ScrollLock';
 import { categoryFromName } from '@/lib/expense-names';
 import DateField from '@/components/DateField';
+import LaundryExpenseFields from '@/components/LaundryExpenseFields';
+import { resolveBusinessType } from '@/lib/business-runtime';
+import { expenseItemKey, expensePurchaseNote, previousExpenseItems } from '@/lib/expense-purchases';
 
 /**
  * The worker's expense form.
@@ -42,8 +45,16 @@ const today = () => {
 };
 
 export default function RecordExpenseSheet({ store, worker, onUpdate, onClose }: Props) {
+  const laundry = resolveBusinessType(store) === 'laundry';
+  const expenseHistory = useMemo(() => laundry ? previousExpenseItems({
+    expenses: store.expenses?.filter(entry => entry.recordedBy?.staffId === worker.id),
+    staffExpenseRequests: store.staffExpenseRequests?.filter(entry => entry.recordedBy.staffId === worker.id),
+    supplies: store.supplies,
+  }) : [], [laundry, store.expenses, store.staffExpenseRequests, store.supplies, worker.id]);
+  const [quantity, setQuantity] = useState('');
+  const [unit, setUnit] = useState('');
   const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState<ExpenseCategory>('Consumables');
+  const [category, setCategory] = useState<ExpenseCategory>(laundry ? 'Other' : 'Consumables');
   // The name picks the category until a button is pressed (expense-names.ts).
   const [categoryChosen, setCategoryChosen] = useState(false);
   const [note, setNote] = useState('');
@@ -53,7 +64,9 @@ export default function RecordExpenseSheet({ store, worker, onUpdate, onClose }:
   const [done, setDone] = useState<Extract<SubmitResult, { ok: true }>['request'] | null>(null);
 
   const submit = () => {
-    const result = submitStaffExpense(store, worker, { amount: Number(amount), category, note, date, paidFrom });
+    const description = laundry && category === 'Consumables' ? expensePurchaseNote(note, quantity, unit) : note;
+    if (description === null) { setError('Enter a positive quantity and a unit, or leave the quantity blank.'); return; }
+    const result = submitStaffExpense(store, worker, { amount: Number(amount), category, note: description, date, paidFrom });
     if ('error' in result) {
       setError(result.error);
       return;
@@ -137,7 +150,18 @@ export default function RecordExpenseSheet({ store, worker, onUpdate, onClose }:
                 </div>
               </div>
 
-              <label className="block">
+              {laundry ? (
+                <LaundryExpenseFields history={expenseHistory} name={note} quantity={quantity} unit={unit} onQuantity={setQuantity} onUnit={setUnit}
+                  onName={value => {
+                    setNote(value);
+                    setError('');
+                    const remembered = expenseHistory.find(item => expenseItemKey(item.name) === expenseItemKey(value));
+                    const named = remembered?.category || categoryFromName(value);
+                    if (!categoryChosen) setCategory(named && STAFF_EXPENSE_CATEGORIES.includes(named) ? named : 'Other');
+                  }}
+                  onPick={item => { setNote(item.name); setCategory(STAFF_EXPENSE_CATEGORIES.includes(item.category) ? item.category : 'Other'); setCategoryChosen(true); setQuantity(item.quantity === undefined ? '' : String(item.quantity)); setUnit(item.unit || ''); setError(''); }}
+                  inputClass={input} placeholder="e.g. Hypo, nylon, or iron repair" consumable={category === 'Consumables'} />
+              ) : <label className="block">
                 <span className="text-[11px] font-semibold text-muted-foreground">What was bought / reason</span>
                 <input
                   value={note}
@@ -150,7 +174,7 @@ export default function RecordExpenseSheet({ store, worker, onUpdate, onClose }:
                   placeholder={HINT[category]}
                   className={input}
                 />
-              </label>
+              </label>}
 
               <label className="block">
                 <span className="text-[11px] font-semibold text-muted-foreground">Date</span>

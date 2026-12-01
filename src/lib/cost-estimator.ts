@@ -31,6 +31,7 @@
 import type { Expense, ExpenseCategory, StoreData } from '@/types/store';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { consumableAsk } from '@/lib/trade-supplies';
+import { expenseItemKey, readExpensePurchase } from '@/lib/expense-purchases';
 
 import { getBusinessTemplate, isServiceFirstBusiness } from '@/lib/business-runtime';
 import { approvedLabourBetween, PIECE_WORK_CATEGORY } from '@/lib/piece-work';
@@ -88,6 +89,7 @@ export interface CostEstimate {
   guessedSpend: number;
   /** Of `pieces`, how many were washed, and so used soap. */
   washedPieces: number;
+  packagingSpend: number;
   /** Powered work across `pieces`: one for each piece washed, one for each ironed. */
   steps: number;
 }
@@ -121,6 +123,11 @@ export function consumableKey(store: StoreData, expense: Pick<Expense, 'note' | 
   const noun = consumableAsk(store).noun.toLowerCase();
   const named = String(expense.supply || '').trim().toLowerCase();
   const note = String(expense.note || '').trim();
+  const purchase = readExpensePurchase(note);
+  if (purchase?.explicitUnit) {
+    const item = expenseItemKey(purchase.name);
+    return /^(soap|detergent)$/.test(item) ? noun : item;
+  }
   let key = named;
   if (!key) {
     if (!note || note.includes(' × ') || note.toLowerCase() === noun) return noun;
@@ -189,10 +196,14 @@ export const HIGH_LOT_SHARE = 1.25;
 /** And one that cost this much less a piece went further than usual - also worth knowing. */
 export const LOW_LOT_SHARE = 1 / HIGH_LOT_SHARE;
 
+const isPackagingSupply = (key: string) => /\b(nylons?|polythene|polybags?|packaging|packing|wrapping|garment covers?)\b/.test(key);
+const unitKey = (unit: string | null) => unit?.toLowerCase().replace(/boxes$/, 'box').replace(/(?<!s)s$/, '') || null;
+
 export interface SupplyLot {
   boughtAt: number;
   amount: number;
   packs: number | null;
+  unit: string | null;
   /** False for the lot still being used. */
   finished: boolean;
   /** Pieces washed from the day it was bought until the next buy (or so far). */
@@ -216,10 +227,13 @@ export interface SupplyPace {
   /** What the latest lot cost, how many packs, and when it was bought. */
   lastAmount: number;
   lastPacks: number | null;
+  lastUnit: string | null;
   lastBoughtAt: number;
+  forAllPieces: boolean;
   /** The recent finished lots the figure comes from: what they cost, their packs, and what they washed. */
   usedSpend: number;
   usedPacks: number | null;
+  usedUnit: string | null;
   usedWashed: number;
   /** What it costs to wash one piece, once a finished lot has washed enough to say. */
   perPiece: number | null;
@@ -289,20 +303,24 @@ function lotPaces(
   keyOf: (expense: Expense) => string,
   counts: (record: { serviceId?: string; serviceName?: string }) => boolean,
 ): SupplyPace[] {
-  const groups = new Map<string, { at: number; amount: number; packs: number | null }[]>();
+  type Purchase = { at: number; amount: number; packs: number | null; unit: string | null; hasExplicitUnit: boolean };
+  const groups = new Map<string, Purchase[]>();
   for (const expense of store.expenses || []) {
     if (expense.category !== category) continue;
     const at = new Date(expense.date || '').getTime();
     const amount = Math.max(0, Number(expense.amount) || 0);
     if (!Number.isFinite(at) || amount <= 0) continue;
     const key = keyOf(expense);
-    groups.set(key, [...(groups.get(key) || []), { at, amount, packs: packsIn(expense.note) }]);
+    const purchase = category === 'Consumables' ? readExpensePurchase(expense.note) : null;
+    const packs = purchase?.quantity ?? (category === 'Consumables' ? packsIn(expense.note) : null);
+    const unit = purchase?.unit ?? (packs !== null ? 'packs' : null);
+    groups.set(key, [...(groups.get(key) || []), { at, amount, packs, unit, hasExplicitUnit: !!purchase?.explicitUnit }]);
   }
 
   const accessCode = String(store.accessCode || '');
-  const washed = (accessCode ? shopLaundryRecords(accessCode) : [])
-    .filter(counts)
+  const handled = (accessCode ? shopLaundryRecords(accessCode) : [])
     .map(record => ({
+      counted: counts(record),
       at: new Date(String(record.createdAt || '')).getTime(),
       pieces: Number(record.pieceCount) || 0,
       total: Number(record.total) || 0,
@@ -313,18 +331,21 @@ function lotPaces(
           || '',
       ).trim(),
     }));
-  const between = (from: number, to: number) => washed.filter(record => record.at >= from && record.at < to);
-  const sum = (records: typeof washed, field: 'pieces' | 'total') => records.reduce((total, record) => total + record[field], 0);
+  const sum = (records: typeof handled, field: 'pieces' | 'total') => records.reduce((total, record) => total + record[field], 0);
 
   const paces: SupplyPace[] = [];
   for (const [key, buys] of groups) {
+    const forAllPieces = category === 'Consumables' && isPackagingSupply(key);
+    const between = (from: number, to: number) => handled.filter(record => (forAllPieces || record.counted) && record.at >= from && record.at < to);
     buys.sort((a, b) => a.at - b.at);
-    const trips: { at: number; amount: number; packs: number | null }[] = [];
+    const trips: Purchase[] = [];
     for (const buy of buys) {
       const last = trips[trips.length - 1];
       if (last && buy.at - last.at < SAME_LOT_DAYS * DAY) {
         last.amount += buy.amount;
-        last.packs = last.packs !== null && buy.packs !== null ? last.packs + buy.packs : null;
+        last.packs = last.packs !== null && buy.packs !== null && unitKey(last.unit) === unitKey(buy.unit) ? last.packs + buy.packs : null;
+        last.unit = last.packs === null ? null : buy.unit;
+        last.hasExplicitUnit ||= buy.hasExplicitUnit;
       } else {
         trips.push({ ...buy });
       }
@@ -343,6 +364,7 @@ function lotPaces(
         boughtAt: trip.at,
         amount: trip.amount,
         packs: trip.packs,
+        unit: trip.unit,
         finished,
         washed: pieces,
         perPiece: finished && pieces >= MIN_PIECES_TO_ESTIMATE ? trip.amount / pieces : null,
@@ -365,7 +387,7 @@ function lotPaces(
     const latest = lots[lots.length - 1];
     const recent = lots.filter(lot => lot.finished).slice(-RECENT_LOTS);
     const usedSpend = recent.reduce((total, lot) => total + lot.amount, 0);
-    const usedPacks = recent.length && recent.every(lot => lot.packs !== null)
+    const usedPacks = recent.length && recent.every(lot => lot.packs !== null && unitKey(lot.unit) === unitKey(recent[0].unit))
       ? recent.reduce((total, lot) => total + (lot.packs || 0), 0)
       : null;
     const usedWashed = recent.reduce((total, lot) => total + lot.washed, 0);
@@ -389,14 +411,19 @@ function lotPaces(
       lots,
       lastAmount: latest.amount,
       lastPacks: latest.packs,
+      lastUnit: latest.unit,
       lastBoughtAt: latest.boughtAt,
+      forAllPieces,
       usedSpend,
       usedPacks,
+      usedUnit: usedPacks !== null ? unitKey(recent[0]?.unit) : null,
       usedWashed,
       perPiece,
       doubtful,
       washedSinceLast: latest.washed,
-      piecesLeft: perPiece ? Math.max(0, latest.amount / perPiece - latest.washed) : null,
+      piecesLeft: perPiece ? trips[trips.length - 1].hasExplicitUnit
+        ? latest.packs && usedPacks && unitKey(latest.unit) === unitKey(recent[0]?.unit) ? Math.max(0, latest.packs * usedWashed / usedPacks - latest.washed) : null
+        : Math.max(0, latest.amount / perPiece - latest.washed) : null,
     });
   }
   return paces;
@@ -478,17 +505,20 @@ export function estimateUnitCost(store: StoreData, days = 30, until?: number, fr
    */
   const waitingOn: string[] = [];
   let consumed = 0;
+  let packagingSpend = 0;
   const paces = consumablePace(store);
   const noun = consumableAsk(store).noun.toLowerCase();
   // Until its soap has a figure of its own, a laundry's is the starting one.
   const soapGuessed = getBusinessTemplate(store).type === 'laundry'
-    && !paces.some(pace => pace.key === noun && pace.perPiece !== null);
+    && !paces.some(pace => (pace.key === noun || /\b(soap|detergent|ariel|omo|klin)\b/.test(pace.key)) && pace.perPiece !== null);
   const guessedSpend = soapGuessed ? DEFAULT_SOAP_PER_PIECE * washedPieces : 0;
   consumed += guessedSpend;
   for (const pace of paces) {
     if (pace.perPiece === null) waitingOn.push(pace.key);
+    else if (pace.forAllPieces) packagingSpend += pace.perPiece * pieces;
     else consumed += pace.perPiece * washedPieces;
   }
+  consumed += packagingSpend;
   if (consumed > 0) {
     spend += consumed;
     totals.set('Consumables', consumed);
@@ -535,6 +565,7 @@ export function estimateUnitCost(store: StoreData, days = 30, until?: number, fr
     soapGuessed,
     guessedSpend,
     washedPieces,
+    packagingSpend,
     steps,
   };
 }
@@ -561,11 +592,11 @@ export function soapPaceSentence(store: StoreData): string {
     return `${Noun} is counted at ${naira(DEFAULT_SOAP_PER_PIECE)} a piece for now - ${why}.`;
   }
 
-  const perPack = pace.usedPacks ? `, about ${count(pace.usedWashed / pace.usedPacks)} a pack` : '';
+  const perPack = pace.usedPacks && pace.usedUnit ? `, about ${count(pace.usedWashed / pace.usedPacks)} ${pace.usedUnit === 'pack' ? 'a pack' : `per ${pace.usedUnit}`}` : '';
   const recent = Math.min(RECENT_LOTS, pace.lots.filter(lot => lot.finished).length);
   const which = recent === 1 ? 'the last lot' : `the last ${recent} lots`;
   return `${Noun} costs about ${naira(pace.perPiece)} a piece washed: ${which} washed ${count(pace.usedWashed)} pieces${perPack}. `
-    + `The ${naira(pace.lastAmount)} you have now should wash about ${count(pace.piecesLeft || 0)} more.`;
+    + (pace.piecesLeft === null ? ' More comparable purchases are needed to estimate how much is left.' : `The ${naira(pace.lastAmount)} you have now should wash about ${count(pace.piecesLeft)} more.`);
 }
 
 /** How far a light bill goes, once there have been two to measure between. */
@@ -591,6 +622,8 @@ export interface SupplyHistory {
   /** Soap is spread over washed pieces only; bills over every piece. */
   kind: 'consumable' | 'bill';
   lots: SupplyLot[];
+  forAllPieces?: boolean;
+  piecesLeft?: number | null;
 }
 
 const BILL_LABELS: Record<string, string> = { electricity: 'light bill', fuel: 'generator fuel', water: 'water' };
@@ -605,9 +638,8 @@ const BILL_LABELS: Record<string, string> = { electricity: 'light bill', fuel: '
 export function supplyHistories(store: StoreData): SupplyHistory[] {
   const noun = consumableAsk(store).noun.toLowerCase();
   const consumables = consumablePace(store)
-    .filter(pace => pace.lots.length > 1)
     .sort((a, b) => Number(b.key === noun) - Number(a.key === noun) || b.lastBoughtAt - a.lastBoughtAt)
-    .map(pace => ({ key: pace.key, label: pace.key, kind: 'consumable' as const, lots: pace.lots }));
+    .map(pace => ({ key: pace.key, label: pace.key, kind: 'consumable' as const, lots: pace.lots, forAllPieces: pace.forAllPieces, piecesLeft: pace.piecesLeft }));
   const bills = utilityPace(store)
     .filter(pace => pace.lots.length > 1)
     .sort((a, b) => Number(b.key === 'electricity') - Number(a.key === 'electricity') || b.lastBoughtAt - a.lastBoughtAt)
@@ -739,7 +771,8 @@ export function serviceCosting(store: StoreData, days = 30): ServiceCosting {
   }
 
   const amount = (category: ExpenseCategory) => estimate.breakdown.find(entry => entry.category === category)?.amount || 0;
-  const soap = amount('Consumables');
+  const soap = Math.max(0, amount('Consumables') - estimate.packagingSpend);
+  const packagingPerPiece = estimate.pieces > 0 ? estimate.packagingSpend / estimate.pieces : 0;
   const power = amount('Utilities');
   const soapPerWashed = estimate.washedPieces > 0 ? soap / estimate.washedPieces : 0;
   const powerPerStep = estimate.steps > 0 ? power / estimate.steps : 0;
@@ -774,6 +807,7 @@ export function serviceCosting(store: StoreData, days = 30): ServiceCosting {
     if (washes && soapPerWashed > 0) {
       parts.push({ label: costLabel(store, 'Consumables'), perPiece: soapPerWashed, assumed: soapAssumed });
     }
+    if (packagingPerPiece > 0) parts.push({ label: 'packaging', perPiece: packagingPerPiece, assumed: false });
     const group = groups.get(keyOf(service));
     const labour = (group && group.pieces > 0 ? (labourBy.get(keyOf(service)) || 0) / group.pieces : 0)
       + (estimate.pieces > 0 ? labourUnplaced / estimate.pieces : 0);

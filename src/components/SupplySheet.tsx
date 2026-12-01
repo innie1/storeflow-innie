@@ -2,6 +2,8 @@ import { useMemo, useState } from 'react';
 import { Droplets, Plus, X } from 'lucide-react';
 import type { StoreData, SupplyItem } from '@/types/store';
 import { saveStore } from '@/lib/store-data';
+import { expenseItemKey, expensePurchaseNote, previousExpenseItems } from '@/lib/expense-purchases';
+import { resolveBusinessType } from '@/lib/business-runtime';
 import {
   consumablesSpend,
   markSupplyPurchased,
@@ -43,6 +45,9 @@ export default function SupplySheet({ store, onUpdate, onClose, canSeeMoney, act
   const supplies = useMemo(() => supplyList(store), [store]);
   const [buying, setBuying] = useState<SupplyItem | null>(null);
   const [amount, setAmount] = useState('');
+  const [quantity, setQuantity] = useState('');
+  const [unit, setUnit] = useState('');
+  const laundry = resolveBusinessType(store) === 'laundry';
   // The parent only holds the shop on screen. Without saving here, a supply
   // bought, reported low or added was gone if the app closed before
   // something else saved the shop.
@@ -70,7 +75,11 @@ export default function SupplySheet({ store, onUpdate, onClose, canSeeMoney, act
       showToast('Enter what it cost', 'error');
       return;
     }
-    save(markSupplyPurchased(store, { supply: buying, amount: value }));
+    if (laundry && expensePurchaseNote(buying.name, quantity, unit) === null) {
+      showToast('Enter a positive quantity and a unit, or leave the quantity blank.', 'error');
+      return;
+    }
+    save(markSupplyPurchased(store, { supply: buying, amount: value, ...(laundry && { quantity, unit }) }));
     showToast(`₦${value.toLocaleString()} recorded for ${buying.name}`, 'success');
     setBuying(null);
     setAmount('');
@@ -153,7 +162,13 @@ export default function SupplySheet({ store, onUpdate, onClose, canSeeMoney, act
                 {canSeeMoney && (
                   <button
                     type="button"
-                    onClick={() => { setBuying(item); setAmount(''); }}
+                    onClick={() => {
+                      const previous = laundry ? previousExpenseItems(store).find(entry => expenseItemKey(entry.name) === expenseItemKey(item.name)) : undefined;
+                      setBuying(item);
+                      setAmount('');
+                      setQuantity(previous?.quantity === undefined ? '' : String(previous.quantity));
+                      setUnit(previous?.unit || item.unit || '');
+                    }}
                     className="h-9 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-display font-black"
                   >
                     Bought
@@ -207,6 +222,10 @@ export default function SupplySheet({ store, onUpdate, onClose, canSeeMoney, act
                 placeholder="0"
                 className="w-full h-12 px-3 rounded-xl bg-surface-2 border border-border text-lg font-display font-black"
               />
+              {laundry && <div className="grid grid-cols-2 gap-2">
+                <label className="text-xs text-muted-foreground">Quantity<input value={quantity} onChange={event => setQuantity(event.target.value)} inputMode="decimal" placeholder="Optional" className="block w-full rounded-lg border border-border bg-surface-2 p-2" /></label>
+                <label className="text-xs text-muted-foreground">Unit<input value={unit} onChange={event => setUnit(event.target.value)} placeholder="e.g. packets" maxLength={35} className="block w-full rounded-lg border border-border bg-surface-2 p-2" /></label>
+              </div>}
               <div className="flex gap-2">
                 <button onClick={confirmPurchase} className="flex-1 h-10 rounded-xl bg-primary text-primary-foreground font-display font-black text-xs">Record it</button>
                 <button onClick={() => setBuying(null)} className="flex-1 h-10 rounded-xl bg-surface-2 border border-border font-display font-bold text-xs">Cancel</button>

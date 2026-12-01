@@ -13,6 +13,9 @@ import ScrollLock from '@/components/ScrollLock';
 import { takeExpenseFormRequest } from '@/lib/expense-shortcut';
 import { categoryFromName, COMMON_EXPENSE_NAMES } from '@/lib/expense-names';
 import DateField from '@/components/DateField';
+import LaundryExpenseFields from '@/components/LaundryExpenseFields';
+import { expenseItemKey, expensePurchaseNote, previousExpenseItems } from '@/lib/expense-purchases';
+import { resolveBusinessType } from '@/lib/business-runtime';
 
 interface ExpensesProps {
   store: StoreData;
@@ -51,8 +54,11 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
   const [showAdd, setShowAdd] = useState(false);
   // Opened from Record Expense on Home: straight to the form.
   useEffect(() => { if (takeExpenseFormRequest()) setShowAdd(true); }, []);
+  const laundry = resolveBusinessType(store) === 'laundry';
+  const [quantity, setQuantity] = useState('');
+  const [unit, setUnit] = useState('');
   const [amount, setAmount] = useState('');
-  const [category, setCategory] = useState<ExpenseCategory>('Rent');
+  const [category, setCategory] = useState<ExpenseCategory>(laundry ? 'Other' : 'Rent');
   // Until a category button is pressed, the name decides it: "Light bill"
   // is Utilities without anybody having to find the button.
   const [categoryChosen, setCategoryChosen] = useState(false);
@@ -84,6 +90,7 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
   const [confirmDelBill, setConfirmDelBill] = useState<RecurringBill | null>(null);
 
   const expenses = store.expenses || [];
+  const expenseHistory = useMemo(() => laundry ? previousExpenseItems(store) : [], [laundry, store.expenses, store.staffExpenseRequests, store.supplies]);
 
   const sortedProducts = useMemo(
     () => [...store.products].sort((a, b) => a.quantity - b.quantity),
@@ -142,14 +149,18 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
     const amt = Number(amount);
     if (!amt || amt <= 0) return showToast('Enter a valid amount', 'error');
     if (!date) return showToast('Pick a date', 'error');
-    if (category === 'Other' && !note.trim()) return showToast('A note is required for "Other" expenses', 'error');
+    if ((laundry || category === 'Other') && !note.trim()) return showToast('A note is required for "Other" expenses', 'error');
     const iso = new Date(date + 'T12:00:00').toISOString();
-    const updated = addExpense(store, { amount: amt, category, date: iso, note: note.trim() || undefined, paidFrom });
+    const description = laundry && category === 'Consumables' ? expensePurchaseNote(note, quantity, unit) : note.trim();
+    if (description === null) return showToast('Enter a positive quantity and a unit, or leave the quantity blank.', 'error');
+    const updated = addExpense(store, { amount: amt, category, date: iso, note: description || undefined, paidFrom, ...(laundry && { categoryConfirmed: true }) });
     onUpdate(updated);
     setAmount('');
     setNote('');
     setPaidFrom('cash');
-    setCategory('Rent');
+    setCategory(laundry ? 'Other' : 'Rent');
+    setQuantity('');
+    setUnit('');
     setCategoryChosen(false);
     setDate(new Date().toISOString().slice(0, 10));
     setShowAdd(false);
@@ -158,8 +169,9 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
 
   const nameExpense = (value: string) => {
     setNote(value);
-    const named = categoryFromName(value);
-    if (named && !categoryChosen) setCategory(named);
+    const remembered = expenseHistory.find(item => expenseItemKey(item.name) === expenseItemKey(value));
+    const named = remembered?.category || categoryFromName(value);
+    if (!categoryChosen && (named || laundry)) setCategory(named || 'Other');
   };
 
   const handleDelete = (e: Expense) => {
@@ -574,7 +586,7 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
       {/* Add Modal */}
       {showAdd && (
         <div className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-background/80 backdrop-blur-sm" onClick={() => setShowAdd(false)}><ScrollLock />
-          <div className="w-full max-w-md bg-card border border-border rounded-xl p-5 animate-slide-up" onClick={e => e.stopPropagation()}>
+          <div className="w-full max-w-md bg-card border border-border rounded-xl p-5 animate-slide-up max-h-[90dvh] overflow-y-auto" onClick={e => e.stopPropagation()}>
             <div className="flex justify-between items-center mb-4">
               <h3 className="font-display font-bold text-lg">New Expense</h3>
               <button onClick={() => setShowAdd(false)} className="text-muted-foreground hover:text-foreground text-xl">×</button>
@@ -593,7 +605,11 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
                   autoFocus
                 />
               </div>
-              <div>
+              {laundry ? (
+                <LaundryExpenseFields history={expenseHistory} name={note} quantity={quantity} unit={unit} onName={nameExpense} onQuantity={setQuantity} onUnit={setUnit}
+                  onPick={item => { setNote(item.name); setCategory(item.category); setCategoryChosen(true); setQuantity(item.quantity === undefined ? '' : String(item.quantity)); setUnit(item.unit || ''); }}
+                  inputClass={inputClass} placeholder="e.g. Nylon for packaging" consumable={category === 'Consumables'} />
+              ) : <div>
                 <label className="text-[10px] text-muted-foreground uppercase">
                   What was it for? {category === 'Other' ? <span className="text-destructive">(required)</span> : ''}
                 </label>
@@ -620,13 +636,17 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
                 {category === 'Other' && !note.trim() && (
                   <p className="text-[10px] text-destructive mt-1">This expense must be explained.</p>
                 )}
-              </div>
+              </div>}
               <div>
                 <label className="text-[10px] text-muted-foreground uppercase">Category</label>
                 {!categoryChosen && categoryFromName(note) === category && (
                   <p className="text-[10px] text-muted-foreground mb-1">Filed as {category} from the name. Tap another to change it.</p>
                 )}
-                <div className="grid grid-cols-3 gap-1.5">
+                {laundry ? (
+                  <select aria-label="Expense category" className={inputClass} value={category} onChange={event => { setCategory(event.target.value as ExpenseCategory); setCategoryChosen(true); }}>
+                    {EXPENSE_CATEGORIES.filter(cat => cat !== 'Restock').map(cat => <option key={cat}>{cat}</option>)}
+                  </select>
+                ) : <div className="grid grid-cols-3 gap-1.5">
                   {EXPENSE_CATEGORIES.filter(cat => !serviceShop || cat !== 'Restock').map(cat => (
                     <button
                       key={cat}
@@ -638,7 +658,7 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
                       <CategoryIcon category={cat} />{cat}
                     </button>
                   ))}
-                </div>
+                </div>}
               </div>
               <div>
                 <label className="text-[10px] text-muted-foreground uppercase">Date</label>

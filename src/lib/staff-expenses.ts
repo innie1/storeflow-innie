@@ -3,6 +3,7 @@ import { addExpense } from '@/lib/store-data';
 import { recordActivityLog } from '@/lib/activity-log';
 import { describeExpense, recorderFor } from '@/lib/expense-log';
 import { isManagement } from '@/lib/permissions';
+import { resolveBusinessType } from '@/lib/business-runtime';
 import type { Actor } from '@/lib/current-actor';
 
 /**
@@ -89,6 +90,7 @@ function enterInBook(store: StoreData, request: StaffExpenseRequest, actor: Acto
     category: request.category,
     date: request.date,
     note: request.note,
+    ...(resolveBusinessType(store) === 'laundry' && { categoryConfirmed: true }),
     paidFrom: request.paidFrom,
     recordedBy: request.recordedBy,
     approvedAt: autoApproved ? undefined : at.toISOString(),

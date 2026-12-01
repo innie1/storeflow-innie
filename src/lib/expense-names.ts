@@ -28,7 +28,7 @@ const NAME_WORDS: { category: ExpenseCategory; words: RegExp }[] = [
   },
   {
     category: 'Consumables',
-    words: /\b(soap|soaps|detergent|ariel|omo|sunlight|klin|bleach|jik|hypo|starch|softener|downy|stain|hanger|hangers|nylon|nylons|polythene|bag|bags|perfume|fragrance|sachet|chemical|chemicals)\b/,
+    words: /\b(soap|soaps|detergent|ariel|omo|sunlight|klin|bleach|jik|hypo|starch|softener|downy|stain|hanger|hangers|nylon|nylons|polythene|polybag|polybags|packaging|packing|wrapping|garment covers?|bag|bags|perfume|fragrance|sachet|chemical|chemicals)\b/,
   },
   { category: 'Rent', words: /\b(rent|landlord|lease)\b/ },
   { category: 'Salaries', words: /\b(salary|salaries|wage|wages|payroll)\b/ },
@@ -68,8 +68,8 @@ export function categoryFromName(name: string | undefined): ExpenseCategory | nu
 const UNCHOSEN: ExpenseCategory[] = ['Rent', 'Consumables', 'Other'];
 
 /** The expense filed by its name, or the same expense if it already is. */
-export function fileExpenseByName<T extends Pick<Expense, 'category' | 'note'> & Partial<Pick<Expense, 'source' | 'supply'>>>(expense: T): T {
-  if (expense.source === 'restock') return expense;
+export function fileExpenseByName<T extends Pick<Expense, 'category' | 'note'> & Partial<Pick<Expense, 'source' | 'supply' | 'categoryConfirmed'>>>(expense: T): T {
+  if (expense.source === 'restock' || expense.categoryConfirmed) return expense;
   // A supply bought from the supplies list says itself what it bought.
   if (expense.supply) return expense;
   if (!UNCHOSEN.includes(expense.category)) return expense;

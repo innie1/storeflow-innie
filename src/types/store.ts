@@ -250,6 +250,8 @@ export interface Expense {
    * the same thing are measured against each other to see how long one lasts.
    */
   supply?: string;
+  /** The expense form already classified this entry. */
+  categoryConfirmed?: boolean;
   /** For a salary: which staff member it paid, by id. */
   paidTo?: string;
   /** For a salary: the month it was for, "2026-11". */

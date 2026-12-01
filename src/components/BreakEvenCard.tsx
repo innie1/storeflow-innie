@@ -192,21 +192,29 @@ export default function BreakEvenCard({ store, canSeeMoney }: Props) {
         <details key={`${supply.kind}-${supply.key}`} className="mt-1.5" data-supply-history={supply.key}>
           <summary className="text-[10px] font-bold text-primary cursor-pointer">
             Each {supply.kind === 'bill' ? '' : 'lot of '}{supply.label}{supply.kind === 'bill' ? ' paid' : ''}
+            {supply.piecesLeft != null && supply.piecesLeft <= 10 && <span className="text-amber-500"> · May be running low</span>}
           </summary>
+          {supply.kind === 'consumable' && (supply.piecesLeft == null ? (
+            <p className="mt-1 text-xs text-muted-foreground">Learning how long this lasts from repeat purchases and recorded work.</p>
+          ) : (
+            <p className={`mt-1 text-xs ${supply.piecesLeft <= 10 ? 'font-semibold text-amber-500' : 'text-muted-foreground'}`}>
+              Estimated to cover about {Math.round(supply.piecesLeft)} more pieces.
+            </p>
+          ))}
           <ul className="mt-1.5 space-y-1.5">
             {[...supply.lots].reverse().map(lot => (
               <li key={lot.boughtAt} className="text-[10px] text-muted-foreground leading-relaxed">
                 <span className="font-bold text-foreground">
                   {new Date(lot.boughtAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} · {money(lot.amount)}
-                  {lot.packs ? ` · ${lot.packs} ${lot.packs === 1 ? 'pack' : 'packs'}` : ''}
+                  {lot.packs && lot.unit ? ` · ${lot.packs} ${lot.unit}` : ''}
                 </span>
                 {' - '}
                 {lot.finished
-                  ? `${supply.kind === 'bill' ? 'covered' : 'washed'} ${lot.washed} pieces${lot.perPiece !== null ? `, ${money(lot.perPiece)} a piece` : ''}`
+                  ? `${supply.kind === 'bill' || supply.forAllPieces ? 'covered' : 'washed'} ${lot.washed} pieces${lot.perPiece !== null ? `, ${money(lot.perPiece)} a piece` : ''}`
                   : `in use, ${lot.washed} pieces so far`}
                 {lot.high && <span className="text-amber-500 font-bold"> · used more than usual</span>}
                 {lot.low && <span className="text-success font-bold"> · went further than usual</span>}
-                {supply.kind === 'consumable' && lot.washers.length > 0 && (
+                {supply.kind === 'consumable' && !supply.forAllPieces && lot.washers.length > 0 && (
                   <span className="block">
                     Washed by {lot.washers.map(washer => `${washer.name} (${washer.pieces})`).join(', ')}
                   </span>

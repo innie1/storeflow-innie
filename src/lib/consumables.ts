@@ -17,6 +17,7 @@
 import type { Expense, StoreData, SupplyItem } from '@/types/store';
 import { tradeSupplies } from '@/lib/trade-supplies';
 import { enterExpenses } from '@/lib/expense-log';
+import { expensePurchaseNote } from '@/lib/expense-purchases';
 
 /**
  * A starting list, not a fixed one, and no longer the laundry's list for
@@ -100,6 +101,8 @@ export interface SupplyPurchase {
   supply: SupplyItem;
   amount: number;
   note?: string;
+  quantity?: string;
+  unit?: string;
 }
 
 /**
@@ -118,7 +121,7 @@ export function buildSupplyExpense(purchase: SupplyPurchase): Expense {
     amount: Math.max(0, Number(purchase.amount) || 0),
     category: CONSUMABLES_CATEGORY,
     date: new Date().toISOString(),
-    note: purchase.note ? `${label} — ${purchase.note}` : label,
+    note: purchase.quantity ? expensePurchaseNote(purchase.supply.name, purchase.quantity, purchase.unit || '') ?? label : purchase.note ? `${label} — ${purchase.note}` : label,
     supply: purchase.supply.name.toLowerCase(),
     source: 'manual',
     paidFrom: 'cash',
