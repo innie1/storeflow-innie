@@ -30,7 +30,7 @@ import {
 import { buildLaundryWhatsAppPayload, openLaundryWhatsApp } from '@/lib/laundry-whatsapp';
 import { showToast } from '@/components/Toast';
 import { saveStoreDurably } from '@/lib/store-data';
-import { AlertTriangle, Undo2, Banknote, Landmark, Check, ChevronDown, ChevronUp, ClipboardList, Clock, Cloud, CloudOff, Copy, Ellipsis, MapPin, Pencil, Plus, Search, Shirt, Ticket, UserRound, WashingMachine, X } from 'lucide-react';
+import { AlertTriangle, Undo2, Banknote, Landmark, Check, ChevronDown, ChevronUp, ClipboardList, Clock, Cloud, CloudOff, Copy, Ellipsis, MapPin, Pencil, Plus, Search, Shirt, Ticket, UserRound, X } from 'lucide-react';
 import WhatsAppIcon from '@/components/icons/WhatsAppIcon';
 import SheetHandle from '@/components/SheetHandle';
 import BundlePhotos from '@/components/laundry/BundlePhotos';
@@ -59,6 +59,9 @@ interface Props {
 }
 
 type RecordFilter = 'all' | 'active' | 'ready' | 'overdue' | 'collected';
+
+/** "8 Dec, 9:58": short enough to sit on one line of the card. */
+const shortWhen = (at: number) => new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
 
 const FILTERS: { id: RecordFilter; label: string }[] = [
   { id: 'all', label: 'All' },
@@ -148,6 +151,8 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
   const [customerChange, setCustomerChange] = useState<DecoratedRecord | null>(null);
   /** The card's small menus: Change (service or customer) and More (stage). */
   const [cardMenu, setCardMenu] = useState<{ record: DecoratedRecord; kind: 'change' | 'more' } | null>(null);
+  /** The bundle whose whole list of clothes is open. */
+  const [openClothes, setOpenClothes] = useState<string | null>(null);
   // What the guide is displaying, straight from the guide rather than guessed.
   const [guideStep, setGuideStep] = useState<string | null>(() => guideStepOnScreen());
 
@@ -550,6 +555,24 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                       </button>
                     ))}
                   </div>
+                  {/* The whole history; the card shows only the newest step. */}
+                  {(() => {
+                    const history = bundleTimeline(record);
+                    if (history.length === 0) return null;
+                    return (
+                      <>
+                        <h3 className="font-display font-black text-lg leading-tight mt-4 mb-1">Who did what</h3>
+                        <ol aria-label="Who did what" className="space-y-1.5 text-xs">
+                          {history.map(step => (
+                            <li key={`${step.label}-${step.at}`} className="flex justify-between gap-3">
+                              <span className="min-w-0"><b className="font-semibold">{step.label}</b><span className="text-muted-foreground">{step.by ? ` · ${step.by}` : ''}</span></span>
+                              <span className="shrink-0 text-muted-foreground">{shortWhen(step.at)}</span>
+                            </li>
+                          ))}
+                        </ol>
+                      </>
+                    );
+                  })()}
                 </>
               )}
             </div>
@@ -1071,145 +1094,152 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                         : record.overdue ? 'border-destructive/40' : 'border-border'
                     }`}
                   >
-                    <div>
-                      <div className="min-w-0">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="font-mono font-black text-xl tracking-[0.12em] text-primary">{record.tagCode}</span>
-                          {/* The code, copied to paste into a chat or a search. */}
-                          <button
-                            type="button"
-                            onClick={() => copyTag(record.tagCode)}
-                            aria-label={`Copy ${record.tagCode}`}
-                            className="w-7 h-7 rounded-lg bg-surface-2 border border-border flex items-center justify-center text-primary"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-                          <span className="px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-black capitalize">{record.statusLabel}</span>
-                          {/* Was "Overdue", identical on every late bundle, or
-                              the full toLocaleString of the promised time.
-                              Neither told an attendant which bundle to pick up
-                              first on a busy morning. */}
-                          {record.due && (
-                            <span className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                              record.due.tone === 'late'
-                                ? 'bg-destructive/10 text-destructive'
-                                : record.due.tone === 'soon'
-                                  ? 'bg-amber-500/10 text-amber-500'
-                                  : 'bg-surface-3 text-muted-foreground'
-                            }`}>
-                              {record.due.text}
-                            </span>
-                          )}
-                          {/* Synced or not, as a tiny badge: it only needs a
-                              look when it is orange. */}
-                          {record.synced
-                            ? <span role="img" aria-label="Synced" title="Synced" className="w-5 h-5 rounded-full bg-emerald-500/15 text-emerald-500 inline-flex items-center justify-center"><Cloud className="w-3 h-3" /></span>
-                            : <span role="img" aria-label="Not synced" title="Not synced" className="w-5 h-5 rounded-full bg-amber-500/20 text-amber-500 inline-flex items-center justify-center"><CloudOff className="w-3 h-3" /></span>}
-                        </div>
-                        <div className="mt-2 flex flex-wrap items-center gap-1.5 empty:hidden">
-                          {/* What is to be paid, where the attendant looks before
-                              handing clothes over. Owed only once they have gone. */}
-                          {record.balance > 0 && (
-                            <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-500 text-[10px] font-black">
-                              ₦{record.balance.toLocaleString()} {record.stage === 'collected' ? 'owed' : 'to pay'}
-                            </span>
-                          )}
-                          {record.shelfLocation && (
-                            <span className="px-2 py-0.5 rounded-full bg-sky-500/15 text-sky-500 text-[10px] font-black inline-flex items-center gap-1">
-                              <MapPin className="w-3 h-3" /> {record.shelfLocation}
-                            </span>
-                          )}
-                          {/* How it is washed and dried: a small label, not a box. */}
-                          {(record.washMethod || record.dryMethod) && (
-                            <span className="px-2 py-0.5 rounded-full bg-surface-2 border border-border text-muted-foreground text-[10px] font-black inline-flex items-center gap-1" data-processing>
-                              <WashingMachine className="w-3 h-3" /> {[record.washMethod, record.dryMethod].filter(Boolean).join(' · ')}
-                            </span>
-                          )}
-                        </div>
-                        {/* The customer is what the attendant looks for, so the
-                            name is the biggest thing on the card. */}
-                        <div className="mt-2.5 flex items-baseline justify-between gap-3">
-                          <p className="font-display font-black text-2xl leading-tight min-w-0 break-words">{record.customerName}</p>
-                          {record.customerPhone && <p className="text-xs text-muted-foreground shrink-0">{record.customerPhone}</p>}
-                        </div>
-                        {/* After a part payment: how much is in, of how much. */}
-                        {record.balance > 0 && record.total > record.balance && (
-                          <p className="text-[11px] text-emerald-500 font-semibold mt-0.5" data-paid-so-far>
-                            Paid ₦{(record.total - record.balance).toLocaleString()} of ₦{record.total.toLocaleString()}
-                          </p>
-                        )}
+                    {/* One frame for every bundle. Each part has its own place
+                        and its own height, so a long list of clothes or a long
+                        due time no longer pushes the rest of the card about. */}
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-black text-xl tracking-[0.12em] text-primary">{record.tagCode}</span>
+                      {/* The code, copied to paste into a chat or a search. */}
+                      <button
+                        type="button"
+                        onClick={() => copyTag(record.tagCode)}
+                        aria-label={`Copy ${record.tagCode}`}
+                        className="w-7 h-7 rounded-lg bg-surface-2 border border-border flex items-center justify-center text-primary"
+                      >
+                        <Copy className="w-3.5 h-3.5" />
+                      </button>
+                      {/* Synced or not, always in the corner: it only needs a
+                          look when it is orange. */}
+                      {record.synced
+                        ? <span role="img" aria-label="Synced" title="Synced" className="ml-auto w-6 h-6 shrink-0 rounded-full bg-emerald-500/15 text-emerald-500 inline-flex items-center justify-center"><Cloud className="w-3.5 h-3.5" /></span>
+                        : <span role="img" aria-label="Not synced" title="Not synced" className="ml-auto w-6 h-6 shrink-0 rounded-full bg-amber-500/20 text-amber-500 inline-flex items-center justify-center"><CloudOff className="w-3.5 h-3.5" /></span>}
+                    </div>
+
+                    {/* The stage, when it is due, and any extras: one line. */}
+                    <div className="mt-2 flex items-center gap-1.5 overflow-hidden whitespace-nowrap">
+                      <span className="shrink-0 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-black capitalize">{record.statusLabel}</span>
+                      {/* Was "Overdue", identical on every late bundle, or
+                          the full toLocaleString of the promised time.
+                          Neither told an attendant which bundle to pick up
+                          first on a busy morning. */}
+                      {record.due && (
+                        <span className={`shrink-0 px-2 py-0.5 rounded-full text-[10px] font-black ${
+                          record.due.tone === 'late'
+                            ? 'bg-destructive/10 text-destructive'
+                            : record.due.tone === 'soon'
+                              ? 'bg-amber-500/10 text-amber-500'
+                              : 'bg-surface-3 text-muted-foreground'
+                        }`}>
+                          {record.due.text}
+                        </span>
+                      )}
+                      {record.modifiers.map(modifier => (
+                        <span key={modifier} className="shrink-0 px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-black">
+                          {modifier}
+                        </span>
+                      ))}
+                    </div>
+
+                    {/* The customer is what the attendant looks for, so the
+                        name is the biggest thing on the card: one line, with
+                        the phone under it. */}
+                    <p className="mt-2.5 font-display font-black text-2xl leading-tight truncate">{record.customerName}</p>
+                    <p className="text-xs text-muted-foreground mt-0.5 truncate">{record.customerPhone || 'No phone number'}</p>
+
+                    {/* The money, always in the same three boxes. */}
+                    <div className="mt-3 grid grid-cols-3 rounded-xl bg-surface-2 border border-border divide-x divide-border" data-money>
+                      <div className="px-3 py-2 min-w-0">
+                        <p className="text-[10px] text-muted-foreground font-bold">Total</p>
+                        <p className="font-display font-black text-base truncate">₦{record.total.toLocaleString()}</p>
+                      </div>
+                      <div className="px-3 py-2 min-w-0" data-paid-so-far>
+                        <p className="text-[10px] text-muted-foreground font-bold">Paid</p>
+                        <p className={`font-display font-black text-base truncate ${record.total > record.balance ? 'text-emerald-500' : ''}`}>₦{(record.total - record.balance).toLocaleString()}</p>
+                      </div>
+                      <div className="px-3 py-2 min-w-0">
+                        <p className="text-[10px] text-muted-foreground font-bold">{record.stage === 'collected' && record.balance > 0 ? 'Owed' : 'To pay'}</p>
+                        {record.balance > 0
+                          ? <p className="font-display font-black text-base truncate text-amber-500">₦{record.balance.toLocaleString()}</p>
+                          : <p className="font-display font-black text-base truncate text-emerald-500">Paid</p>}
                       </div>
                     </div>
 
-                    {/* One line of plain text, with the price at its end. */}
-                    <div className="mt-1.5 flex items-baseline justify-between gap-3">
-                      <p className="text-xs text-muted-foreground min-w-0">
-                        <span className="font-bold text-foreground">{record.serviceName}</span>
-                        {record.pieceCount ? ` · ${record.pieceCount} ${record.pieceCount === 1 ? 'piece' : 'pieces'}` : ''}
-                        {record.garmentSummary ? ` · ${record.garmentSummary}` : ''}
-                      </p>
-                      <p className="font-display font-black text-base shrink-0">₦{record.total.toLocaleString()}</p>
-                    </div>
-
-                    {record.modifiers.length > 0 && (
-                      <p className="mt-1.5 flex flex-wrap gap-1">
-                        {record.modifiers.map(modifier => (
-                          <span key={modifier} className="px-2 py-0.5 rounded-full bg-primary/10 text-primary text-[10px] font-black">
-                            {modifier}
-                          </span>
-                        ))}
-                      </p>
-                    )}
-
-                    {record.address && (
-                      <p className="mt-1.5 text-xs text-muted-foreground"><b className="text-foreground">Address:</b> {record.address}</p>
-                    )}
-
-                    {/* The photo beside who did what, start to finish. "Taken in
-                        by" used to show twice: once under the name and again
-                        here. Now it is said once, here, with its time, and the
-                        later steps join the same line. */}
+                    {/* The clothes, in two lines that never grow: the service,
+                        then the clothes, ending in "+3 more" when they do not
+                        fit. Tapping that shows the whole list. */}
                     {(() => {
-                      const timeline = bundleTimeline(record);
-                      const takenBy = recordedByLabel(record);
-                      const role = record.recordedByRole ? ` · ${record.recordedByRole}` : '';
-                      const when = (at: number) => new Date(at).toLocaleString([], { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' });
+                      const clothes = record.garmentSummary ? record.garmentSummary.split(', ').filter(Boolean) : [];
+                      const open = openClothes === record.key;
+                      const shown = open ? clothes : clothes.slice(0, 3);
+                      const hidden = clothes.length - shown.length;
+                      const howDone = [record.washMethod, record.dryMethod].filter(Boolean).join(' · ');
                       return (
-                        <div className="mt-2 flex items-start gap-3">
+                        <div className="mt-3 flex items-center gap-3">
                           <div className="shrink-0">
                             <BundlePhotos clientRef={record.clientRef} accessCode={String((store as any).accessCode || '')} hint={false} />
                           </div>
-                          <div className="min-w-0 pt-0.5">
-                            {timeline.length > 0 ? (
-                              <ol aria-label="Who did what" className="flex flex-wrap items-center gap-x-1.5 gap-y-1 text-[11px] text-muted-foreground">
-                                {timeline.map((step, index) => (
-                                  <li key={`${step.label}-${step.at}`} className="inline-flex items-center gap-1.5">
-                                    {index > 0 && <span aria-hidden="true">›</span>}
-                                    <span>
-                                      {step.label === 'Taken in' && (takenBy || step.by) ? (
-                                        <>Taken in by <b className="text-foreground font-semibold">{takenBy || step.by}</b>{role}</>
-                                      ) : (
-                                        <><b className="text-foreground font-semibold">{step.label}</b>{step.by ? ` · ${step.by}` : ''}</>
-                                      )}
-                                      {' · '}{when(step.at)}
-                                    </span>
-                                  </li>
-                                ))}
-                              </ol>
-                            ) : takenBy ? (
-                              <p className="text-[11px] text-muted-foreground">
-                                Taken in by <b className="text-foreground font-semibold">{takenBy}</b>{role}
+                          <div className="min-w-0 text-xs">
+                            <p className="truncate text-muted-foreground" data-processing>
+                              <span className="font-bold text-foreground">{record.serviceName}</span>
+                              {record.pieceCount ? ` · ${record.pieceCount} ${record.pieceCount === 1 ? 'piece' : 'pieces'}` : ''}
+                              {howDone ? ` · ${howDone}` : ''}
+                            </p>
+                            {clothes.length > 0 && (
+                              <p className={`text-muted-foreground mt-0.5 ${open ? '' : 'truncate'}`}>
+                                {shown.join(', ')}
+                                {hidden > 0 && (
+                                  <button type="button" onClick={() => setOpenClothes(record.key)} className="ml-1 font-display font-bold text-primary">
+                                    +{hidden} more
+                                  </button>
+                                )}
                               </p>
-                            ) : null}
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })()}
 
-                            {/* Who else may collect, kept small, and who actually did. */}
+                    {/* Who did what, as a small table with its labels on the
+                        left. "Taken in by" is said once; only the newest step
+                        shows here, and the whole list is in More. */}
+                    {(() => {
+                      const timeline = bundleTimeline(record);
+                      const takenBy = recordedByLabel(record);
+                      const taken = timeline.find(step => step.label === 'Taken in');
+                      const latest = [...timeline].reverse().find(step => step.label !== 'Taken in');
+                      return (
+                        <dl className="mt-3 pt-2.5 border-t border-border grid grid-cols-[76px_minmax(0,1fr)] gap-y-1.5 text-xs">
+                          <dt className="text-muted-foreground">Taken in</dt>
+                          <dd className="truncate">
+                            <b className="font-semibold">{takenBy || taken?.by || 'Name not recorded'}</b>
+                            <span className="text-muted-foreground">{record.recordedByRole ? ` · ${record.recordedByRole}` : ''}{taken ? ` · ${shortWhen(taken.at)}` : ''}</span>
+                          </dd>
+                          <dt className="text-muted-foreground">Last step</dt>
+                          <dd className="truncate text-muted-foreground">
+                            {latest
+                              ? <><b className="font-semibold text-foreground">{latest.label}</b>{latest.by ? ` · ${latest.by}` : ''} · {shortWhen(latest.at)}</>
+                              : 'Nothing yet'}
+                          </dd>
+                          {record.shelfLocation && (
+                            <>
+                              <dt className="text-muted-foreground">Shelf</dt>
+                              <dd className="truncate inline-flex items-center gap-1"><MapPin className="w-3 h-3 text-sky-500" /> {record.shelfLocation}</dd>
+                            </>
+                          )}
+                          {record.address && (
+                            <>
+                              <dt className="text-muted-foreground">Address</dt>
+                              <dd className="truncate">{record.address}</dd>
+                            </>
+                          )}
+                          {/* Who else may collect, and who actually did. */}
+                          <dt className="text-muted-foreground">Collector</dt>
+                          <dd className="truncate">
                             {record.stage === 'collected' ? (
-                              record.collectedBy ? (
-                                <p className="mt-1 text-[11px] text-muted-foreground">Collected by <b className="text-foreground">{record.collectedBy}</b></p>
-                              ) : null
+                              record.collectedBy ? <>Collected by <b className="font-semibold">{record.collectedBy}</b></> : <span className="text-muted-foreground">Collected</span>
                             ) : (record.collectors || []).length > 0 ? (
-                              <p className="mt-1 text-[11px] text-muted-foreground">
-                                Also collecting: {(record.collectors || []).map(person => person.name).join(', ')}
+                              <>
+                                {(record.collectors || []).map(person => person.name).join(', ')}
                                 {' · '}
                                 <button
                                   type="button"
@@ -1218,22 +1248,24 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                                 >
                                   change
                                 </button>
-                              </p>
+                              </>
                             ) : (
                               <button
                                 type="button"
                                 onClick={() => setCollectorEdit({ record, list: [{ name: '', phone: '' }] })}
-                                className="mt-1 block text-[11px] font-display font-bold text-muted-foreground hover:text-primary"
+                                aria-label="+ Someone else may collect"
+                                className="font-display font-bold text-primary"
                               >
-                                + Someone else may collect
+                                + Add
                               </button>
                             )}
-                          </div>
-                        </div>
+                          </dd>
+                        </dl>
                       );
                     })()}
 
-                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                    {/* The buttons, two to a row and all the same width. */}
+                    <div className="mt-3 grid grid-cols-2 gap-2">
                       {canConfirmIroning && (
                         <button type="button" onClick={() => setIroningBundle(ironingOrder)} disabled={busy} className="h-10 rounded-xl border border-primary/40 bg-primary/10 px-3 text-xs font-bold text-primary disabled:opacity-50">
                           Finished ironing
@@ -1243,7 +1275,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                         <button
                           onClick={() => changeStage(record, next.id)}
                           disabled={busy}
-                          className="h-10 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-display font-black disabled:opacity-40"
+                          className="h-10 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-display font-black disabled:opacity-40"
                         >
                           {busy ? 'Saving…' : `Mark ${next.label}`}
                         </button>
@@ -1261,7 +1293,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                         <button
                           onClick={() => changeStage(record, 'ready')}
                           disabled={busy}
-                          className="h-10 px-4 rounded-xl border border-primary/40 bg-primary/10 text-primary text-xs font-display font-black disabled:opacity-40"
+                          className="h-10 px-3 rounded-xl border border-primary/40 bg-primary/10 text-primary text-xs font-display font-black disabled:opacity-40"
                         >
                           Ready
                         </button>
@@ -1273,17 +1305,17 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                           onClick={() => collectPayment(record, method)}
                           disabled={busy}
                           aria-label={`Take ₦${record.balance.toLocaleString()} ${method === 'cash' ? 'in cash' : 'by transfer'}`}
-                          className="h-10 px-3 rounded-xl bg-amber-500 text-black text-xs font-display font-black disabled:opacity-40 flex items-center gap-1.5"
+                          className="h-10 px-2 rounded-xl bg-amber-500 text-black text-xs font-display font-black disabled:opacity-40 flex items-center justify-center gap-1.5 min-w-0"
                         >
-                          {method === 'cash' ? <Banknote className="w-4 h-4" /> : <Landmark className="w-4 h-4" />}
-                          {methodLabel(method)} ₦{record.balance.toLocaleString()}
+                          {method === 'cash' ? <Banknote className="w-4 h-4 shrink-0" /> : <Landmark className="w-4 h-4 shrink-0" />}
+                          <span className="truncate">{methodLabel(method)} ₦{record.balance.toLocaleString()}</span>
                         </button>
                       ))}
                       {record.balance > 0 && (
                         <button
                           onClick={() => { setSplitCash(''); setSplitAsk({ record, thenCollect: false }); }}
                           disabled={busy}
-                          className="h-10 px-3 rounded-xl border border-amber-500/60 bg-amber-500/10 text-amber-500 text-xs font-display font-black disabled:opacity-40"
+                          className="h-10 px-2 rounded-xl border border-amber-500/60 bg-amber-500/10 text-amber-500 text-xs font-display font-black disabled:opacity-40"
                         >
                           Cash + transfer
                         </button>
@@ -1292,7 +1324,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                         <button
                           onClick={() => { setPartAmount(''); setPartMethod('cash'); setPartAsk(record); }}
                           disabled={busy}
-                          className="h-10 px-3 rounded-xl border border-primary/50 bg-primary/10 text-primary text-xs font-display font-black disabled:opacity-40 flex items-center gap-1"
+                          className="h-10 px-2 rounded-xl border border-primary/50 bg-primary/10 text-primary text-xs font-display font-black disabled:opacity-40 flex items-center justify-center gap-1"
                         >
                           <Plus className="w-3.5 h-3.5" /> Part payment
                         </button>
@@ -1311,35 +1343,19 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                             onClick={() => (asking ? undoPayment(record) : setUndoAsk(record.key))}
                             onBlur={() => asking && setUndoAsk(null)}
                             aria-label={`Undo the ₦${last.amount.toLocaleString()} payment on ${record.tagCode}`}
-                            className={`h-10 px-3 rounded-xl text-xs font-display font-black flex items-center gap-1.5 border ${asking ? 'bg-destructive text-destructive-foreground border-destructive' : 'bg-surface-2 border-border text-muted-foreground'}`}
+                            className={`col-span-2 h-10 px-3 rounded-xl text-xs font-display font-black flex items-center justify-center gap-1.5 border ${asking ? 'bg-destructive text-destructive-foreground border-destructive' : 'bg-surface-2 border-border text-muted-foreground'}`}
                           >
                             <Undo2 className="w-4 h-4" />
                             {asking ? `Tap again to undo ₦${last.amount.toLocaleString()}` : `Undo ₦${last.amount.toLocaleString()} paid`}
                           </button>
                         );
                       })()}
-
                     </div>
 
-                    {/* Sending and fixing, in one short row. WhatsApp is its
-                        icon only; Change holds service and customer; More holds
-                        the stage list, which was a dropdown here that repeated
-                        the stage already shown at the top of the card. */}
+                    {/* Sending and fixing, in one short row. WhatsApp sits at
+                        the right end, under a right thumb. Change holds service
+                        and customer; More holds the stages and the history. */}
                     <div className="mt-2 flex items-center gap-2">
-                      {record.whatsapp && (() => {
-                        const kind = record.whatsapp.kind === 'ready' ? 'Ready' : record.whatsapp.kind === 'reminder' ? 'Reminder' : record.whatsapp.kind === 'processing' ? 'Update' : record.whatsapp.kind === 'completed' ? 'Thank You' : 'Receipt';
-                        return (
-                          <button
-                            onClick={() => sendWhatsApp(record.order)}
-                            aria-label={`WhatsApp ${kind}`}
-                            title={`WhatsApp ${kind}`}
-                            className="h-10 w-10 shrink-0 rounded-xl bg-emerald-600 text-white flex items-center justify-center"
-                          >
-                            <WhatsAppIcon className="w-5 h-5" />
-                          </button>
-                        );
-                      })()}
-
                       {/*
                         The ticket again, on demand.
 
@@ -1352,7 +1368,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                       */}
                       <button
                         onClick={() => setTicket(record)}
-                        className="h-10 flex-1 px-3 rounded-xl bg-surface-2 border border-border text-xs font-display font-black flex items-center justify-center gap-1.5"
+                        className="h-10 flex-1 px-2 rounded-xl bg-surface-2 border border-border text-xs font-display font-black flex items-center justify-center gap-1.5"
                       >
                         <Ticket className="w-4 h-4" /> Ticket
                       </button>
@@ -1360,7 +1376,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                       {(record.stage !== 'collected' || !store.staffDevice) && (
                         <button
                           onClick={() => setCardMenu({ record, kind: 'change' })}
-                          className="h-10 flex-1 px-3 rounded-xl bg-surface-2 border border-border text-xs font-display font-black flex items-center justify-center gap-1.5"
+                          className="h-10 flex-1 px-2 rounded-xl bg-surface-2 border border-border text-xs font-display font-black flex items-center justify-center gap-1.5"
                         >
                           <Pencil className="w-4 h-4" /> Change
                         </button>
@@ -1368,10 +1384,24 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
 
                       <button
                         onClick={() => setCardMenu({ record, kind: 'more' })}
-                        className="h-10 flex-1 px-3 rounded-xl bg-surface-2 border border-border text-xs font-display font-black flex items-center justify-center gap-1.5"
+                        className="h-10 flex-1 px-2 rounded-xl bg-surface-2 border border-border text-xs font-display font-black flex items-center justify-center gap-1.5"
                       >
                         <Ellipsis className="w-4 h-4" /> More
                       </button>
+
+                      {record.whatsapp && (() => {
+                        const kind = record.whatsapp.kind === 'ready' ? 'Ready' : record.whatsapp.kind === 'reminder' ? 'Reminder' : record.whatsapp.kind === 'processing' ? 'Update' : record.whatsapp.kind === 'completed' ? 'Thank You' : 'Receipt';
+                        return (
+                          <button
+                            onClick={() => sendWhatsApp(record.order)}
+                            aria-label={`WhatsApp ${kind}`}
+                            title={`WhatsApp ${kind}`}
+                            className="h-10 w-12 shrink-0 flex items-center justify-center text-[#25D366]"
+                          >
+                            <WhatsAppIcon className="w-8 h-8" />
+                          </button>
+                        );
+                      })()}
                     </div>
                   </div>
                 );

@@ -60,6 +60,8 @@ describe('the Orders screen', () => {
   });
 
   it('after a part payment, the order says how much is in', () => {
-    expect(source).toContain('Paid ₦{(record.total - record.balance).toLocaleString()} of ₦{record.total.toLocaleString()}');
+    // The card's money boxes: Total, Paid, To pay.
+    expect(source).toContain('₦{(record.total - record.balance).toLocaleString()}');
+    expect(source).toContain('<div className="px-3 py-2 min-w-0" data-paid-so-far>');
   });
 });
