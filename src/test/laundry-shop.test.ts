@@ -98,13 +98,13 @@ describe('the screens speak to a laundry worker', () => {
     expect(intake).toContain('It will upload when you are back online');
   });
 
-  it('explains a service in one line, not a paragraph', () => {
+  it('does not explain services in a paragraph', () => {
     expect(pricing).not.toContain('A service is <b>what you do to the clothes</b>');
-    // Was a bordered card with a heading and three lines of its own. The
-    // distinction still needs saying - it is the one that confuses people -
-    // but it says it where the subtitle already was.
+    // Was a bordered card, then a one-line subtitle. The owner asked for
+    // the page without it (9 Dec): the services row and the price rows
+    // under it now show the difference themselves.
     expect(pricing).not.toContain('Service vs item');
-    expect(pricing).toContain('A service is what you do; an item is what you do it to.');
+    expect(pricing).toContain('<h2 className="font-display font-black text-xl text-foreground">Price list</h2>');
   });
 
   it('keeps the hints short', () => {

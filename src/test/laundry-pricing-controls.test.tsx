@@ -57,6 +57,8 @@ describe('laundry garment controls', () => {
     const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true);
     render(<LaundryPricingSetup store={laundryStore()} onUpdate={onUpdate} />);
 
+    // Tapping the name opens its window, with Remove in it.
+    fireEvent.click(screen.getByRole('button', { name: 'Edit Shirt' }));
     fireEvent.click(screen.getByRole('button', { name: 'Remove Shirt' }));
 
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining('Existing laundry records will not be changed'));

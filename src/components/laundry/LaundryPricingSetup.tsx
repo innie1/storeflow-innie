@@ -19,7 +19,8 @@ import {
   setLaundryServicePriceForAll,
 } from '@/lib/laundry-pricing';
 import { getStoredServicePricing, type ServicePricing } from '@/lib/service-pricing';
-import { Check, ChevronDown, ChevronUp, Pencil, Plus, Power, Shirt, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, ChevronRight, ChevronUp, Ellipsis, Pencil, Plus, Power, Search, Shirt, Trash2, X } from 'lucide-react';
+import SheetHandle from '@/components/SheetHandle';
 import ScrollLock from '@/components/ScrollLock';
 import ServiceChangeApprovals from '@/components/laundry/ServiceChangeApprovals';
 
@@ -30,6 +31,8 @@ interface Props {
 }
 
 const TURNAROUND_OPTIONS = ['Same day', '24 hours', '48 hours', '3 days', '1 week'];
+/** Price rows shown before "Show all". */
+const GARMENTS_SHOWN = 5;
 
 interface ServiceDraft {
   name: string;
@@ -58,6 +61,12 @@ export default function LaundryPricingSetup({ store, onUpdate, currentUser }: Pr
   const [garmentNameDraft, setGarmentNameDraft] = useState('');
   const [draft, setDraft] = useState<ServiceDraft>(emptyDraft);
   const [showGarmentPrices, setShowGarmentPrices] = useState(false);
+  /** Typed in the search box above the price rows. */
+  const [garmentSearch, setGarmentSearch] = useState('');
+  /** The small windows: the service's options, adding a clothing type, the deposit row. */
+  const [serviceMenu, setServiceMenu] = useState(false);
+  const [addingGarment, setAddingGarment] = useState(false);
+  const [depositOpen, setDepositOpen] = useState(false);
   /** The one-at-a-time run through every price. */
   const [runThrough, setRunThrough] = useState(false);
   /** After a price is typed: is it the price for everything, or set each one? */
@@ -65,6 +74,8 @@ export default function LaundryPricingSetup({ store, onUpdate, currentUser }: Pr
 
   const selectedService = allServices.find(service => String(service.id) === selectedServiceId) || allServices[0] || null;
   const selectedPricing = selectedService ? getStoredServicePricing(selectedService) : 'per_piece';
+  /** Services in use first; those switched off at the end. */
+  const orderedServices = [...allServices].sort((a, b) => Number(!!a.discontinued) - Number(!!b.discontinued));
 
   const persist = (next: StoreData) => {
     const published = publishLaundryPricingToTemplate(next);
@@ -123,6 +134,8 @@ export default function LaundryPricingSetup({ store, onUpdate, currentUser }: Pr
     const existing = config.garmentTypes.find(garment => garment.toLowerCase() === clean.toLowerCase());
     if (existing) {
       setShowGarmentPrices(true);
+      setGarmentSearch('');
+      setAddingGarment(false);
       setCustomGarment('');
       showToast(`${existing} is already in the price list`, 'info');
       window.setTimeout(() => {
@@ -149,6 +162,8 @@ export default function LaundryPricingSetup({ store, onUpdate, currentUser }: Pr
     setCustomGarment('');
     setCustomGarmentPrice('');
     setShowGarmentPrices(true);
+    setGarmentSearch('');
+    setAddingGarment(false);
     showToast(
       hasTyped
         ? `${clean} added at ₦${Math.round(typed).toLocaleString()}`
@@ -182,6 +197,7 @@ export default function LaundryPricingSetup({ store, onUpdate, currentUser }: Pr
   const removeGarment = (garment: string) => {
     if (!window.confirm(`Remove ${garment} from the public laundry price list? Existing laundry records will not be changed.`)) return;
     persist(removeLaundryGarmentType(store, garment));
+    setEditingGarment(null);
     showToast(`${garment} removed from the price list`);
   };
 
@@ -291,62 +307,23 @@ export default function LaundryPricingSetup({ store, onUpdate, currentUser }: Pr
   const removeService = (service: Product) => {
     if (!window.confirm(`Remove ${service.name}? Existing laundry records will not be changed.`)) return;
     persist(deleteProduct(store, service.id, currentUser?.name, currentUser?.role));
+    setServiceMenu(false);
     showToast('Service removed');
   };
 
   return (
     <div className="px-4 py-4 max-w-2xl mx-auto pb-24 space-y-5">
       <ServiceChangeApprovals store={store} persist={persist} currentUser={currentUser} />
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h2 className="font-display font-black text-xl text-foreground">Laundry Price List</h2>
-          {/* The one distinction that actually confuses people, said once,
-              where the subtitle already was. It used to be a bordered card
-              with its own heading and a three-line paragraph. */}
-          <p className="text-xs text-muted-foreground mt-1">A service is what you do; an item is what you do it to.</p>
-        </div>
+      <div className="flex items-center justify-between gap-3">
+        <h2 className="font-display font-black text-xl text-foreground">Price list</h2>
         <button data-guide="add-service" onClick={openNewService} className="shrink-0 flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-primary text-primary-foreground font-display font-bold text-xs">
           <Plus className="w-4 h-4" /> Service
         </button>
       </div>
 
-      {/* Deposit at drop-off.
-          A shop that takes nothing up front ends up storing clothes nobody
-          comes back for. This is the owner's lever for that, and it only
-          appears here — an attendant should not be able to lower it. */}
-      <div className="rounded-2xl border border-border bg-card p-3.5 text-left">
-        <div className="flex items-center justify-between gap-3">
-          <p className="font-display font-black text-sm">Deposit at drop-off</p>
-          <div className="flex items-center gap-2 shrink-0">
-          <input
-            inputMode="numeric"
-            value={depositInput}
-            onChange={event => {
-              // Saved as it is typed, not on blur. A merchant who types the
-              // number and immediately taps another tab never blurs the
-              // field, and the setting was quietly lost.
-              const next = event.target.value.replace(/[^0-9]/g, '').slice(0, 3);
-              setDepositInput(next);
-              persist(setLaundryDepositRule(store, Number(next) || 0));
-            }}
-              className="w-16 h-10 px-3 rounded-xl bg-surface-2 border border-border text-sm text-center outline-none focus:border-primary"
-            />
-            <span className="font-black text-sm">%</span>
-          </div>
-        </div>
-        {/* The worked example only when there is something to work out. It was
-            a permanent paragraph explaining a percentage to a shop that had
-            already typed one. */}
-        <p className="text-[11px] text-muted-foreground mt-1.5">
-          {Number(depositInput) > 0
-            ? `₦1,000 job → ₦${Math.ceil((1000 * (Number(depositInput) || 0)) / 100).toLocaleString()} up front`
-            : 'No deposit taken.'}
-        </p>
-      </div>
-
-      {/* What each service actually earns. Sits with the prices, which is
-          where somebody is already thinking about them. */}
-      {allServices.length > 0 && <PricingAdvisor store={store} onUpdate={persist} />}
+      {/* What each service actually earns: one quiet line while every price
+          covers its costs, a card only when one needs changing. */}
+      {allServices.length > 0 && <PricingAdvisor store={store} onUpdate={persist} compact />}
 
       {runThrough && selectedService && (
         <PriceRunThrough
@@ -392,93 +369,102 @@ export default function LaundryPricingSetup({ store, onUpdate, currentUser }: Pr
         </div>
       ) : (
         <>
-          <section className="space-y-2">
-            <div className="flex items-center justify-between">
-              <p className="text-[11px] uppercase font-black text-muted-foreground">Processing type</p>
-              <p className="text-[10px] text-muted-foreground">Choose one to edit its prices</p>
-            </div>
-            <div className="flex flex-wrap gap-2">
-              {allServices.map(service => {
-                const active = String(service.id) === String(selectedService?.id);
-                return (
-                  <button
-                    key={service.id}
-                    onClick={() => setSelectedServiceId(String(service.id))}
-                    className={`shrink-0 px-3 py-2.5 rounded-xl border text-left ${active ? 'border-primary bg-primary/10' : 'border-border bg-card'} ${service.discontinued ? 'opacity-50' : ''}`}
-                  >
-                    <p className="text-xs font-black">{service.name}</p>
-                    <p className="text-[9px] text-muted-foreground mt-0.5">{service.discontinued ? 'Disabled' : service.turnaround || 'Normal turnaround'}</p>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
+          {/* The services, one row. Those switched off go to the end. */}
+          <div className="-mx-4 px-4 flex gap-2 overflow-x-auto no-scrollbar" aria-label="Services">
+            {orderedServices.map(service => {
+              const active = String(service.id) === String(selectedService?.id);
+              return (
+                <button
+                  key={service.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => { setSelectedServiceId(String(service.id)); setGarmentSearch(''); }}
+                  className={`shrink-0 px-3 py-2 rounded-xl border text-left ${active ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-card'} ${service.discontinued ? 'opacity-50' : ''}`}
+                >
+                  <p className="text-xs font-black whitespace-nowrap">{service.name}</p>
+                  <p className="text-[10px] text-muted-foreground mt-0.5 whitespace-nowrap">{service.discontinued ? 'Off' : service.turnaround || 'Normal turnaround'}</p>
+                </button>
+              );
+            })}
+          </div>
 
           {selectedService && (
             <section className="rounded-2xl border border-border bg-card overflow-hidden">
-              <div className="p-4 border-b border-border flex items-start justify-between gap-3">
-                <div>
-                  <p className="font-display font-black">{selectedService.name}</p>
-                  <p className="text-xs text-muted-foreground mt-1">
+              <div className="p-4 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="font-display font-black text-base truncate">{selectedService.name}</p>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {selectedService.discontinued ? 'Off' : selectedService.turnaround || 'Normal turnaround'}
+                    {' · '}
                     {selectedPricing === 'per_piece'
-                      ? 'Each clothing type below has its own price.'
+                      ? 'each item has its own price'
                       : selectedPricing === 'per_kg'
-                        ? `This service is charged by KG at ₦${Number(selectedService.sellingPrice || 0).toLocaleString()} per KG.`
+                        ? `₦${Number(selectedService.sellingPrice || 0).toLocaleString()} per KG`
                         : selectedPricing === 'per_load'
-                          ? `This service is charged by load at ₦${Number(selectedService.sellingPrice || 0).toLocaleString()} per load.`
-                          : 'This service uses one fixed price.'}
+                          ? `₦${Number(selectedService.sellingPrice || 0).toLocaleString()} per load`
+                          : `one price, ₦${Number(selectedService.sellingPrice || 0).toLocaleString()}`}
                   </p>
                 </div>
-                <div className="flex items-center gap-1">
-                  <button onClick={() => toggleService(selectedService)} aria-label={`${selectedService.discontinued ? 'Enable' : 'Disable'} ${selectedService.name}`} title={selectedService.discontinued ? 'Enable' : 'Disable'} className="w-9 h-9 rounded-lg border border-border flex items-center justify-center text-muted-foreground"><Power className="w-4 h-4" /></button>
-                  <button onClick={() => openEditService(selectedService)} aria-label={`Edit ${selectedService.name}`} className="w-9 h-9 rounded-lg border border-border flex items-center justify-center text-muted-foreground"><Pencil className="w-4 h-4" /></button>
-                  {/* Removing a service stays with the owner: a manager's phone can switch it off. */}
-                  {!store.staffDevice && <button onClick={() => removeService(selectedService)} aria-label={`Remove ${selectedService.name}`} className="w-9 h-9 rounded-lg border border-border flex items-center justify-center text-destructive"><Trash2 className="w-4 h-4" /></button>}
-                </div>
+                {/* Turn off, edit and delete, behind one button. */}
+                <button
+                  type="button"
+                  onClick={() => setServiceMenu(true)}
+                  aria-label={`Options for ${selectedService.name}`}
+                  className="w-9 h-9 shrink-0 rounded-lg border border-border flex items-center justify-center text-muted-foreground"
+                >
+                  <Ellipsis className="w-4 h-4" />
+                </button>
               </div>
 
               {selectedPricing === 'per_piece' ? (
                 <div>
-                  <div className="px-4 py-2.5 border-b border-border flex items-center justify-between gap-3 bg-surface-2/40">
-                    <span className="text-[10px] text-muted-foreground font-bold">{config.garmentTypes.length} clothing types</span>
+                  <div className="px-4 pb-3 flex items-center gap-2">
+                    {config.garmentTypes.length > GARMENTS_SHOWN && (
+                      <label className="flex-1 min-w-0 h-10 flex items-center gap-2 px-3 rounded-xl bg-surface-2 border border-border">
+                        <Search className="w-4 h-4 text-muted-foreground shrink-0" />
+                        <input
+                          value={garmentSearch}
+                          onChange={event => setGarmentSearch(event.target.value)}
+                          placeholder="Find a clothing type"
+                          aria-label="Find a clothing type"
+                          className="min-w-0 w-full bg-transparent outline-none text-sm"
+                        />
+                      </label>
+                    )}
+                    {/* Deal them one at a time instead of hunting the list.
+                        Pricing twenty-eight items by opening each in turn is why
+                        most shops price three and leave the rest. */}
                     <button
                       type="button"
-                      onClick={() => setShowGarmentPrices(current => !current)}
-                      className="h-8 px-3 rounded-lg border border-border bg-card text-xs font-display font-black flex items-center gap-1.5"
+                      data-guide="set-prices"
+                      onClick={() => setRunThrough(true)}
+                      className={`h-10 px-3 rounded-xl border border-primary/50 text-primary text-xs font-display font-black whitespace-nowrap ${config.garmentTypes.length > GARMENTS_SHOWN ? 'shrink-0' : 'w-full'}`}
                     >
-                      {showGarmentPrices ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                      {showGarmentPrices ? 'Hide all' : 'Show all'}
+                      Set prices one by one
                     </button>
                   </div>
-                  <div className={showGarmentPrices ? 'divide-y divide-border/70' : 'hidden'}>
-                  {config.garmentTypes.map(garment => {
+
+                  {/* Name on the left, price on the right. Tap a name to rename
+                      or remove it; type in the box to change the price. */}
+                  {config.garmentTypes.map((garment, index) => {
+                    const query = garmentSearch.trim().toLowerCase();
+                    if (query ? !garment.toLowerCase().includes(query) : !showGarmentPrices && index >= GARMENTS_SHOWN) return null;
                     const explicit = getExplicitLaundryGarmentPrice(store, String(selectedService.id), garment);
                     const value = getLaundryGarmentPrice(store, selectedService, garment);
                     return (
-                      <div key={garment} className="p-3.5 flex items-center gap-2.5">
-                        <div className="min-w-0 flex-1">
-                          {editingGarment === garment ? (
-                            <div className="flex items-center gap-1.5">
-                              <input autoFocus value={garmentNameDraft} onChange={event => setGarmentNameDraft(event.target.value)} onKeyDown={event => { if (event.key === 'Enter') saveGarmentName(); if (event.key === 'Escape') setEditingGarment(null); }} className="min-w-0 w-full rounded-lg border border-primary bg-surface-2 px-2.5 py-2 text-sm font-bold outline-none" aria-label={`Edit ${garment} name`} />
-                              <button type="button" onClick={saveGarmentName} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-foreground" aria-label={`Save ${garment} name`}><Check className="h-4 w-4" /></button>
-                              <button type="button" onClick={() => setEditingGarment(null)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg border border-border" aria-label="Cancel rename"><X className="h-4 w-4" /></button>
-                            </div>
-                          ) : (
-                            <div className="flex items-center gap-1.5">
-                              <p className="min-w-0 flex-1 truncate text-sm font-bold">{garment}</p>
-                              <button type="button" onClick={() => beginGarmentRename(garment)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border text-muted-foreground" aria-label={`Edit ${garment}`} title={`Edit ${garment}`}><Pencil className="h-3.5 w-3.5" /></button>
-                              <button type="button" onClick={() => removeGarment(garment)} className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border text-destructive" aria-label={`Remove ${garment}`} title={`Remove ${garment}`}><Trash2 className="h-3.5 w-3.5" /></button>
-                            </div>
-                          )}
-                          <p className="text-[10px] text-muted-foreground mt-0.5">{explicit === null ? 'Using old service price as starting price' : 'Price per item'}</p>
-                        </div>
-                        <div className="flex items-center gap-1.5 rounded-xl border border-border bg-surface-2 px-3 h-10 w-36">
+                      <div key={garment} id={'laundry-garment-' + garment.toLowerCase().replace(/[^a-z0-9]+/g, '-')} className="px-4 py-2.5 flex items-center gap-3 border-t border-border">
+                        <button type="button" onClick={() => beginGarmentRename(garment)} aria-label={`Edit ${garment}`} className="min-w-0 flex-1 text-left">
+                          <p className="truncate text-sm font-bold">{garment}</p>
+                          {explicit === null && <p className="text-[10px] text-amber-500 font-bold mt-0.5">Not set yet</p>}
+                        </button>
+                        <div className="flex items-center gap-1 rounded-xl border border-border bg-surface-2 px-3 h-10 w-28 shrink-0">
                           <span className="text-xs text-muted-foreground">₦</span>
                           <input
                             key={`${selectedService.id}:${garment}:${value}`}
                             defaultValue={String(value || '')}
                             onBlur={event => saveGarmentPrice(garment, event.target.value)}
                             inputMode="decimal"
+                            aria-label={`${garment} price`}
                             className="min-w-0 w-full bg-transparent outline-none text-sm font-black text-right"
                             placeholder="0"
                           />
@@ -486,40 +472,161 @@ export default function LaundryPricingSetup({ store, onUpdate, currentUser }: Pr
                       </div>
                     );
                   })}
-                  </div>
-                  {/* Deal them one at a time instead of hunting the list.
-                      Pricing twenty-eight items by opening each in turn is why
-                      most shops price three and leave the rest. */}
-                  <button
-                    type="button"
-                    data-guide="set-prices"
-                    onClick={() => setRunThrough(true)}
-                    className="w-full p-4 text-xs font-display font-black text-primary hover:bg-primary/5 border-t border-border"
-                  >
-                    Set every price, one at a time
-                  </button>
-                  {!showGarmentPrices && (
-                    <button type="button" onClick={() => setShowGarmentPrices(true)} className="w-full p-4 text-xs font-display font-bold text-muted-foreground hover:bg-surface-2/50 border-t border-border">
-                      Show all {config.garmentTypes.length} clothing prices
+
+                  {garmentSearch.trim() && !config.garmentTypes.some(garment => garment.toLowerCase().includes(garmentSearch.trim().toLowerCase())) && (
+                    <p className="px-4 py-3 border-t border-border text-xs text-muted-foreground">No clothing type called "{garmentSearch.trim()}". Add it below.</p>
+                  )}
+
+                  {!garmentSearch.trim() && config.garmentTypes.length > GARMENTS_SHOWN && (
+                    <button
+                      type="button"
+                      onClick={() => setShowGarmentPrices(current => !current)}
+                      className="w-full h-11 border-t border-border text-xs font-display font-black text-muted-foreground flex items-center justify-center gap-1.5"
+                    >
+                      {showGarmentPrices ? 'Hide all' : 'Show all'}{showGarmentPrices ? '' : ` ${config.garmentTypes.length}`}
+                      {showGarmentPrices ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                     </button>
                   )}
                 </div>
               ) : (
-                <div className="p-4 text-xs text-muted-foreground">
-                  For KG, load or fixed-price services, edit the service and set its base price. Clothing counts are still recorded for identification, but the total comes from the KG/load/fixed price.
-                </div>
+                <p className="px-4 pb-4 text-xs text-muted-foreground">
+                  The total comes from the {selectedPricing === 'per_kg' ? 'KG' : selectedPricing === 'per_load' ? 'load' : 'fixed'} price. To change it, tap <b className="text-foreground">⋯</b> then Edit. Clothing is still counted, so bundles can be told apart.
+                </p>
               )}
+
+              <button
+                type="button"
+                onClick={() => { setCustomGarment(garmentSearch.trim()); setCustomGarmentPrice(''); setAddingGarment(true); }}
+                className="w-full h-12 border-t border-border text-sm font-display font-black text-primary flex items-center justify-center gap-1.5"
+              >
+                <Plus className="w-4 h-4" /> Add clothing type
+              </button>
             </section>
           )}
+        </>
+      )}
 
-          <section className="rounded-2xl border border-border bg-card p-4">
-            <p className="font-display font-black text-sm">Add another clothing type</p>
-            <p className="text-[11px] text-muted-foreground mt-1">e.g. Agbada, Suit, Duvet, Jeans.</p>
-            <div className="flex gap-2 mt-3">
-              <input value={customGarment} onChange={event => setCustomGarment(event.target.value)} onKeyDown={event => event.key === 'Enter' && addGarment()} placeholder="Clothing type" className="flex-1 min-w-0 px-3.5 py-2.5 rounded-xl border border-border bg-surface-2 text-sm outline-none focus:border-primary" />
-              {/* The price used to be a second trip: add the item, hunt for it
-                  in the grid, type the price there. */}
-              <div className="flex items-center gap-1 px-3 rounded-xl border border-border bg-surface-2 w-28 shrink-0">
+      {/* Deposit at drop-off.
+          A shop that takes nothing up front ends up storing clothes nobody
+          comes back for. This is the owner's lever for that, and it only
+          appears here — an attendant should not be able to lower it. It is
+          set once, so it is one row at the bottom until it is opened. */}
+      <section className="rounded-2xl border border-border bg-card text-left">
+        <button type="button" onClick={() => setDepositOpen(current => !current)} aria-expanded={depositOpen} className="w-full p-4 flex items-center justify-between gap-3">
+          <span className="font-display font-black text-sm">Deposit at drop-off</span>
+          <span className="text-xs text-muted-foreground flex items-center gap-1">
+            {Number(depositInput) > 0 ? `${Number(depositInput)}%` : 'None'}
+            {depositOpen ? <ChevronUp className="w-4 h-4" /> : <ChevronRight className="w-4 h-4" />}
+          </span>
+        </button>
+        {depositOpen && (
+          <div className="px-4 pb-4 -mt-1">
+            <div className="flex items-center gap-2">
+              <input
+                inputMode="numeric"
+                value={depositInput}
+                aria-label="Deposit percent"
+                onChange={event => {
+                  // Saved as it is typed, not on blur. A merchant who types the
+                  // number and immediately taps another tab never blurs the
+                  // field, and the setting was quietly lost.
+                  const next = event.target.value.replace(/[^0-9]/g, '').slice(0, 3);
+                  setDepositInput(next);
+                  persist(setLaundryDepositRule(store, Number(next) || 0));
+                }}
+                className="w-20 h-10 px-3 rounded-xl bg-surface-2 border border-border text-sm text-center outline-none focus:border-primary"
+              />
+              <span className="font-black text-sm">%</span>
+            </div>
+            {/* The worked example only when there is something to work out. */}
+            <p className="text-[11px] text-muted-foreground mt-1.5">
+              {Number(depositInput) > 0
+                ? `₦1,000 job → ₦${Math.ceil((1000 * (Number(depositInput) || 0)) / 100).toLocaleString()} up front`
+                : 'No deposit taken.'}
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* The service's options: turn off, edit, delete. */}
+      {serviceMenu && selectedService && (
+        <div className="fixed inset-0 z-[80] bg-black/60 flex items-end sm:items-center justify-center" onClick={() => setServiceMenu(false)}>
+          <ScrollLock />
+          <div role="dialog" aria-label={`${selectedService.name} options`} className="w-full max-w-sm rounded-t-3xl sm:rounded-3xl bg-background border border-border px-5 pb-5" onClick={event => event.stopPropagation()}>
+            <SheetHandle onClose={() => setServiceMenu(false)} />
+            <h3 className="font-display font-black text-lg mt-1 mb-1">{selectedService.name}</h3>
+            <button
+              type="button"
+              onClick={() => { setServiceMenu(false); toggleService(selectedService); }}
+              aria-label={`${selectedService.discontinued ? 'Enable' : 'Disable'} ${selectedService.name}`}
+              className="w-full flex items-center gap-3 py-3 border-b border-border text-sm font-display font-bold text-left"
+            >
+              <Power className="w-4 h-4 text-primary" /> {selectedService.discontinued ? 'Turn on' : 'Turn off'}
+            </button>
+            <button
+              type="button"
+              onClick={() => { setServiceMenu(false); openEditService(selectedService); }}
+              aria-label={`Edit ${selectedService.name}`}
+              className="w-full flex items-center gap-3 py-3 border-b border-border text-sm font-display font-bold text-left"
+            >
+              <Pencil className="w-4 h-4 text-primary" /> Edit name, time and price
+            </button>
+            {/* Removing a service stays with the owner: a manager's phone can switch it off. */}
+            {!store.staffDevice && <button onClick={() => removeService(selectedService)} aria-label={`Remove ${selectedService.name}`} className="w-full flex items-center gap-3 py-3 text-sm font-display font-bold text-left text-destructive"><Trash2 className="w-4 h-4" /> Delete</button>}
+          </div>
+        </div>
+      )}
+
+      {/* One clothing type: rename it, or take it off the list. */}
+      {editingGarment && (() => {
+        const garment = editingGarment;
+        return (
+          <div className="fixed inset-0 z-[80] bg-black/60 flex items-end sm:items-center justify-center" onClick={() => setEditingGarment(null)}>
+            <ScrollLock />
+            <div role="dialog" aria-label={garment} className="w-full max-w-sm rounded-t-3xl sm:rounded-3xl bg-background border border-border px-5 pb-5" onClick={event => event.stopPropagation()}>
+              <SheetHandle onClose={() => setEditingGarment(null)} />
+              <p className="text-[11px] uppercase text-primary font-black mt-1">Clothing type</p>
+              <h3 className="font-display font-black text-lg">{garment}</h3>
+              <label className="block mt-3 rounded-xl border border-border bg-surface-2 px-3 py-2">
+                <span className="block text-[10px] text-muted-foreground">Name</span>
+                <input
+                  autoFocus
+                  value={garmentNameDraft}
+                  onChange={event => setGarmentNameDraft(event.target.value)}
+                  onKeyDown={event => { if (event.key === 'Enter') saveGarmentName(); if (event.key === 'Escape') setEditingGarment(null); }}
+                  aria-label={`Edit ${garment} name`}
+                  className="w-full bg-transparent outline-none text-sm font-bold"
+                />
+              </label>
+              <button type="button" onClick={saveGarmentName} aria-label={`Save ${garment} name`} className="mt-3 w-full h-11 rounded-xl bg-primary text-primary-foreground font-display font-black text-sm flex items-center justify-center gap-1.5">
+                <Check className="w-4 h-4" /> Save name
+              </button>
+              <button type="button" onClick={() => removeGarment(garment)} aria-label={`Remove ${garment}`} className="mt-2 w-full h-11 rounded-xl border border-border text-destructive font-display font-bold text-sm flex items-center justify-center gap-1.5">
+                <Trash2 className="w-4 h-4" /> Remove from price list
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* A new clothing type, with room to type. It was two cramped boxes
+          and a button that the chat bubble sat on top of. */}
+      {addingGarment && (
+        <div className="fixed inset-0 z-[80] bg-black/60 flex items-end sm:items-center justify-center" onClick={() => setAddingGarment(false)}>
+          <ScrollLock />
+          <div role="dialog" aria-label="Add clothing type" className="w-full max-w-sm rounded-t-3xl sm:rounded-3xl bg-background border border-border px-5 pb-5" onClick={event => event.stopPropagation()}>
+            <SheetHandle onClose={() => setAddingGarment(false)} />
+            <h3 className="font-display font-black text-lg mt-1">Add clothing type</h3>
+            <p className="text-[11px] text-muted-foreground mt-0.5">e.g. Agbada, Suit, Duvet, Jeans.</p>
+            <label className="block mt-3 rounded-xl border border-border bg-surface-2 px-3 py-2">
+              <span className="block text-[10px] text-muted-foreground">Name</span>
+              <input autoFocus value={customGarment} onChange={event => setCustomGarment(event.target.value)} onKeyDown={event => event.key === 'Enter' && addGarment()} placeholder="Clothing type" className="w-full bg-transparent outline-none text-sm font-bold" />
+            </label>
+            {/* The price used to be a second trip: add the item, hunt for it
+                in the grid, type the price there. */}
+            <label className="block mt-2 rounded-xl border border-border bg-surface-2 px-3 py-2">
+              <span className="block text-[10px] text-muted-foreground">Price</span>
+              <span className="flex items-center gap-1">
                 <span className="text-sm font-black">₦</span>
                 <input
                   inputMode="numeric"
@@ -527,17 +634,17 @@ export default function LaundryPricingSetup({ store, onUpdate, currentUser }: Pr
                   onChange={event => setCustomGarmentPrice(event.target.value.replace(/[^0-9]/g, ''))}
                   onKeyDown={event => event.key === 'Enter' && addGarment()}
                   placeholder="Price"
-                  className="w-full min-w-0 bg-transparent py-2.5 text-sm outline-none"
+                  className="w-full min-w-0 bg-transparent text-sm font-bold outline-none"
                 />
-              </div>
-              <button onClick={addGarment} className="px-4 rounded-xl border border-primary text-primary text-xs font-black shrink-0">Add</button>
-            </div>
+              </span>
+            </label>
             <p className="text-[10px] text-muted-foreground mt-2">
               Leave the price blank to use each treatment's own price. How it is charged —
               per item, per kg or per load — is set on the treatment itself.
             </p>
-          </section>
-        </>
+            <button type="button" onClick={addGarment} className="mt-3 w-full h-11 rounded-xl bg-primary text-primary-foreground font-display font-black text-sm">Add</button>
+          </div>
+        </div>
       )}
 
       {showServiceForm && (

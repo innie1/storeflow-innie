@@ -98,6 +98,8 @@ describe('a price left empty', () => {
 
 describe('changing the price of a service that already has item prices', () => {
   function editTo(price: string) {
+    // Edit sits in the service's options, behind the ⋯ button.
+    fireEvent.click(screen.getByRole('button', { name: 'Options for Full service' }));
     fireEvent.click(screen.getByRole('button', { name: 'Edit Full service' }));
     fireEvent.change(screen.getAllByPlaceholderText('0').at(-1)!, { target: { value: price } });
     fireEvent.click(screen.getByRole('button', { name: /Save Service/ }));

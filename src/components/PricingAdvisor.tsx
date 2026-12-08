@@ -18,6 +18,8 @@ import { pricingAdvice, simulatePrice, type PriceAdvice } from '@/lib/pricing-ad
 interface Props {
   store: StoreData;
   onUpdate: (store: StoreData) => void;
+  /** One quiet line when nothing needs changing, instead of a card. */
+  compact?: boolean;
 }
 
 const IGNORED_KEY = 'storeflow_pricing_ignored_';
@@ -40,7 +42,7 @@ const LABEL: Record<string, string> = {
   learning: 'Still learning',
 };
 
-export default function PricingAdvisor({ store, onUpdate }: Props) {
+export default function PricingAdvisor({ store, onUpdate, compact = false }: Props) {
   const laundryVersion = useShopLaundryVersion();
   const state = useMemo(() => pricingAdvice(store), [store, laundryVersion]);
   const code = String(store.accessCode || '');
@@ -91,6 +93,19 @@ export default function PricingAdvisor({ store, onUpdate }: Props) {
 
   const shown = state.advice.filter(item => !ignored.includes(item.productId) && item.kind !== 'healthy');
   const healthy = state.advice.filter(item => item.kind === 'healthy').length;
+
+  // On the price list, a clean bill of health is one line: a whole green
+  // card just to say nothing needs doing was the loudest thing on the page.
+  if (compact && shown.length === 0) {
+    return (
+      <p className="text-xs text-success font-bold flex items-center gap-1.5" data-pricing-ok>
+        <Check className="w-3.5 h-3.5" />
+        {healthy > 0
+          ? `All ${healthy} ${healthy === 1 ? 'service covers its' : 'services cover their'} costs`
+          : 'Nothing needs changing'}
+      </p>
+    );
+  }
 
   return (
     <div className="space-y-2">
