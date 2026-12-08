@@ -112,7 +112,11 @@ describe('on a worker’s phone, from the button to the cloud', () => {
     saveStore(take(copy, 4000, at), { skipCloudSync: true });
 
     rpc.mockReset();
-    rpc.mockResolvedValue(ok({ payments: [id] }));
+    // The cloud names what it took: the payment, and the customer the payment
+    // made on this phone (staff_send_records answers with ids since 7348c60).
+    rpc.mockImplementation((name: string, args: { p_customers?: { id: string }[] }) => Promise.resolve(name === 'staff_send_records'
+      ? ok({ customers: (args.p_customers || []).map(customer => customer.id), expenses: [], pieceWork: [] })
+      : ok({ payments: [id] })));
     expect(await sendWorkerRecords(loadStore('STAFF-SF-SHOP01')!)).toEqual({ state: 'sent' });
     expect(rpc).toHaveBeenCalledWith('staff_send_payments', expect.objectContaining({
       p_payments: [expect.objectContaining({ id, kind: 'payment', amount: 4000 })],
