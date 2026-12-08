@@ -153,6 +153,8 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
   const [cardMenu, setCardMenu] = useState<{ record: DecoratedRecord; kind: 'change' | 'more' } | null>(null);
   /** The bundle whose whole list of clothes is open. */
   const [openClothes, setOpenClothes] = useState<string | null>(null);
+  /** The bundle whose sync cloud was tapped, showing what it means. */
+  const [syncNote, setSyncNote] = useState<string | null>(null);
   // What the guide is displaying, straight from the guide rather than guessed.
   const [guideStep, setGuideStep] = useState<string | null>(() => guideStepOnScreen());
 
@@ -1109,10 +1111,38 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                         <Copy className="w-3.5 h-3.5" />
                       </button>
                       {/* Synced or not, always in the corner: it only needs a
-                          look when it is orange. */}
-                      {record.synced
-                        ? <span role="img" aria-label="Synced" title="Synced" className="ml-auto w-6 h-6 shrink-0 rounded-full bg-emerald-500/15 text-emerald-500 inline-flex items-center justify-center"><Cloud className="w-3.5 h-3.5" /></span>
-                        : <span role="img" aria-label="Not synced" title="Not synced" className="ml-auto w-6 h-6 shrink-0 rounded-full bg-amber-500/20 text-amber-500 inline-flex items-center justify-center"><CloudOff className="w-3.5 h-3.5" /></span>}
+                          look when it is orange. Tapped, it says what it means
+                          in a small note, closed by a tap anywhere else. */}
+                      <div className="ml-auto relative shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => setSyncNote(current => (current === record.key ? null : record.key))}
+                          aria-label={record.synced ? 'Synced' : 'Not synced'}
+                          aria-expanded={syncNote === record.key}
+                          className={`w-7 h-7 rounded-full inline-flex items-center justify-center ${record.synced ? 'bg-emerald-500/15 text-emerald-500' : 'bg-amber-500/20 text-amber-500'} ${syncNote === record.key ? 'ring-2 ring-offset-2 ring-offset-card ' + (record.synced ? 'ring-emerald-500' : 'ring-amber-500') : ''}`}
+                        >
+                          {record.synced ? <Cloud className="w-3.5 h-3.5" /> : <CloudOff className="w-3.5 h-3.5" />}
+                        </button>
+                        {syncNote === record.key && (
+                          <>
+                            <div className="fixed inset-0 z-[60]" aria-hidden="true" onClick={() => setSyncNote(null)} />
+                            <div role="note" data-sync-note className="absolute right-0 top-full mt-2.5 z-[61] w-64 rounded-2xl border border-border bg-surface-2 p-3 text-left shadow-lg">
+                              <span aria-hidden="true" className="absolute -top-1.5 right-2.5 w-3 h-3 rotate-45 bg-surface-2 border-l border-t border-border" />
+                              {record.synced ? (
+                                <>
+                                  <p className="text-xs font-display font-black text-emerald-500 flex items-center gap-1.5"><Cloud className="w-3.5 h-3.5" /> Saved online</p>
+                                  <p className="text-[11px] text-muted-foreground mt-1">This order is backed up and shows on every phone in your shop.</p>
+                                </>
+                              ) : (
+                                <>
+                                  <p className="text-xs font-display font-black text-amber-500 flex items-center gap-1.5"><CloudOff className="w-3.5 h-3.5" /> On this phone only</p>
+                                  <p className="text-[11px] text-muted-foreground mt-1">It goes online by itself when there is internet. Don't clear the app until the cloud turns green.</p>
+                                </>
+                              )}
+                            </div>
+                          </>
+                        )}
+                      </div>
                     </div>
 
                     {/* The stage, when it is due, and any extras: one line. */}
