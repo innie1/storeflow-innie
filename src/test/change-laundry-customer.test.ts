@@ -90,7 +90,8 @@ describe('the screen and the cloud', () => {
   it('Orders: a Change customer button on the owner and counter phones', () => {
     const source = readSource('src/components/laundry/LaundryWorkspace.tsx');
     expect(source).toContain('<ChangeCustomerSheet');
-    expect(source).toMatch(/\{!store\.staffDevice && \(\s*<button\s*onClick=\{\(\) => setCustomerChange\(record\)\}/);
+    // It sits in the card's Change menu, beside Change service.
+    expect(source).toMatch(/\{!store\.staffDevice && \(\s*<button type="button" onClick=\{\(\) => \{ close\(\); setCustomerChange\(record\); \}\}/);
   });
 
   it('the cloud changes the name, the number and keeps the last ten changes', () => {

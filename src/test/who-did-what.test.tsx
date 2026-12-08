@@ -127,7 +127,8 @@ describe('a laundry bundle keeps who moved it, step by step', () => {
   });
 
   it('shows the timeline on the bundle card', () => {
-    expect(readSource('src/components/laundry/LaundryWorkspace.tsx')).toContain('bundleTimeline(record).map');
+    expect(readSource('src/components/laundry/LaundryWorkspace.tsx')).toContain('const timeline = bundleTimeline(record);');
+    expect(readSource('src/components/laundry/LaundryWorkspace.tsx')).toContain('timeline.map((step, index) =>');
   });
 });
 

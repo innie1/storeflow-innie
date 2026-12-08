@@ -99,8 +99,10 @@ describe('an attendant can reach Ready in one tap', () => {
 
 describe('the stage control reads as a control', () => {
   it('is labelled where the attendant can see it', () => {
+    // The list lives in the card's More menu, under a "Stage" heading.
     expect(workspace).not.toContain('className="sr-only" htmlFor={`stage-');
-    expect(workspace).toContain('>Stage</label>');
+    expect(workspace).toContain('>Stage</h3>');
+    expect(workspace).toContain('<div role="radiogroup" aria-label="Stage">');
   });
 
   it('still lists every stage, so a bundle can be corrected', () => {
