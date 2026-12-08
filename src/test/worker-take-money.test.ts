@@ -128,6 +128,6 @@ describe('the counter’s Take button', () => {
   it('marks what it takes as a later payment', () => {
     const source = readSource('src/components/laundry/LaundryWorkspace.tsx');
     expect(source).toMatch(/const paymentFor = \{[^}]*laterPayment: true,/);
-    expect(source).toMatch(/\{ \.\.\.paymentFor, amountPaid: record\.balance, method \}/);
+    expect(source).toMatch(/\{ \.\.\.paymentFor, amountPaid: paying, method \}/);
   });
 });

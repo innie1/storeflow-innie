@@ -133,6 +133,10 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
   /** A bundle being paid some in cash and the rest by transfer, and whether it is handed over after. */
   const [splitAsk, setSplitAsk] = useState<{ record: DecoratedRecord; thenCollect: boolean } | null>(null);
   const [splitCash, setSplitCash] = useState('');
+  /** Part payment: some of what is owed, typed in, cash or transfer. */
+  const [partAsk, setPartAsk] = useState<DecoratedRecord | null>(null);
+  const [partAmount, setPartAmount] = useState('');
+  const [partMethod, setPartMethod] = useState<CounterMethod>('cash');
   /** The bundle whose list of people who may collect is being changed. */
   const [collectorEdit, setCollectorEdit] = useState<{ record: DecoratedRecord; list: { name: string; phone: string }[] } | null>(null);
   const [ticket, setTicket] = useState<DecoratedRecord | null>(null);
@@ -344,8 +348,11 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
    * the queue down.
    */
   const takingPayment = useRef(false);
-  const collectPayment = useCallback(async (record: DecoratedRecord, method: CounterMethod | 'split', cashPart = 0): Promise<boolean> => {
+  const collectPayment = useCallback(async (record: DecoratedRecord, method: CounterMethod | 'split', cashPart = 0, amount?: number): Promise<boolean> => {
     if (record.balance <= 0 || takingPayment.current) return false;
+    // A part payment is less than the balance; never more than it.
+    const paying = method === 'split' ? record.balance : Math.min(record.balance, Math.max(0, Math.round(amount ?? record.balance)));
+    if (paying <= 0) return false;
     const paymentFor = {
       clientRef: record.clientRef,
       tagCode: record.tagCode,
@@ -364,7 +371,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
     // on the next reload, which for money is the worst possible failure.
     const next = method === 'split'
       ? recordSplitLaundryPayment(store, { ...paymentFor, cash, transfer })
-      : recordLaundryPayment(store, { ...paymentFor, amountPaid: record.balance, method });
+      : recordLaundryPayment(store, { ...paymentFor, amountPaid: paying, method });
     takingPayment.current = true;
     try {
       await saveStoreDurably(next);
@@ -378,7 +385,8 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
     const how = method === 'split'
       ? `(₦${cash.toLocaleString()} cash, ₦${transfer.toLocaleString()} transfer)`
       : method === 'cash' ? 'in cash' : 'by transfer';
-    const said = `₦${record.balance.toLocaleString()} received ${how} for ${record.tagCode}`;
+    const left = record.balance - paying;
+    const said = `₦${paying.toLocaleString()} received ${how} for ${record.tagCode}${left > 0 ? ` · ₦${left.toLocaleString()} left to pay` : ''}`;
     // Both parts of a split come off together: it was one payment at the counter.
     const parts = method === 'split' && cash > 0 && transfer > 0 ? 2 : 1;
     // Tapped by mistake is found out at once, so the way back is right there.
@@ -491,6 +499,69 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
           onClose={() => setTicket(null)}
         />
       )}
+
+      {partAsk && (() => {
+        const record = partAsk;
+        const typed = Math.round(Number(partAmount) || 0);
+        const tooMuch = typed > record.balance;
+        const take = async () => {
+          if (typed <= 0) { showToast('Type the amount they paid.', 'error'); return; }
+          if (tooMuch) { showToast(`That is more than the ₦${record.balance.toLocaleString()} owed.`, 'error'); return; }
+          setPartAsk(null);
+          await collectPayment(record, partMethod, 0, typed);
+        };
+        return (
+          <div
+            className="fixed inset-0 z-[90] bg-background/90 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
+            onClick={() => setPartAsk(null)}
+            role="dialog"
+            aria-label="Part payment"
+          >
+            <div className="w-full sm:max-w-sm rounded-3xl bg-card border border-border p-5 space-y-3 text-left" onClick={event => event.stopPropagation()}>
+              <div>
+                <p className="text-[10px] uppercase font-black tracking-wider text-muted-foreground">Part payment</p>
+                <h3 className="font-display font-black text-lg leading-tight mt-0.5">{record.customerName} owes ₦{record.balance.toLocaleString()}</h3>
+                <p className="text-xs text-muted-foreground mt-1">{record.tagCode} · {record.serviceName}</p>
+              </div>
+              <label className="block rounded-xl border border-border bg-surface-2 px-3 py-2">
+                <span className="block text-[10px] text-muted-foreground">Amount paid now</span>
+                <span className="flex items-center gap-1"><span className="font-black text-lg">₦</span><input autoFocus inputMode="numeric" value={partAmount} onChange={event => setPartAmount(event.target.value.replace(/[^0-9]/g, ''))} placeholder="0" aria-label="Amount paid now" className="w-full bg-transparent outline-none font-black text-lg" /></span>
+              </label>
+              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Paid by">
+                {(['cash', 'transfer'] as const).map(method => (
+                  <button
+                    key={method}
+                    type="button"
+                    role="radio"
+                    aria-checked={partMethod === method}
+                    onClick={() => setPartMethod(method)}
+                    className={`h-10 rounded-xl text-sm font-display font-bold flex items-center justify-center gap-1.5 border transition ${partMethod === method ? 'border-primary text-primary bg-primary/10' : 'border-border bg-surface-2'}`}
+                  >
+                    {method === 'cash' ? <Banknote className="w-4 h-4" /> : <Landmark className="w-4 h-4" />} {methodLabel(method)}
+                  </button>
+                ))}
+              </div>
+              {tooMuch
+                ? <p className="text-[11px] text-destructive font-bold">That is more than the ₦{record.balance.toLocaleString()} owed.</p>
+                : typed > 0 && <p className="text-sm" data-part-left>Left to pay after this: <span className="font-black">₦{(record.balance - typed).toLocaleString()}</span></p>}
+              <button
+                type="button"
+                onClick={take}
+                className="w-full h-11 rounded-xl bg-primary text-primary-foreground font-display font-black text-sm active:scale-95 transition"
+              >
+                {typed > 0 && !tooMuch ? `Take ₦${typed.toLocaleString()}` : 'Take payment'}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPartAsk(null)}
+                className="w-full h-10 rounded-xl text-xs font-display font-bold text-muted-foreground hover:text-foreground transition"
+              >
+                Cancel
+              </button>
+            </div>
+          </div>
+        );
+      })()}
 
       {splitAsk && (() => {
         const { record, thenCollect } = splitAsk;
@@ -960,6 +1031,12 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                             : <span className="px-2 py-0.5 rounded-full border border-primary/30 bg-primary/10 text-primary text-[10px] font-black">Not synced</span>}
                         </div>
                         <p className="font-display font-black text-sm mt-2">{record.customerName}</p>
+                        {/* After a part payment: how much is in, of how much. */}
+                        {record.balance > 0 && record.total > record.balance && (
+                          <p className="text-[11px] text-emerald-500 font-semibold mt-0.5" data-paid-so-far>
+                            Paid ₦{(record.total - record.balance).toLocaleString()} of ₦{record.total.toLocaleString()}
+                          </p>
+                        )}
                         {recordedByLabel(record) && (
                           <p className="text-[10px] text-muted-foreground mt-0.5">
                             Taken in by <span className="text-foreground font-semibold">{recordedByLabel(record)}</span>
@@ -1101,6 +1178,15 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                           className="h-10 px-3 rounded-xl border border-amber-500/60 bg-amber-500/10 text-amber-500 text-xs font-display font-black disabled:opacity-40"
                         >
                           Cash + transfer
+                        </button>
+                      )}
+                      {record.balance > 0 && (
+                        <button
+                          onClick={() => { setPartAmount(''); setPartMethod('cash'); setPartAsk(record); }}
+                          disabled={busy}
+                          className="h-10 px-3 rounded-xl border border-primary/50 bg-primary/10 text-primary text-xs font-display font-black disabled:opacity-40 flex items-center gap-1"
+                        >
+                          <Plus className="w-3.5 h-3.5" /> Part payment
                         </button>
                       )}
 
