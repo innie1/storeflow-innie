@@ -29,7 +29,7 @@ it('keeps both worker visits, rejects excess quantities, and makes lost-response
       create function staff_works_laundry(worker jsonb) returns boolean language sql as $$ select worker->>'role' = 'attendant' $$;
     `);
     await db.exec(readSource('supabase/migrations/20261013084158_laundry_stage_who.sql'));
-    await db.exec(readSource('supabase/migrations/20261209203149_laundry_partial_pickup.sql'));
+    await db.exec(readSource('supabase/migrations/20261209205831_laundry_partial_pickup.sql'));
     const send = async (id: string, lines: object[], code: string | null, token: string | null = null) =>
       (await db.query<{ result: unknown }>('select public.sync_laundry_pickup($1, $2::jsonb, $3, $4, $5) as result', [
         'bundle', JSON.stringify({ id, lines, at: '2026-01-01T00:00:00Z' }), code, token, 'phone',
