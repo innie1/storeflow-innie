@@ -25,8 +25,8 @@ function oneRealBundle(accessCode: string) {
   ]));
 }
 
-beforeEach(() => { localStorage.clear(); });
-afterEach(() => { cleanup(); localStorage.clear(); endPractice(); });
+beforeEach(() => { vi.useFakeTimers(); localStorage.clear(); });
+afterEach(() => { cleanup(); localStorage.clear(); endPractice(); vi.clearAllTimers(); vi.useRealTimers(); });
 
 describe('the setup checklist leads; it does not hold anyone', () => {
   /*

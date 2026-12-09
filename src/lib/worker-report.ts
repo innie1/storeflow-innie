@@ -220,7 +220,7 @@ export function workerReport(
   const paymentRows: ReportPayment[] = [];
   const laundrySplitRows = new Set<string>();
   for (const sale of store.sales || []) {
-    if (!sameName((sale as { recordedByName?: string }).recordedByName, person.name)) continue;
+    if (sale.recordedById && person.id ? sale.recordedById !== person.id : !sameName(sale.recordedByName, person.name)) continue;
     const at = timeOf(sale.date);
     const amount = round(Math.max(0, Number(sale.total) || 0));
     if (!inWindow(at) || amount <= 0) continue;

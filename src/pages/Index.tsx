@@ -145,7 +145,7 @@ export default function Index() {
         return <Orders store={store} orders={orders} onUpdateOrderStatus={handleUpdateOrderStatus} onUpdate={setStore} focusOrderId={focusOrderId} onFocusHandled={() => setFocusOrderId(null)} notificationAct={notificationAct} onNotificationActHandled={() => setNotificationAct(null)} />;
       case 'laundry-records':
         return String((store as any).businessType || store.storeType || '').toLowerCase() === 'laundry'
-          ? <LaundryWorkspace store={store} orders={orders} onUpdate={setStore} currentUser={currentUser} />
+          ? <LaundryWorkspace store={store} orders={orders} onUpdate={setStore} currentUser={currentUser} onOpenPriceList={isTabAllowed('inventory', currentUser) ? () => handleNavigate('inventory') : undefined} />
           : null;
       case 'inventory':
         return isServiceFirst ? (
@@ -170,7 +170,7 @@ export default function Index() {
       case 'manager':
         return <Manager store={store} orders={orders} onUpdate={setStore} onNavigate={handleNavigate} />;
       case 'pending':
-        return <PendingPayments store={store} onUpdate={setStore} />;
+        return <PendingPayments store={store} onUpdate={setStore} currentUser={currentUser} />;
       case 'history':
         return <SalesHistory store={store} onUpdate={setStore} currentUser={currentUser} />;
       case 'roi':

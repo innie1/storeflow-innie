@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { Bike, MapPin, MessageCircle, Navigation, Phone } from 'lucide-react';
 import type { StoreData } from '@/types/store';
-import { getLocalLaundryRecords, setLocalLaundryRunStatus } from '@/lib/laundry-offline';
+import { setLocalLaundryRunStatus } from '@/lib/laundry-offline';
+import { shopLaundryRecords } from '@/lib/shop-laundry';
+import { useShopLaundryVersion } from '@/hooks/use-shop-laundry';
 import { laundryBalance } from '@/lib/laundry-money';
 import { whatsappUrl } from '@/lib/flow-message-orders';
 import { showToast } from '@/components/Toast';
@@ -34,11 +36,11 @@ interface Props {
   currentUser?: { name?: string; role?: string } | null;
 }
 
-function stopsFromStore(store: StoreData): RunStop[] {
+export function stopsFromStore(store: StoreData): RunStop[] {
   const accessCode = String(store.accessCode || '');
   if (!accessCode) return [];
 
-  return getLocalLaundryRecords(accessCode)
+  return shopLaundryRecords(accessCode)
     .filter(record => record.fulfillment === 'pickup' || record.fulfillment === 'delivery')
     .filter(record => {
       // A delivery is only a run once the washing is actually finished.
@@ -63,16 +65,19 @@ function stopsFromStore(store: StoreData): RunStop[] {
 
 export default function LaundryRuns({ store, currentUser }: Props) {
   const [tick, setTick] = useState(0);
+  const laundryVersion = useShopLaundryVersion();
   const { pickups, deliveries } = useMemo(() => {
     const runs = splitRuns(stopsFromStore(store));
     return { pickups: byPromised(runs.pickups), deliveries: byPromised(runs.deliveries) };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [store, tick]);
+  }, [store, tick, laundryVersion]);
 
-  const advance = (stop: RunStop) => {
+  const advance = async (stop: RunStop) => {
     const next = nextRunStatus(stop.kind, stop.runStatus);
     if (!next) return;
-    setLocalLaundryRunStatus(String(store.accessCode || ''), stop.clientRef, next, currentUser?.name || undefined);
+    const bundle = shopLaundryRecords(store.accessCode).find(record => record.clientRef === stop.clientRef);
+    const updated = bundle && await setLocalLaundryRunStatus(store.accessCode, stop.clientRef, next, currentUser?.name, bundle);
+    if (!updated) { showToast('Could not save this run update. Try again.', 'error'); return; }
     setTick(value => value + 1);
     showToast(`${stop.tagCode} — ${runStatusLabel(next)}`, 'success');
   };

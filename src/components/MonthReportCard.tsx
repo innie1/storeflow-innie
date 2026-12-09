@@ -66,8 +66,8 @@ export default function MonthReportCard({ store, canSeeMoney }: Props) {
           <p className="text-[10px] uppercase font-black text-muted-foreground">
             {isCurrent ? 'This month so far' : shown.label}
           </p>
-          <p className={`font-display font-black text-xl mt-1 ${shown.profit < 0 ? 'text-destructive' : 'text-foreground'}`}>
-            {shown.profit < 0 ? `−${money(Math.abs(shown.profit))}` : money(shown.profit)}
+          <p className={`font-display font-black text-xl mt-1 ${!shown.costsLearning && shown.profit < 0 ? 'text-destructive' : 'text-foreground'}`}>
+            {shown.costsLearning ? 'Still learning costs' : shown.profit < 0 ? `−${money(Math.abs(shown.profit))}` : money(shown.profit)}
           </p>
         </div>
         <ChevronDown className={`w-4 h-4 text-muted-foreground shrink-0 mt-1 transition-transform ${open ? 'rotate-180' : ''}`} />
@@ -75,17 +75,25 @@ export default function MonthReportCard({ store, canSeeMoney }: Props) {
 
       {/* The sentence first. The figures only mean something once somebody
           knows what they add up to. */}
-      <p className="text-[11px] text-muted-foreground mt-1.5 leading-relaxed">{shown.summary}</p>
+      {shown.costsLearning ? (
+        <div className="mt-2">
+          <Row label="Received" value={money(shown.revenue)} />
+          <Row label="Recorded spending" value={money(shown.recordedSpending ?? 0)} />
+          <Row label="Estimated profit" value="Still learning costs" />
+        </div>
+      ) : (
+        <p className="text-[11px] text-muted-foreground mt-1.5 leading-relaxed">{shown.summary}</p>
+      )}
 
       {open && (
         <div className="mt-3 pt-3 border-t border-border">
           <Row label={legacy ? 'Work taken in' : 'Money received'} value={money(shown.revenue)} />
           <Row label="Running the shop" value={`−${money(shown.fixedCosts)}`} />
-          <Row label="Doing the washing" value={`−${money(shown.variableCosts)}`} />
+          <Row label="Doing the washing" value={shown.costsLearning ? 'Still learning costs' : `−${money(shown.variableCosts)}`} />
           <Row
-            label={shown.profit < 0 ? 'Short by' : 'Kept'}
-            value={money(Math.abs(shown.profit))}
-            tone={shown.profit < 0 ? 'text-destructive' : 'text-success'}
+            label={shown.costsLearning ? 'Estimated profit' : shown.profit < 0 ? 'Short by' : 'Kept'}
+            value={shown.costsLearning ? 'Still learning costs' : money(Math.abs(shown.profit))}
+            tone={shown.costsLearning ? 'text-muted-foreground' : shown.profit < 0 ? 'text-destructive' : 'text-success'}
           />
 
           <div className="mt-2 pt-2 border-t border-border/60">

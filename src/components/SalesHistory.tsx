@@ -4,18 +4,20 @@ import { byContributor, recordedByLabel } from '@/lib/recorded-by';
 import RecordedByFilter from '@/components/RecordedByFilter';
 import { format, startOfDay, startOfMonth, subDays } from 'date-fns';
 import { rangeWindow } from '@/lib/revenue-window';
-import { StoreData, Sale, Expense, Restock } from '@/types/store';
-import { clearSales, deleteSale, deleteExpense, getTrash } from '@/lib/store-data';
+import { StoreData, Sale, Expense, Restock, type UndoReason, type UndonePayment } from '@/types/store';
+import UndoPaymentSheet from '@/components/UndoPaymentSheet';
+import { clearSales, deleteSale, deleteExpense, getTrash, saveStoreDurably } from '@/lib/store-data';
 import { exportHistoryCSV, exportHistoryPDF } from '@/lib/export-data';
 import { showToast } from '@/components/Toast';
 import SaleReceipt from '@/components/SaleReceipt';
 import ConfirmAccessCode from '@/components/ConfirmAccessCode';
 import RecentlyDeleted from '@/components/RecentlyDeleted';
-import { Search, Trash2, FileText, FileSpreadsheet, Wallet, Package, Receipt, ListFilter, X, ChevronDown } from 'lucide-react';
+import { Search, Trash2, FileText, FileSpreadsheet, Wallet, Package, Receipt, ListFilter, X, ChevronDown, Undo2 } from 'lucide-react';
 import ScrollLock from '@/components/ScrollLock';
 import { isServiceFirstBusiness } from '@/lib/business-runtime';
 import HistoryEntrySheet, { type HistorySheetItem } from '@/components/HistoryEntrySheet';
 import { findBundleBits, laundryRefOf, laundrySaleDetail, saleCode, splitLaundryName } from '@/lib/laundry-sale';
+import { reverseLaundryPayment } from '@/lib/laundry-money';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
 
 interface SalesHistoryProps {
@@ -33,6 +35,10 @@ interface SalesHistoryProps {
 
 type HistoryFilter = 'all' | 'sales' | 'restocks' | 'expenses';
 type DateRange = 'today' | 'yesterday' | '7days' | 'month' | 'all';
+
+function isLaundryReceipt(entry: HistoryEntry): boolean {
+  return !entry.undone && entry.type === 'sale' && !Array.isArray(entry.raw) && !!laundryRefOf(entry.raw as Sale);
+}
 
 interface HistoryEntry {
   id: string;
@@ -53,6 +59,8 @@ interface HistoryEntry {
   searchText?: string;
   /** A matching restock row already represents this expense in the totals. */
   mirroredRestock?: boolean;
+  /** A laundry payment that was undone: shown crossed out, never counted. */
+  undone?: UndonePayment;
 }
 
 /**
@@ -106,6 +114,8 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
   const [viewEntry, setViewEntry] = useState<HistorySheetItem | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmDelId, setConfirmDelId] = useState<HistoryEntry | null>(null);
+  const [reversing, setReversing] = useState(false);
+  const reversal = !!confirmDelId && isLaundryReceipt(confirmDelId);
   const [showTrash, setShowTrash] = useState(false);
   const [viewBatch, setViewBatch] = useState<Restock[] | null>(null);
 
@@ -251,6 +261,31 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
           recordedByRole: s.recordedByRole,
         });
       });
+
+      // Undone laundry payments stay in the list, crossed out, so nobody
+      // wonders where the money went. They count for nothing.
+      for (const owed of store.pendingPayments || []) {
+        if (!owed.id.startsWith('laundry-')) continue;
+        (owed.undonePayments || []).forEach((undone, index) => {
+          const fake = { id: undone.saleId || `${owed.id}-undone-${index}`, productName: undone.productName || owed.items?.[0]?.productName || 'Laundry', pendingPaymentId: owed.id } as Sale;
+          const { serviceName } = splitLaundryName(fake.productName);
+          items.push({
+            id: `undone-${owed.id}-${index}`,
+            type: 'sale',
+            date: undone.date,
+            title: serviceName,
+            subtitle: `Undone by ${undone.undoneBy} · ${undone.reason}`,
+            amount: undone.amount,
+            amountColor: 'text-muted-foreground',
+            icon: <Undo2 className="w-4 h-4" />,
+            raw: fake,
+            recordedByName: undone.takenBy,
+            code: saleCode(fake),
+            searchText: `${saleCode(fake)} ${owed.customerName} ${fake.productName} undone`,
+            undone,
+          });
+        });
+      }
     }
 
     {
@@ -341,7 +376,7 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
 
   // Money summaries follow the person and date, across all record types.
   const moneyEntries = useMemo(
-    () => byContributor(allEntries.filter(e => !e.mirroredRestock), recordedBy),
+    () => byContributor(allEntries.filter(e => !e.mirroredRestock && !e.undone), recordedBy),
     [allEntries, recordedBy],
   );
   const periodSummary = useMemo(
@@ -397,6 +432,28 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
     onUpdate(clearSales(store));
     setConfirmClear(false);
     showToast('Sales history cleared (recoverable for 7 days)');
+  };
+
+  const doUndoPayment = async (reason: UndoReason) => {
+    if (!confirmDelId || reversing) return;
+    {
+      const next = reverseLaundryPayment(store, confirmDelId.id, currentUser as { name?: string; role?: string } | undefined, reason);
+      if (next === store) {
+        showToast('This payment could not be matched to its ticket. No money was changed.', 'error');
+        return;
+      }
+      setReversing(true);
+      try {
+        await saveStoreDurably(next);
+        onUpdate(next);
+        setConfirmDelId(null);
+        showToast('Payment undone. The other payments were kept.');
+      } catch {
+        showToast('The undo could not be saved. Try again.', 'error');
+      } finally {
+        setReversing(false);
+      }
+    }
   };
 
   const doDeleteEntry = () => {
@@ -603,8 +660,9 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
               {entry.icon}
             </div>
             <div
-              className="flex-1 min-w-0 cursor-pointer"
+              className={`flex-1 min-w-0 ${entry.undone ? '' : 'cursor-pointer'}`}
               onClick={() => {
+                if (entry.undone) return;
                 if (entry.type === 'sale') setViewEntry(sheetItemFor(entry));
                 else if (entry.type === 'expense') setViewEntry({ kind: 'expense', expense: entry.raw as Expense });
                 else if (entry.type === 'restock') {
@@ -616,9 +674,9 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
                 }
               }}
             >
-              <p className="font-display font-semibold text-sm text-foreground truncate">{entry.title}</p>
+              <p className={`font-display font-semibold text-sm truncate ${entry.undone ? 'line-through text-muted-foreground' : 'text-foreground'}`}>{entry.title}</p>
               <div className="flex flex-wrap items-center gap-2 mt-0.5">
-                <span className="text-[11px] text-muted-foreground truncate">{entry.subtitle}</span>
+                <span className={`text-[11px] truncate ${entry.undone ? 'text-warning font-semibold' : 'text-muted-foreground'}`} data-undone={entry.undone ? '' : undefined}>{entry.subtitle}</span>
                 {/* Who did it. Name and the role they held at the time, so a
                     promotion later does not rewrite what happened. */}
                 {recordedByLabel(entry) && (
@@ -635,18 +693,30 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
               <p className="text-[10px] text-muted-foreground mt-0.5">{Number.isFinite(new Date(entry.date).getTime()) ? format(new Date(entry.date), 'EEE d MMM, h:mm a') : ''}</p>
             </div>
             <div className="text-right shrink-0">
-              <p className={`font-display font-bold text-sm ${entry.amountColor}`}>
+              <p className={`font-display font-bold text-sm ${entry.amountColor} ${entry.undone ? 'line-through' : ''}`}>
                 {entry.amount >= 0 ? '+' : '−'}₦{Math.abs(entry.amount).toLocaleString()}
               </p>
             </div>
             {mayDelete && (entry.type === 'sale' || entry.type === 'expense') && (
-              <button
-                onClick={() => setConfirmDelId(entry)}
-                title="Delete"
-                className="w-7 h-7 rounded-lg bg-destructive/10 hover:bg-destructive/20 text-destructive flex items-center justify-center border border-destructive/20 shrink-0"
-              >
-                <X className="w-3.5 h-3.5" />
-              </button>
+              isLaundryReceipt(entry) ? (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelId(entry)}
+                  aria-label={`Undo ₦${entry.amount.toLocaleString()} payment`}
+                  className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-bold text-primary hover:bg-primary/10"
+                >
+                  <Undo2 className="w-3.5 h-3.5" aria-hidden="true" /> Undo
+                </button>
+              ) : !entry.undone && (
+                <button
+                  onClick={() => setConfirmDelId(entry)}
+                  title="Delete"
+                  aria-label="Delete"
+                  className="w-7 h-7 rounded-lg bg-destructive/10 hover:bg-destructive/20 text-destructive flex items-center justify-center border border-destructive/20 shrink-0"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )
             )}
           </div>
         ))}
@@ -659,7 +729,7 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
 
       {/* Out of the way, under everything: it reverses every sale, and it sat
           between the search box and the filters, one slip from a tap. */}
-      {store.sales.length > 0 && (
+      {store.sales.some(sale => !laundryRefOf(sale)) && (
         <div className="pt-4 pb-2 text-center">
           <button onClick={handleClear} className="px-3 py-2 rounded-lg text-destructive text-xs font-display font-semibold hover:bg-destructive/10">
             Clear all sales
@@ -694,7 +764,17 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
         />
       )}
 
-      {confirmDelId && (
+      {confirmDelId && reversal && (
+        <UndoPaymentSheet
+          store={store}
+          sale={confirmDelId.raw as Sale}
+          code={confirmDelId.code}
+          busy={reversing}
+          onConfirm={reason => { void doUndoPayment(reason); }}
+          onCancel={() => setConfirmDelId(null)}
+        />
+      )}
+      {confirmDelId && !reversal && (
         <ConfirmAccessCode
           expectedCode={store.accessCode}
           title={`Delete this ${confirmDelId.type}?`}

@@ -103,6 +103,7 @@ export interface SupplyPurchase {
   note?: string;
   quantity?: string;
   unit?: string;
+  pack?: NonNullable<Expense["supplyPurchase"]>;
 }
 
 /**
@@ -125,6 +126,7 @@ export function buildSupplyExpense(purchase: SupplyPurchase): Expense {
     supply: purchase.supply.name.toLowerCase(),
     source: 'manual',
     paidFrom: 'cash',
+    ...(purchase.pack ? { supplyPurchase: purchase.pack } : {}),
   };
 }
 

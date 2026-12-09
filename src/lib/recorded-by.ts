@@ -14,11 +14,13 @@
 export interface RecordedBy {
   /** Who, as the shop would say the name. */
   recordedByName?: string;
+  recordedById?: string;
   /** Their role at the time — a promotion later should not rewrite history. */
   recordedByRole?: string;
 }
 
 export interface ActorLike {
+  id?: string;
   name?: string;
   role?: string;
 }
@@ -29,6 +31,7 @@ export function attribution(user: ActorLike | null | undefined): RecordedBy {
   if (!name) return {};
   return {
     recordedByName: name,
+    ...(user?.id ? { recordedById: user.id } : {}),
     recordedByRole: String(user?.role || '').trim() || undefined,
   };
 }

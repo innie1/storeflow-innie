@@ -45,17 +45,17 @@ describe('the Orders screen', () => {
   const source = readSource('src/components/laundry/LaundryWorkspace.tsx');
 
   it('has a Part payment button on every order that still owes', () => {
-    expect(source).toMatch(/record\.balance > 0 && \(\s*<button\s*onClick=\{\(\) => \{ setPartAmount\(''\); setPartMethod\('cash'\); setPartAsk\(record\); \}\}/);
+    expect(source).toMatch(/record\.balance > 0 && \(\s*<button\s*onClick=\{\(\) => \{ setPartAmount\(''\); setPartCash\(''\); setPartMethod\('cash'\); setPartAsk\(record\); \}\}/);
     expect(source).toContain('<Plus className="w-3.5 h-3.5" /> Part payment');
   });
 
   it('the box takes the typed amount, never more than is owed, and says what is left', () => {
     expect(source).toContain('aria-label="Amount paid now"');
-    expect(source).toContain('await collectPayment(record, partMethod, 0, typed);');
+    expect(source).toContain('await collectPayment(record, partMethod, cash, typed)');
     expect(source).toContain('if (tooMuch)');
     expect(source).toContain('Left to pay after this:');
     // The payment itself is the typed amount, capped at the balance.
-    expect(source).toContain('Math.min(record.balance, Math.max(0, Math.round(amount ?? record.balance)))');
+    expect(source).toContain('paying > record.balance');
     expect(source).toContain('amountPaid: paying, method');
   });
 

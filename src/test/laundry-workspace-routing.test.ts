@@ -61,7 +61,7 @@ describe('laundry workspace routing', () => {
     expect(source).toContain("case 'laundry-records':");
     // currentUser rides along so every record taken in is stamped with who
     // took it; without it nothing on the record says who did the work.
-    expect(source).toContain('<LaundryWorkspace store={store} orders={orders} onUpdate={setStore} currentUser={currentUser} />');
+    expect(source).toContain('<LaundryWorkspace store={store} orders={orders} onUpdate={setStore} currentUser={currentUser} onOpenPriceList=');
   });
 
   it('keeps Orders named Orders and adds a second Laundry Records main-menu tab', () => {

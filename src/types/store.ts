@@ -117,6 +117,7 @@ export interface Sale {
    */
   recordedByName?: string;
   recordedByRole?: string;
+  recordedById?: string;
 }
 
 export interface PendingPaymentItem {
@@ -129,11 +130,32 @@ export interface PendingPaymentItem {
 export interface PendingPaymentEvent {
   /** Who received this money, which need not be who took the work in. */
   takenBy?: string;
+  takenById?: string;
   allocation?: PaymentAllocation;
   date: string;
   amount: number;
   method?: PaymentMethod;
   note?: string;
+}
+
+/** Why a laundry payment was undone, as the owner picked it. */
+export type UndoReason = 'Typed twice' | 'Wrong amount' | 'Wrong customer' | 'Gave money back' | 'Other';
+
+/**
+ * A payment that was undone. Kept on its bundle so Reports can still show it,
+ * crossed out, with who undid it and why. It no longer counts as money in.
+ */
+export interface UndonePayment {
+  saleId?: string;
+  productName?: string;
+  date: string;
+  amount: number;
+  method?: PaymentMethod;
+  takenBy?: string;
+  undoneAt: string;
+  undoneBy: string;
+  undoneByRole?: string;
+  reason: UndoReason;
 }
 
 export interface PendingPayment {
@@ -143,6 +165,8 @@ export interface PendingPayment {
    * laundryPaymentsTakenHere.
    */
   takenInElsewhere?: boolean;
+  /** Payments on this bundle that were undone, newest last. See UndonePayment. */
+  undonePayments?: UndonePayment[];
   writtenOffAmount?: number;
   writtenOffAt?: string;
   id: string;
@@ -207,6 +231,9 @@ export interface SupplyItem {
   lowReportedBy?: string;
   lastPurchasedAt?: string;
   lastPurchaseCost?: number;
+  stockCount?: { quantity: number; at: string; unit?: string };
+  lowStockAt?: number;
+  bagsPerReadyOrder?: number;
 }
 
 /**
@@ -226,6 +253,7 @@ export interface BalanceAdjustment {
 }
 
 export interface Expense {
+  supplyPurchase?: { supplyId: string; packs: number; unitsPerPack: number };
   id: string;
   amount: number;
   category: ExpenseCategory;

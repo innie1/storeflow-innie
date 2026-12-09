@@ -43,6 +43,7 @@ interface Props {
    * Sorted by due date, a new bundle usually appears well down the list.
    */
   onRecorded?: (clientRef: string) => void;
+  onOpenPriceList?: () => void;
   /**
    * A rehearsal, not a job.
    *
@@ -173,7 +174,7 @@ function activePreset(promisedFor: string, chips: { hours: number }[]): number |
 
 
 
-export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, onRecorded, practice: guidedPractice = false }: Props) {
+export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, onRecorded, onOpenPriceList, practice: guidedPractice = false }: Props) {
   const [rehearsing, setRehearsing] = useState(guidedPractice);
   const practice = rehearsing;
   const services = useMemo(
@@ -791,7 +792,7 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
                 </div>
                 <h3 className="font-display font-black text-lg mt-0.5">{practice ? 'Receipt / Tag Code' : 'Record created'}</h3>
               </div>
-              <button onClick={close} className="p-2 rounded-xl bg-surface-2"><X className="w-4 h-4" /></button>
+              <button type="button" onClick={close} aria-label="Close saved bundle" className="p-2 rounded-xl bg-surface-2"><X className="w-4 h-4" /></button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
@@ -903,7 +904,7 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
           </> : <>
             <div className="shrink-0 flex items-center justify-between gap-3 border-b border-border p-4 pb-3">
               <h3 className="font-display font-black text-lg">New bundle</h3>
-              <button onClick={close} className="p-2 rounded-xl bg-surface-2 shrink-0"><X className="w-4 h-4" /></button>
+              <button type="button" onClick={close} aria-label="Close new bundle" className="p-2 rounded-xl bg-surface-2 shrink-0"><X className="w-4 h-4" /></button>
             </div>
 
             <div className="flex-1 overflow-y-auto p-4 space-y-4">
@@ -1058,7 +1059,9 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
 
             <section className="space-y-2 text-left">
               <p className="text-[11px] uppercase font-black text-muted-foreground">2. Service</p>
-              {services.length === 0 ? <div className="p-3 rounded-xl border border-primary/25 bg-primary/5 text-xs text-muted-foreground">No services yet. Add them in Price List first.</div> : <div className="grid grid-cols-2 gap-2">{services.map(service => { const active = String(service.id) === String(selectedService?.id); const servicePricing = getStoredServicePricing(service); return <button key={service.id} type="button" onClick={() => { setSelectedServiceId(String(service.id)); setPriceTouched(false); }} className={`px-3 py-2.5 rounded-xl border text-left ${active ? 'border-primary bg-primary/10' : 'border-border bg-surface-2'}`}><p className="text-xs font-black truncate">{service.name}</p><p className="text-[10px] text-muted-foreground mt-0.5 truncate">{servicePricing === 'per_piece' ? 'By clothing item' : `₦${Number(service.sellingPrice || 0).toLocaleString()} ${getServicePricingLabel(servicePricing).unitLabel}`}</p></button>; })}</div>}
+              {services.length === 0 ? <div className="p-3 rounded-xl border border-primary/25 bg-primary/5 text-xs text-muted-foreground">No services yet. {onOpenPriceList
+                ? <button type="button" onClick={onOpenPriceList} className="mt-2 block w-full rounded-xl bg-primary px-4 py-2.5 font-bold text-primary-foreground">Open Price List</button>
+                : 'Add them in Price List first.'}</div> : <div className="grid grid-cols-2 gap-2">{services.map(service => { const active = String(service.id) === String(selectedService?.id); const servicePricing = getStoredServicePricing(service); return <button key={service.id} type="button" onClick={() => { setSelectedServiceId(String(service.id)); setPriceTouched(false); }} className={`px-3 py-2.5 rounded-xl border text-left ${active ? 'border-primary bg-primary/10' : 'border-border bg-surface-2'}`}><p className="text-xs font-black truncate">{service.name}</p><p className="text-[10px] text-muted-foreground mt-0.5 truncate">{servicePricing === 'per_piece' ? 'By clothing item' : `₦${Number(service.sellingPrice || 0).toLocaleString()} ${getServicePricingLabel(servicePricing).unitLabel}`}</p></button>; })}</div>}
             </section>
 
             <section className="space-y-2 text-left">

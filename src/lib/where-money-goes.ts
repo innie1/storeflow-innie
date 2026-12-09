@@ -8,9 +8,11 @@ import { readyIroning } from '@/lib/ready-ironing';
 
 export function monthlySpending(store: StoreData, now = Date.now()) {
   const from = startOfMonth(now);
+  const tomorrow = new Date(now);
+  tomorrow.setHours(24, 0, 0, 0);
   const inMonth = (date: string) => {
     const at = Date.parse(date);
-    return at >= from && at <= now;
+    return at >= from && at < tomorrow.getTime();
   };
   const categories = new Map<string, { label: string; amount: number; entries: Expense[] }>();
   for (const expense of store.expenses || []) {

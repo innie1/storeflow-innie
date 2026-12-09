@@ -17,7 +17,7 @@ import { saveStore } from './load-save';
 
 export function deleteSale(store: StoreData, id: string, deferSave = false): StoreData {
   const selected = store.sales.find(s => s.id === id || s.transactionId === id);
-  if (!selected) return store;
+  if (!selected || selected.pendingPaymentId?.startsWith('laundry-')) return store;
   // A credit invoice and its payments are indivisible. Delete the transaction,
   // even when a caller passed one of its line IDs.
   const sales = store.sales.filter(s => s.id === selected.id || (!!selected.transactionId && s.transactionId === selected.transactionId) || (!!selected.pendingPaymentId && s.pendingPaymentId === selected.pendingPaymentId));
@@ -212,7 +212,9 @@ export function clearBackorder(store: StoreData, productId: string): StoreData {
 
 export function clearSales(store: StoreData): StoreData {
   let updated = store;
-  while (updated.sales.length) updated = deleteSale(updated, updated.sales[0].id, true);
+  for (const sale of store.sales) {
+    if (!sale.pendingPaymentId?.startsWith('laundry-')) updated = deleteSale(updated, sale.id, true);
+  }
   saveStore(updated);
   return updated;
 }

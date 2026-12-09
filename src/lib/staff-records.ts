@@ -31,6 +31,7 @@ export interface ArrivedPayment {
   clientRef: string;
   amount: number;
   at: string;
+  staffId?: string;
   staffName?: string;
   staffRole?: string;
   /** Cash, transfer or POS, from the worker's tap. Absent from older phones. */
@@ -95,7 +96,7 @@ export function addArrivedPayments(store: StoreData, payments: ArrivedPayment[] 
       if (covered) {
         const line = here?.customerId && !cloudOwed.customerId ? { ...cloudOwed, customerId: here.customerId } : cloudOwed;
         next = { ...next, pendingPayments: here ? list.map(entry => entry.id === line.id ? line : entry) : [...list, line] };
-        const sale = payment.sale;
+        const sale = payment.sale && { ...payment.sale, ...(payment.staffId ? { recordedById: payment.staffId } : {}) };
         if (sale?.id) {
           const sales = next.sales || [];
           next = { ...next, sales: sales.some(item => item.id === sale.id) ? sales.map(item => item.id === sale.id ? sale : item) : [...sales, sale] };
@@ -121,6 +122,7 @@ export function addArrivedPayments(store: StoreData, payments: ArrivedPayment[] 
       promisedFor: payment.promisedFor,
       at: payment.at,
       takenBy: payment.staffName,
+      takenById: payment.staffId,
       takenByRole: payment.staffRole,
       // How it was paid, so it lands under cash or transfer and not "not recorded".
       // A card machine pays into the bank, so POS is counted as transfer, as everywhere else.

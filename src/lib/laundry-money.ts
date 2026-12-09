@@ -1,4 +1,4 @@
-import type { PaymentMethod, PendingPayment, Sale, StoreData } from '@/types/store';
+import type { PaymentMethod, PendingPayment, Sale, StoreData, UndoReason, UndonePayment } from '@/types/store';
 import { attribution } from '@/lib/recorded-by';
 import { recordActivityLog } from '@/lib/activity-log';
 
@@ -75,6 +75,7 @@ export interface LaundryPaymentInput {
   /** Who received this money: whoever is signed in, or the worker it came from. */
   takenBy?: string;
   takenByRole?: string;
+  takenById?: string;
   /** Money on a bundle already taken in, here or on another phone - never the taking-in. */
   laterPayment?: boolean;
   /** Cash or transfer, when the counter said. Left off when it did not. */
@@ -197,7 +198,7 @@ export function recordLaundryPayment(store: StoreData, input: LaundryPaymentInpu
             };
           })()
         : {}),
-      ...attribution({ name: input.takenBy, role: input.takenByRole }),
+      ...attribution({ id: input.takenById, name: input.takenBy, role: input.takenByRole }),
     };
     next = { ...next, sales: [...(next.sales || []), sale] };
   }
@@ -209,6 +210,7 @@ export function recordLaundryPayment(store: StoreData, input: LaundryPaymentInpu
         amount: actuallyTaken,
         ...(settlement.change > 0 ? { method: 'cash' as const } : input.method ? { method: input.method } : {}),
         ...(input.takenBy ? { takenBy: input.takenBy } : {}),
+        ...(input.takenById ? { takenById: input.takenById } : {}),
         note: (settlement.change > 0
           ? `${input.tagCode} payment — ₦${settlement.tendered.toLocaleString()} tendered, ₦${settlement.change.toLocaleString()} change`
           : `${input.tagCode} payment`) + (input.takenBy ? ` (taken by ${input.takenBy})` : ''),
@@ -419,13 +421,33 @@ export function undoLaundryPayment(store: StoreData, clientRef: string, by?: { n
     if (Number(events[i].amount) > 0) { index = i; break; }
   }
   if (index < 0) return store;
+  return removeLaundryPayment(store, entry, index, by);
+}
+
+/**
+ * Undo one payment from Reports, leaving every other payment on the bundle.
+ * The undone payment is kept on the bundle (undonePayments) with who undid it
+ * and why, so Reports can still show it, crossed out.
+ */
+export function reverseLaundryPayment(store: StoreData, saleId: string, by?: { name?: string; role?: string }, reason: UndoReason = 'Other', at: Date = new Date()): StoreData {
+  const sale = (store.sales || []).find(item => item.id === saleId);
+  if (!sale?.pendingPaymentId?.startsWith('laundry-')) return store;
+  const entry = (store.pendingPayments || []).find(item => item.id === sale.pendingPaymentId);
+  if (!entry || entry.status === 'written_off') return store;
+  const matchingSales = store.sales.filter(item => item.pendingPaymentId === entry.id && Date.parse(item.date) === Date.parse(sale.date) && money(item.total) === money(sale.total));
+  const events = (entry.events || []).filter(event => Date.parse(event.date) === Date.parse(sale.date) && money(event.amount) === money(sale.total));
+  if (matchingSales.length !== 1 || events.length !== 1 || sale.total <= 0) return store;
+  return removeLaundryPayment(store, entry, (entry.events || []).indexOf(events[0]), by, sale, { reason, at });
+}
+
+function removeLaundryPayment(store: StoreData, entry: PendingPayment, index: number, by?: { name?: string; role?: string }, selected?: Sale, why?: { reason: UndoReason; at: Date }): StoreData {
+  const id = entry.id;
+  const events = entry.events || [];
   const event = events[index];
   const amount = money(Number(event.amount));
-
-  // The sale this payment made: same bundle, same moment. One only, should two share it.
   const sales = store.sales || [];
-  const saleIndex = sales.findIndex(sale => sale.pendingPaymentId === id && sale.date === event.date);
-  const nextSales = saleIndex >= 0 ? sales.filter((_, i) => i !== saleIndex) : sales;
+  const sale = selected || sales.find(item => item.pendingPaymentId === id && Date.parse(item.date) === Date.parse(event.date) && money(item.total) === amount);
+  const nextSales = sale ? sales.filter(item => item.id !== sale.id) : sales;
 
   const paid = money(Math.max(0, money(entry.paid) - amount));
   const balance = money(Math.max(0, money(entry.total) - paid));
@@ -435,15 +457,36 @@ export function undoLaundryPayment(store: StoreData, clientRef: string, by?: { n
     balance,
     status: balance <= 0 ? 'paid' : 'pending',
     events: events.filter((_, i) => i !== index),
+    ...(why ? { undonePayments: [...(entry.undonePayments || []), {
+      ...(sale ? { saleId: sale.id, productName: sale.productName } : {}),
+      date: event.date,
+      amount,
+      ...(sale?.paymentMethod || event.method ? { method: sale?.paymentMethod || event.method } : {}),
+      ...(event.takenBy || sale?.recordedByName ? { takenBy: event.takenBy || sale?.recordedByName } : {}),
+      undoneAt: why.at.toISOString(),
+      undoneBy: by?.name || 'Owner',
+      undoneByRole: by?.role || 'owner',
+      reason: why.reason,
+    } satisfies UndonePayment] } : {}),
   } as PendingPayment;
 
-  const tag = String(entry.items?.[0]?.productName || '').split(' · ').pop() || clientRef.slice(0, 8).toUpperCase();
+  const tag = String(entry.items?.[0]?.productName || '').split(' · ').pop() || id.slice(8, 16).toUpperCase();
+  // Money Owed explicitly posts to the drawer/bank and customer debt.
+  // Laundry counter receipts, including worker receipts, only post the sale.
+  const allocation = event.allocation && !sale?.id.startsWith('laundry-') ? event.allocation : undefined;
   const next: StoreData = {
     ...store,
+    ...(allocation ? {
+      cashBalance: money((store.cashBalance || 0) - allocation.cash),
+      bankBalance: money((store.bankBalance || 0) - allocation.bank),
+      customers: (store.customers || []).map(customer => customer.id === entry.customerId
+        ? { ...customer, outstandingDebt: money(customer.outstandingDebt + balance - entry.balance) }
+        : customer),
+    } : {}),
     sales: nextSales,
     pendingPayments: (store.pendingPayments || []).map(item => item.id === id ? undone : item),
   };
-  return recordActivityLog(next, by?.name || 'Owner', by?.role || 'owner', `Undid a ₦${amount.toLocaleString()} payment on ${tag}`);
+  return recordActivityLog(next, by?.name || 'Owner', by?.role || 'owner', `Undid a ₦${amount.toLocaleString()} payment on ${tag}${why ? ` · ${why.reason}` : ''}`);
 }
 
 /**

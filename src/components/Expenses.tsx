@@ -6,7 +6,10 @@ import { showToast } from '@/components/Toast';
 import SupplySheet from '@/components/SupplySheet';
 import ConsumableAsk from '@/components/ConsumableAsk';
 import { isServiceShop } from '@/lib/flow-service-brain';
-import { lowSupplies } from '@/lib/consumables';
+import { supplyList } from '@/lib/consumables';
+import { useShopLaundryVersion } from '@/hooks/use-shop-laundry';
+import { shopLaundryRecords } from '@/lib/shop-laundry';
+import { supplyStock } from '@/lib/supply-stock';
 import ConfirmAccessCode from '@/components/ConfirmAccessCode';
 import { Banknote, ChevronDown, Droplets, Home, Lightbulb, Package, Receipt, RefreshCw, Truck, Users, Wallet, type LucideIcon, Shirt} from 'lucide-react';
 import ScrollLock from '@/components/ScrollLock';
@@ -74,7 +77,16 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
   const [showRestock, setShowRestock] = useState(false);
   const [showSupplies, setShowSupplies] = useState(false);
   const serviceShop = isServiceShop(store);
-  const lowSupplyCount = serviceShop ? lowSupplies(store).length : 0;
+  const hasTrackedSupplies = laundry && !store.staffDevice && Boolean(store.supplies?.some(item => item.stockCount && item.lowStockAt !== undefined));
+  const laundryVersion = useShopLaundryVersion(hasTrackedSupplies);
+  const lowSupplyCount = useMemo(() => {
+    if (!serviceShop) return 0;
+    const orders = hasTrackedSupplies ? shopLaundryRecords(store.accessCode) : [];
+    return supplyList(store).filter(item => item.lowSince ||
+      (hasTrackedSupplies && item.stockCount && item.lowStockAt !== undefined && supplyStock(item, store.expenses, orders).low)).length;
+    // The order ledger can change without a StoreData update.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [store, serviceShop, hasTrackedSupplies, laundryVersion]);
   const [restockQtys, setRestockQtys] = useState<Record<string, string>>({});
   const [restockFunding, setRestockFunding] = useState<RestockFunding>('balance');
   const [restockSearch, setRestockSearch] = useState('');

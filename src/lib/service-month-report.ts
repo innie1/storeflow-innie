@@ -15,6 +15,7 @@ import type { StoreData } from '@/types/store';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
 
 import { breakEven, monthWindow, monthlyFixedCosts, type MonthWindow } from '@/lib/service-breakeven';
+import { monthlySpending } from '@/lib/where-money-goes';
 import { estimateUnitCost } from '@/lib/cost-estimator';
 import { receivedBetween } from '@/lib/money-figures';
 import { laundryBalance } from '@/lib/laundry-money';
@@ -42,6 +43,8 @@ export interface MonthReport {
   averageJob: number;
   fixedCosts: number;
   variableCosts: number;
+  costsLearning?: boolean;
+  recordedSpending?: number;
   /** Revenue less everything. Negative is a loss, and is said as one. */
   profit: number;
   target: number;
@@ -108,6 +111,8 @@ export function monthReport(store: StoreData, at: Date = new Date()): MonthRepor
 
   const fixedCosts = monthlyFixedCosts(store, window);
   const perPiece = estimateUnitCost(store).perPiece;
+  const costsLearning = pieces > 0 && perPiece === null;
+  const recordedSpending = costsLearning ? monthlySpending(store, Math.min(Date.now(), window.end - 1)).paid : undefined;
   const variableCosts = perPiece === null ? 0 : perPiece * pieces;
   const profit = revenue - fixedCosts - variableCosts;
 
@@ -126,17 +131,19 @@ export function monthReport(store: StoreData, at: Date = new Date()): MonthRepor
     averageJob: jobs > 0 ? workTakenIn / jobs : 0,
     fixedCosts,
     variableCosts,
+    costsLearning,
+    recordedSpending,
     profit,
     target,
     breakEvenOn,
-    summary: summarise({ revenue, workTakenIn, owed, pieces, jobs, fixedCosts, variableCosts, profit, breakEvenOn }),
+    summary: summarise({ revenue, workTakenIn, owed, pieces, jobs, fixedCosts, variableCosts, costsLearning, profit, breakEvenOn }),
   };
 }
 
 /** Said the way somebody would say it, not as a table read aloud. */
 function summarise(part: {
   revenue: number; workTakenIn: number; owed: number; pieces: number; jobs: number;
-  fixedCosts: number; variableCosts: number; profit: number; breakEvenOn: string | null;
+  fixedCosts: number; variableCosts: number; costsLearning: boolean; profit: number; breakEvenOn: string | null;
 }): string {
   if (part.jobs === 0 && part.revenue === 0) return 'No work recorded this month.';
 
@@ -144,6 +151,7 @@ function summarise(part: {
     ? ` You took in ${part.jobs} ${part.jobs === 1 ? 'drop-off' : 'drop-offs'} (${part.pieces} ${part.pieces === 1 ? 'piece' : 'pieces'}) worth ${money(part.workTakenIn)}${part.owed > 0 ? `, ${money(part.owed)} of it not paid yet` : ''}.`
     : '';
   const took = `You received ${money(part.revenue)} this month.${work}`;
+  if (part.costsLearning) return `${took} Still learning costs, so estimated profit is unavailable.`;
   const costs = `Running the shop cost ${money(part.fixedCosts)}, and the washing itself ${money(part.variableCosts)}.`;
 
   if (part.profit >= 0) {

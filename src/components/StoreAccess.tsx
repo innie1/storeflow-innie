@@ -175,7 +175,7 @@ export default function StoreAccess(props: StoreAccessProps) {
               <div className="p-4 rounded-lg bg-surface-2 border border-primary/30 gold-glow">
                 <span className="font-mono text-3xl tracking-widest text-primary font-bold">{newCode}</span>
               </div>
-              <p className="text-muted-foreground text-xs mt-2">Save this code! You'll need it to access your store from any device.</p>
+              <p className="text-muted-foreground text-xs mt-2">Save this access code. This shop is saved on this device. Connect a cloud account to use it on another device.</p>
             </div>
             <button onClick={() => setMode('setup-security')} className="w-full p-3 rounded-lg bg-primary text-primary-foreground font-display font-bold hover:opacity-90 transition-opacity cursor-pointer">
               Continue to Secure Store →

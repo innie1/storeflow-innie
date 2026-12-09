@@ -7,6 +7,7 @@ import {
   type LaundryWorkflowStage,
   type LocalLaundryRecord,
 } from '@/lib/laundry-offline';
+import { readLaundryPacking } from '@/lib/supply-stock';
 
 /**
  * Every laundry bundle the shop has, not just the ones taken in on this phone.
@@ -58,8 +59,12 @@ export function orderToLaundryRecord(order: any, accessCode: string): LocalLaund
     customerPhone: order?.customer_phone || '',
     customerAddress: order?.customer_address || m.customer_address || undefined,
     shelfLocation: m.shelf_location || undefined,
-    fulfillment: m.fulfillment || undefined,
+    fulfillment: m.fulfillment || (order?.delivery_type === 'delivery' ? 'delivery' : undefined),
     runStatus: m.run_status || undefined,
+    runAddress: m.run_address || order?.customer_address || undefined,
+    runLandmark: m.run_landmark || undefined,
+    runEvents: Array.isArray(m.run_events) ? m.run_events : undefined,
+    runSynced: true,
     deliveryFee: Number(m.delivery_fee) || undefined,
     promisedFor: m.promised_for || undefined,
     washMethodName: m.wash_method_name || undefined,
@@ -76,6 +81,7 @@ export function orderToLaundryRecord(order: any, accessCode: string): LocalLaund
     createdAt: String(order?.created_at || new Date(0).toISOString()),
     workflowStage: (STAGES.has(stage as LaundryWorkflowStage) ? stage : 'received') as LaundryWorkflowStage,
     stageUpdatedAt: m.stage_updated_at || order?.updated_at || undefined,
+    packing: readLaundryPacking(m.packing),
     stageHistory: Array.isArray(m.stage_history) ? (m.stage_history as LaundryStageStep[]) : undefined,
     recordedByName: m.recorded_by_name || undefined,
     recordedByRole: m.recorded_by_role || undefined,
@@ -121,11 +127,16 @@ export function shopLaundryRecords(accessCode: string): LocalLaundryRecord[] {
     // The stage is whichever moved last, unless this phone has a move to send.
     const useMine = mine.syncStatus !== 'synced' || !later(theirs.stageUpdatedAt, mine.stageUpdatedAt);
     byRef.delete(ref!);
-    byRef.set(mine.clientRef, useMine ? mine : {
+    const remoteRunIsNewer = later(theirs.runEvents?.[theirs.runEvents.length - 1]?.at, mine.runEvents?.[mine.runEvents.length - 1]?.at);
+    byRef.set(mine.clientRef, {
       ...mine,
-      workflowStage: theirs.workflowStage,
-      stageUpdatedAt: theirs.stageUpdatedAt,
-      stageHistory: (theirs.stageHistory?.length || 0) >= (mine.stageHistory?.length || 0) ? theirs.stageHistory : mine.stageHistory,
+      packing: theirs.packing ?? mine.packing,
+      ...(useMine ? {} : {
+        workflowStage: theirs.workflowStage,
+        stageUpdatedAt: theirs.stageUpdatedAt,
+        stageHistory: (theirs.stageHistory?.length || 0) >= (mine.stageHistory?.length || 0) ? theirs.stageHistory : mine.stageHistory,
+      }),
+      ...(remoteRunIsNewer ? { runStatus: theirs.runStatus, runEvents: theirs.runEvents } : {}),
     });
   }
   return [...byRef.values()].sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));

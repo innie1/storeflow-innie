@@ -49,10 +49,12 @@ import { methodLabel, type CounterMethod } from '@/lib/payment-method';
 import { isPerPieceWorker, workRecordFromOrder } from '@/lib/piece-work';
 import { ironingRemaining, type IroningBundle } from '@/lib/ready-ironing';
 import ConfirmIroning from '@/components/laundry/ConfirmIroning';
+import { readLaundryPacking, stockUnits } from '@/lib/supply-stock';
 
 interface Props {
   store: StoreData;
   orders: any[];
+  onOpenPriceList?: () => void;
   onUpdate: (store: StoreData) => void;
   /** Stamped onto every record taken in, so the shop can tell who did what. */
   currentUser?: { id?: string; name?: string; role?: string } | null;
@@ -82,7 +84,7 @@ function urgencyRank(record: DecoratedRecord): number {
   return 2;
 }
 
-export default function LaundryWorkspace({ store, orders, onUpdate, currentUser }: Props) {
+export default function LaundryWorkspace({ store, orders, onUpdate, currentUser, onOpenPriceList }: Props) {
   const [view, setView] = useState<LaundryWorkspaceView>(() => {
     const requested = consumeLaundryWorkspaceView();
     /*
@@ -115,6 +117,14 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
   const [showEquipment, setShowEquipment] = useState(false);
   const [localRecords, setLocalRecords] = useState(() => getLocalLaundryRecords(store.accessCode));
   const [stageBusy, setStageBusy] = useState<string | null>(null);
+  const stageSaving = useRef(false);
+  const [packingChoices, setPackingChoices] = useState<Record<string, { supplyId: string; quantity: number }>>({});
+  const [packingEdit, setPackingEdit] = useState<{ key: string; supplyId: string; quantity: string } | null>(null);
+  const trackedSupplies = useMemo(() => (store.supplies || []).filter(item => item.stockCount), [store.supplies]);
+  const defaultSupply = trackedSupplies.find(item => item.bagsPerReadyOrder);
+  const defaultPacking = useMemo(() => defaultSupply ? {
+    supplyId: defaultSupply.id, quantity: defaultSupply.bagsPerReadyOrder || 0,
+  } : undefined, [defaultSupply]);
   const [ironingBundle, setIroningBundle] = useState<IroningBundle | null>(null);
   const worker = currentUser?.id && currentUser.role !== 'owner'
     ? (store.staffMembers || []).find(member => member.id === currentUser.id && isPerPieceWorker(member))
@@ -141,7 +151,8 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
   /** Part payment: some of what is owed, typed in, cash or transfer. */
   const [partAsk, setPartAsk] = useState<DecoratedRecord | null>(null);
   const [partAmount, setPartAmount] = useState('');
-  const [partMethod, setPartMethod] = useState<CounterMethod>('cash');
+  const [partCash, setPartCash] = useState('');
+  const [partMethod, setPartMethod] = useState<CounterMethod | 'split'>('cash');
   /** The bundle whose list of people who may collect is being changed. */
   const [collectorEdit, setCollectorEdit] = useState<{ record: DecoratedRecord; list: { name: string; phone: string }[] } | null>(null);
   const [ticket, setTicket] = useState<DecoratedRecord | null>(null);
@@ -372,8 +383,8 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
   const collectPayment = useCallback(async (record: DecoratedRecord, method: CounterMethod | 'split', cashPart = 0, amount?: number): Promise<boolean> => {
     if (record.balance <= 0 || takingPayment.current) return false;
     // A part payment is less than the balance; never more than it.
-    const paying = method === 'split' ? record.balance : Math.min(record.balance, Math.max(0, Math.round(amount ?? record.balance)));
-    if (paying <= 0) return false;
+    const paying = amount ?? record.balance;
+    if (!Number.isFinite(paying) || paying <= 0 || paying > record.balance) return false;
     const paymentFor = {
       clientRef: record.clientRef,
       tagCode: record.tagCode,
@@ -385,9 +396,10 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
       laterPayment: true,
       takenBy: currentUser?.name,
       takenByRole: currentUser?.role,
+      takenById: currentUser?.id,
     };
-    const cash = method === 'split' ? Math.min(record.balance, Math.max(0, cashPart)) : 0;
-    const transfer = method === 'split' ? record.balance - cash : 0;
+    const cash = method === 'split' ? Math.min(paying, Math.max(0, cashPart)) : 0;
+    const transfer = method === 'split' ? Math.round((paying - cash) * 100) / 100 : 0;
     // onUpdate only moves React state; without saveStore the payment is lost
     // on the next reload, which for money is the worst possible failure.
     const next = method === 'split'
@@ -462,9 +474,16 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
       setCollectGuard(record);
       return;
     }
+    if (stageSaving.current) return;
+    stageSaving.current = true;
     setStageBusy(record.key);
     try {
-      const accepted = await updateLaundryOrderStage(store.accessCode, record.order, stage);
+      const choice = packingChoices[record.key] || defaultPacking;
+      const options = stage === 'ready' && choice && !readLaundryPacking(record.order.service_metadata?.packing) ? {
+        packing: { ...choice, at: new Date().toISOString() },
+        cloudRecord: orderToLaundryRecord(record.order, store.accessCode),
+      } : undefined;
+      const accepted = await updateLaundryOrderStage(store.accessCode, record.order, stage, options);
       if (!accepted) {
         showToast('Could not update this laundry stage. Check your connection and try again.', 'error');
         return;
@@ -479,11 +498,12 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
         );
       }
     } finally {
+      stageSaving.current = false;
       setStageBusy(null);
       // The hand-over is over either way; the next one asks afresh.
       if (stage === 'collected') handedTo.current = null;
     }
-  }, [store.accessCode]);
+  }, [defaultPacking, packingChoices, store.accessCode]);
 
   const settleAndCollect = async (record: DecoratedRecord, method: CounterMethod | 'split', cashPart = 0) => {
     if (!(await collectPayment(record, method, cashPart))) return;
@@ -493,6 +513,31 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
 
   return (
     <div className="space-y-4 pt-1">
+      {packingEdit && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-background/80 p-4">
+          <form role="dialog" aria-label="Change packing" className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 space-y-3" onSubmit={event => {
+            event.preventDefault();
+            const quantity = Number(packingEdit.quantity);
+            if (packingEdit.supplyId && (!packingEdit.quantity.trim() || !stockUnits(quantity) || quantity === 0)) {
+              showToast('Enter how many were used or choose No supplies used.', 'error');
+              return;
+            }
+            setPackingChoices(previous => ({ ...previous, [packingEdit.key]: { supplyId: packingEdit.supplyId, quantity: packingEdit.supplyId ? quantity : 0 } }));
+            setPackingEdit(null);
+          }}>
+            <h3 className="font-display font-black">Change packing</h3>
+            <label className="block text-sm">Supply<select autoFocus value={packingEdit.supplyId} onChange={event => setPackingEdit({ ...packingEdit, supplyId: event.target.value })} className="block w-full border border-border bg-card rounded-xl p-2">
+              <option value="">No supplies used</option>
+              {trackedSupplies.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
+            </select></label>
+            {packingEdit.supplyId && <label className="block text-sm">Quantity<input inputMode="numeric" value={packingEdit.quantity} onChange={event => setPackingEdit({ ...packingEdit, quantity: event.target.value })} className="block w-full border border-border bg-card rounded-xl p-2" /></label>}
+            <div className="flex gap-2">
+              <button type="submit" className="flex-1 h-10 rounded-xl bg-primary text-primary-foreground font-bold">Use this</button>
+              <button type="button" onClick={() => setPackingEdit(null)} className="flex-1 h-10 rounded-xl border border-border font-bold">Cancel</button>
+            </div>
+          </form>
+        </div>
+      )}
       {ironingBundle && worker && <ConfirmIroning store={store} worker={worker} bundle={ironingBundle} onUpdate={onUpdate} onClose={() => setIroningBundle(null)} />}
       {serviceChange && (
         <ChangeServiceSheet store={store} record={serviceChange} onUpdate={onUpdate} onClose={() => setServiceChange(null)} />
@@ -606,11 +651,14 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
         const record = partAsk;
         const typed = Math.round(Number(partAmount) || 0);
         const tooMuch = typed > record.balance;
+        const cash = Number(partCash);
+        const split = checkSplit(record.balance, typed, cash);
+        const splitIncomplete = partMethod === 'split' && (split.error || cash <= 0 || split.transfer <= 0);
         const take = async () => {
           if (typed <= 0) { showToast('Type the amount they paid.', 'error'); return; }
           if (tooMuch) { showToast(`That is more than the ₦${record.balance.toLocaleString()} owed.`, 'error'); return; }
-          setPartAsk(null);
-          await collectPayment(record, partMethod, 0, typed);
+          if (splitIncomplete) { showToast(split.error || 'Enter cash and transfer amounts greater than zero.', 'error'); return; }
+          if (await collectPayment(record, partMethod, cash, typed)) setPartAsk(null);
         };
         return (
           <div
@@ -629,8 +677,8 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                 <span className="block text-[10px] text-muted-foreground">Amount paid now</span>
                 <span className="flex items-center gap-1"><span className="font-black text-lg">₦</span><input autoFocus inputMode="numeric" value={partAmount} onChange={event => setPartAmount(event.target.value.replace(/[^0-9]/g, ''))} placeholder="0" aria-label="Amount paid now" className="w-full bg-transparent outline-none font-black text-lg" /></span>
               </label>
-              <div className="grid grid-cols-2 gap-2" role="radiogroup" aria-label="Paid by">
-                {(['cash', 'transfer'] as const).map(method => (
+              <div className="grid grid-cols-3 gap-2" role="radiogroup" aria-label="Paid by">
+                {(['cash', 'transfer', 'split'] as const).map(method => (
                   <button
                     key={method}
                     type="button"
@@ -639,10 +687,19 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                     onClick={() => setPartMethod(method)}
                     className={`h-10 rounded-xl text-sm font-display font-bold flex items-center justify-center gap-1.5 border transition ${partMethod === method ? 'border-primary text-primary bg-primary/10' : 'border-border bg-surface-2'}`}
                   >
-                    {method === 'cash' ? <Banknote className="w-4 h-4" /> : <Landmark className="w-4 h-4" />} {methodLabel(method)}
+                    {method === 'split' ? 'Cash + transfer' : methodLabel(method)}
                   </button>
                 ))}
               </div>
+              {partMethod === 'split' && (
+                <div className="grid grid-cols-2 gap-2 text-sm">
+                  <label className="rounded-xl border border-border p-2">
+                    Cash
+                    <input aria-label="Cash part of this payment" inputMode="numeric" value={partCash} onChange={event => setPartCash(event.target.value.replace(/[^0-9]/g, ''))} className="block w-full bg-transparent" />
+                  </label>
+                  <div className="rounded-xl border border-border p-2">Transfer<br />₦{split.transfer.toLocaleString()}</div>
+                </div>
+              )}
               {tooMuch
                 ? <p className="text-[11px] text-destructive font-bold">That is more than the ₦{record.balance.toLocaleString()} owed.</p>
                 : typed > 0 && <p className="text-sm" data-part-left>Left to pay after this: <span className="font-black">₦{(record.balance - typed).toLocaleString()}</span></p>}
@@ -651,7 +708,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                 onClick={take}
                 className="w-full h-11 rounded-xl bg-primary text-primary-foreground font-display font-black text-sm active:scale-95 transition"
               >
-                {typed > 0 && !tooMuch ? `Take ₦${typed.toLocaleString()}` : 'Take payment'}
+                {typed > 0 && !tooMuch ? `Record ₦${typed.toLocaleString()}` : 'Record payment'}
               </button>
               <button
                 type="button"
@@ -932,6 +989,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
             onUpdate={onUpdate}
             currentUser={currentUser}
             onRecorded={setJustRecorded}
+            onOpenPriceList={onOpenPriceList}
             /* The setup walk's last step is a rehearsal: it teaches the screen
                without leaving an invented customer in the books. */
             /*
@@ -1081,7 +1139,12 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
             <div className="space-y-2.5">
               {visibleRecords.map(record => {
                 const next = nextLaundryStage(record.stage);
-                const busy = stageBusy === record.key;
+                const busy = stageBusy !== null;
+                const packing = packingChoices[record.key] || defaultPacking;
+                const packingItem = trackedSupplies.find(item => item.id === packing?.supplyId);
+                const showPacking = trackedSupplies.length > 0 && !LAUNDRY_SETTLED_STAGES.includes(record.stage)
+                  && !readLaundryPacking(record.order.service_metadata?.packing);
+                const packingLabel = showPacking && packing?.quantity ? 'Pack & mark ready' : undefined;
                 const work = worker && record.stage !== 'collected' && !['cancelled', 'canceled', 'rejected'].includes(String(record.order?.status || '').toLowerCase()) ? workRecordFromOrder(record.order) : null;
                 const ironingOrder = work ? { ...orderToLaundryRecord(record.order, store.accessCode), garments: work.garments, clientRef: record.clientRef, workflowStage: record.stage } : null;
                 const canConfirmIroning = ironingOrder && ironingRemaining(store, ironingOrder).length > 0;
@@ -1294,6 +1357,14 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                       );
                     })()}
 
+                    {showPacking && (
+                      <div className="mt-3 flex items-center justify-between gap-2 rounded-xl border border-border bg-surface-2 p-3 text-sm">
+                        <div><b>Packing</b><p className="text-muted-foreground">{packingItem ? [packing?.quantity, packingItem.name].join(' × ') : 'No supplies used'}</p></div>
+                        <button type="button" aria-label="Change packing" onClick={() => setPackingEdit({
+                          key: record.key, supplyId: packing?.supplyId || '', quantity: String(packing?.quantity || 1),
+                        })} className="min-h-10 px-2 font-bold text-primary">Change</button>
+                      </div>
+                    )}
                     {/* The buttons, two to a row and all the same width. */}
                     <div className="mt-3 grid grid-cols-2 gap-2">
                       {canConfirmIroning && (
@@ -1307,7 +1378,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                           disabled={busy}
                           className="h-10 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-display font-black disabled:opacity-40"
                         >
-                          {busy ? 'Saving…' : `Mark ${next.label}`}
+                          {stageBusy === record.key ? 'Saving…' : next.id === 'ready' && packingLabel ? packingLabel : `Mark ${next.label}`}
                         </button>
                       )}
 
@@ -1325,7 +1396,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                           disabled={busy}
                           className="h-10 px-3 rounded-xl border border-primary/40 bg-primary/10 text-primary text-xs font-display font-black disabled:opacity-40"
                         >
-                          Ready
+                          {packingLabel || 'Ready'}
                         </button>
                       )}
 
@@ -1352,7 +1423,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser 
                       )}
                       {record.balance > 0 && (
                         <button
-                          onClick={() => { setPartAmount(''); setPartMethod('cash'); setPartAsk(record); }}
+                          onClick={() => { setPartAmount(''); setPartCash(''); setPartMethod('cash'); setPartAsk(record); }}
                           disabled={busy}
                           className="h-10 px-2 rounded-xl border border-primary/50 bg-primary/10 text-primary text-xs font-display font-black disabled:opacity-40 flex items-center justify-center gap-1"
                         >

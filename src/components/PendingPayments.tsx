@@ -6,7 +6,7 @@ import { showToast } from '@/components/Toast';
 import ConfirmModal from '@/components/ConfirmModal';
 import ScrollLock from '@/components/ScrollLock';
 
-interface Props { store: StoreData; onUpdate: (s: StoreData) => void; }
+interface Props { store: StoreData; onUpdate: (s: StoreData) => void; currentUser?: { id?: string; name?: string; role?: string } | null; }
 
 /** The pay-by day as the date box shows it, 2026-12-05, on this phone's calendar. */
 function toDateBox(iso?: string): string {
@@ -38,7 +38,7 @@ function daysFromNow(iso?: string) {
   return diff;
 }
 
-export default function PendingPayments({ store, onUpdate }: Props) {
+export default function PendingPayments({ store, onUpdate, currentUser }: Props) {
   const summary = useMemo(() => getPendingSummary(store), [store]);
   const [filter, setFilter] = useState<'all' | 'collection' | 'overdue' | 'paid'>('all');
   const [partialFor, setPartialFor] = useState<PendingPayment | null>(null);
@@ -93,7 +93,7 @@ export default function PendingPayments({ store, onUpdate }: Props) {
     if (!amt || amt <= 0) return showToast('Enter a valid amount', 'error');
     if (amt > partialFor.balance) return showToast('Amount exceeds the outstanding balance', 'error');
     let updated: StoreData;
-    try { updated = addPaymentToPending(store, partialFor.id, amt, partialMethod); }
+    try { updated = addPaymentToPending(store, partialFor.id, amt, partialMethod, undefined, currentUser || { name: 'Owner', role: 'owner' }); }
     catch (error) { return showToast(error instanceof Error ? error.message : 'Payment failed', 'error'); }
     onUpdate(updated);
     showToast(`Recorded ₦${amt.toLocaleString()} from ${partialFor.customerName}`);

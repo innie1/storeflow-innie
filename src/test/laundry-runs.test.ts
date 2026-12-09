@@ -44,9 +44,9 @@ describe('the run is not the wash', () => {
    * a bundle that left the shop would stop counting as ready, and the ready
    * total is what the counter trusts.
    */
-  it('moving a bundle onto the road does not change its wash stage', () => {
+  it('moving a bundle onto the road does not change its wash stage', async () => {
     const record = createLocalLaundryRecord({ ...base, fulfillment: 'delivery' });
-    setLocalLaundryRunStatus('run001', record.clientRef, 'out_for_delivery');
+    await setLocalLaundryRunStatus('run001', record.clientRef, 'out_for_delivery');
 
     const saved = getLocalLaundryRecords('run001')[0];
     expect(saved.runStatus).toBe('out_for_delivery');

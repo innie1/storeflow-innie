@@ -1,3 +1,4 @@
+import { attribution, type ActorLike } from '@/lib/recorded-by';
 import {
   money,
   packSize,
@@ -136,7 +137,7 @@ export function recordCashCheckout(store: StoreData, items: { productId: string;
   return recordCheckout(store, items, { paid: money(total), method: 'cash', actorName, actorRole });
 }
 
-export function addPaymentToPending(store: StoreData, id: string, amount: number, method: PaymentMethod = 'cash', split?: PaymentAllocation): StoreData {
+export function addPaymentToPending(store: StoreData, id: string, amount: number, method: PaymentMethod = 'cash', split?: PaymentAllocation, actor?: ActorLike): StoreData {
   const p = (store.pendingPayments || []).find(x => x.id === id);
   if (!p || p.balance <= 0) throw new Error('This payment is no longer outstanding.');
   if (!Number.isFinite(amount) || amount <= 0 || money(amount) > money(p.balance)) throw new Error('Enter an amount no greater than the outstanding balance.');
@@ -152,14 +153,14 @@ export function addPaymentToPending(store: StoreData, id: string, amount: number
     customers: customers.map(c => c.id === payerId ? { ...c, outstandingDebt: money(Math.max(0, c.outstandingDebt - amount)) } : c),
     cashBalance: money((store.cashBalance || 0) + allocation.cash), bankBalance: money((store.bankBalance || 0) + allocation.bank),
     pendingPayments: (store.pendingPayments || []).map(entry => entry.id !== id ? entry : {
-      ...entry, paid: money(entry.paid + amount), balance: money(entry.balance - amount), status: money(entry.balance - amount) === 0 ? 'paid' : 'pending',
-      events: [...(entry.events || []), { date, amount, method, allocation }],
+      ...entry, customerId: payerId || entry.customerId, paid: money(entry.paid + amount), balance: money(entry.balance - amount), status: money(entry.balance - amount) === 0 ? 'paid' : 'pending',
+      events: [...(entry.events || []), { date, amount, method, allocation, ...(actor?.name ? { takenBy: actor.name } : {}), ...(actor?.id ? { takenById: actor.id } : {}) }],
     }),
   };
   // Laundry sales are receipts, whereas inventory sales are invoices. Preserve
   // the laundry receipt convention when a bundle is paid from this screen.
   if (id.startsWith('laundry-')) {
-    updated.sales = [...store.sales, { id: pid(), productId: p.items[0]?.productId || id, productName: p.items[0]?.productName || 'Laundry payment', quantity: 1, unitPrice: amount, total: amount, profit: amount, date, pendingPaymentId: id, paymentMethod: method, paymentAllocation: allocation, channel: 'in_store' }];
+    updated.sales = [...store.sales, { id: pid(), productId: p.items[0]?.productId || id, productName: p.items[0]?.productName || 'Laundry payment', quantity: 1, unitPrice: amount, total: amount, profit: amount, date, pendingPaymentId: id, paymentMethod: method, paymentAllocation: allocation, channel: 'in_store', ...attribution(actor) }];
   }
   saveStore(updated);
   return updated;
