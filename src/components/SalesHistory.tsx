@@ -7,12 +7,12 @@ import { rangeWindow } from '@/lib/revenue-window';
 import { StoreData, Sale, Expense, Restock, type UndoReason, type UndonePayment } from '@/types/store';
 import UndoPaymentSheet from '@/components/UndoPaymentSheet';
 import { clearSales, deleteSale, deleteExpense, getTrash, saveStoreDurably } from '@/lib/store-data';
-import { exportHistoryCSV, exportHistoryPDF } from '@/lib/export-data';
+import ShareHistorySheet from '@/components/ShareHistorySheet';
 import { showToast } from '@/components/Toast';
 import SaleReceipt from '@/components/SaleReceipt';
 import ConfirmAccessCode from '@/components/ConfirmAccessCode';
 import RecentlyDeleted from '@/components/RecentlyDeleted';
-import { Search, Trash2, FileText, FileSpreadsheet, Wallet, Package, Receipt, ListFilter, X, ChevronDown, Undo2 } from 'lucide-react';
+import { Search, Trash2, Share2, Wallet, Package, Receipt, ListFilter, X, Undo2 } from 'lucide-react';
 import ScrollLock from '@/components/ScrollLock';
 import { isServiceFirstBusiness } from '@/lib/business-runtime';
 import HistoryEntrySheet, { type HistorySheetItem } from '@/components/HistoryEntrySheet';
@@ -109,7 +109,7 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [dateRange, setDateRange] = useState<DateRange>('all');
-  const [dateMenuOpen, setDateMenuOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [viewReceipt, setViewReceipt] = useState<Sale | Sale[] | null>(null);
   const [viewEntry, setViewEntry] = useState<HistorySheetItem | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
@@ -274,7 +274,7 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
             type: 'sale',
             date: undone.date,
             title: serviceName,
-            subtitle: `Undone by ${undone.undoneBy} · ${undone.reason}`,
+            subtitle: `Reversed by ${undone.undoneBy} · ${undone.reason}`,
             amount: undone.amount,
             amountColor: 'text-muted-foreground',
             icon: <Undo2 className="w-4 h-4" />,
@@ -494,6 +494,21 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
 
   return (
     <div className="animate-fade-in space-y-2">
+      <div className="flex items-center gap-2">
+        <select aria-label="Report period" value={dateRange} onChange={event => setDateRange(event.target.value as DateRange)}
+          className="h-11 max-w-[34%] shrink-0 rounded-lg border border-border bg-surface-2 p-2 text-xs font-bold">
+          {DATE_RANGE_OPTIONS.map(range => <option value={range} key={range}>{DATE_RANGE_LABELS[range]}</option>)}
+        </select>
+        <label className="relative min-w-0 flex-1">
+          <Search aria-hidden="true" className="pointer-events-none absolute left-2 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <input aria-label="Search records" value={search} onChange={event => setSearch(event.target.value)} placeholder="Search records"
+            className="h-11 w-full rounded-lg border border-border bg-surface-2 pl-7 pr-2 text-sm placeholder:text-muted-foreground" />
+        </label>
+        {maySeeMoney && <button type="button" aria-label="Share report" onClick={() => setShareOpen(true)}
+          className="grid h-11 w-11 shrink-0 place-items-center rounded-lg bg-primary text-primary-foreground">
+          <Share2 aria-hidden="true" className="h-5 w-5" />
+        </button>}
+      </div>
       {/* Only worth showing once some money has come in online: a shop that
           sells only at the counter learns nothing from "Online 0%". */}
       {channelSplit.onlineRevenue > 0 && (
@@ -513,39 +528,6 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
       {/* Time frame + summary. The totals are the shop's takings, so they
           are management only; the date filter itself stays for everyone. */}
       <div className="p-2.5 rounded-xl bg-card border border-border space-y-2">
-        <div className="flex items-end justify-between gap-2">
-          <div className="relative">
-            <span
-              role="button"
-              tabIndex={0}
-              onClick={() => setDateMenuOpen(v => !v)}
-              onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') setDateMenuOpen(v => !v); }}
-              className="inline-flex items-center gap-1 text-[10px] text-muted-foreground uppercase tracking-wide font-display font-bold hover:text-foreground active:scale-95 transition cursor-pointer"
-            >
-              {DATE_RANGE_LABELS[dateRange]} <ChevronDown className={`w-3 h-3 transition-transform ${dateMenuOpen ? 'rotate-180' : ''}`} />
-            </span>
-            {dateMenuOpen && (
-              <><ScrollLock />
-                <span role="presentation" className="fixed inset-0 z-10" onClick={() => setDateMenuOpen(false)} />
-                <div className="absolute left-0 top-full mt-1 z-20 bg-card border border-border rounded-xl shadow-lg py-1 min-w-[150px]">
-                  {DATE_RANGE_OPTIONS.map(r => (
-                    <span
-                      key={r}
-                      role="button"
-                      tabIndex={0}
-                      onClick={() => { setDateRange(r); setDateMenuOpen(false); }}
-                      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { setDateRange(r); setDateMenuOpen(false); } }}
-                      className={`block w-full text-left px-3 py-2 text-xs font-display font-semibold cursor-pointer ${r === dateRange ? 'text-primary bg-primary/10' : 'text-foreground hover:bg-surface-2'}`}
-                    >
-                      {DATE_RANGE_LABELS[r]}
-                    </span>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-
         {maySeeMoney && (
         <div className="grid grid-cols-3 gap-1.5 text-center">
           <div className="px-2 py-1.5 rounded-lg bg-success/10 border border-success/20 min-w-0">
@@ -587,50 +569,7 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
         )}
       </div>
 
-      {/* Search + actions */}
-      <div className="flex flex-wrap gap-2">
-        <RecordedByFilter records={periodEntries} selected={recordedBy} onSelect={setRecordedBy} />
-        <div className="relative flex-1 min-w-[180px]">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-          <input
-            value={search}
-            onChange={e => setSearch(e.target.value)}
-            placeholder={isServiceFirstBusiness(store) ? "Search code, customer or service" : "Search product, category or receipt ID..."}
-            className="w-full p-2.5 pl-9 rounded-lg bg-surface-2 border border-border text-foreground placeholder:text-muted-foreground focus:outline-none focus:border-primary text-sm"
-          />
-        </div>
-        {mayDelete && (
-        <button
-          onClick={() => setShowTrash(true)}
-          className="relative px-3 py-1.5 rounded-lg bg-surface-2 border border-border text-[10px] font-display font-semibold text-muted-foreground hover:text-foreground flex flex-col items-center gap-0.5"
-          title="Recently deleted"
-        >
-          <Trash2 className="w-4 h-4" />
-          Deleted
-          {trashCount > 0 && (
-            <span className="absolute -top-1.5 -right-1.5 bg-primary text-primary-foreground text-[10px] font-bold rounded-full min-w-[18px] h-[18px] flex items-center justify-center px-1">
-              {trashCount}
-            </span>
-          )}
-        </button>
-        )}
-        <button
-          onClick={() => exportHistoryPDF(store)}
-          className="px-3 py-1.5 rounded-lg bg-surface-2 border border-border text-[10px] font-display font-semibold text-muted-foreground hover:text-foreground flex flex-col items-center gap-0.5"
-          title="Export PDF"
-        >
-          <FileText className="w-4 h-4" />
-          PDF
-        </button>
-        <button
-          onClick={() => exportHistoryCSV(store)}
-          className="px-3 py-1.5 rounded-lg bg-surface-2 border border-border text-[10px] font-display font-semibold text-muted-foreground hover:text-foreground flex flex-col items-center gap-0.5"
-          title="Export CSV"
-        >
-          <FileSpreadsheet className="w-4 h-4" />
-          Excel
-        </button>
-      </div>
+      <RecordedByFilter records={periodEntries} selected={recordedBy} onSelect={setRecordedBy} />
 
       {/* Filter chips */}
       <div className="flex gap-1.5">
@@ -661,6 +600,14 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
             </div>
             <div
               className={`flex-1 min-w-0 ${entry.undone ? '' : 'cursor-pointer'}`}
+              role={entry.undone ? undefined : 'button'}
+              tabIndex={entry.undone ? undefined : 0}
+              onKeyDown={event => {
+                if (!entry.undone && (event.key === 'Enter' || event.key === ' ')) {
+                  event.preventDefault();
+                  event.currentTarget.click();
+                }
+              }}
               onClick={() => {
                 if (entry.undone) return;
                 if (entry.type === 'sale') setViewEntry(sheetItemFor(entry));
@@ -697,27 +644,6 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
                 {entry.amount >= 0 ? '+' : '−'}₦{Math.abs(entry.amount).toLocaleString()}
               </p>
             </div>
-            {mayDelete && (entry.type === 'sale' || entry.type === 'expense') && (
-              isLaundryReceipt(entry) ? (
-                <button
-                  type="button"
-                  onClick={() => setConfirmDelId(entry)}
-                  aria-label={`Undo ₦${entry.amount.toLocaleString()} payment`}
-                  className="shrink-0 inline-flex items-center gap-1 rounded-lg border border-border px-2 py-1 text-[11px] font-bold text-primary hover:bg-primary/10"
-                >
-                  <Undo2 className="w-3.5 h-3.5" aria-hidden="true" /> Undo
-                </button>
-              ) : !entry.undone && (
-                <button
-                  onClick={() => setConfirmDelId(entry)}
-                  title="Delete"
-                  aria-label="Delete"
-                  className="w-7 h-7 rounded-lg bg-destructive/10 hover:bg-destructive/20 text-destructive flex items-center justify-center border border-destructive/20 shrink-0"
-                >
-                  <X className="w-3.5 h-3.5" />
-                </button>
-              )
-            )}
           </div>
         ))}
         {filtered.length === 0 && (
@@ -737,11 +663,34 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
         </div>
       )}
 
+      {mayDelete && <button type="button" onClick={() => setShowTrash(true)} className="inline-flex min-h-10 items-center gap-1.5 px-3 text-xs text-muted-foreground">
+        <Trash2 aria-hidden="true" className="h-4 w-4" /> Recently deleted {trashCount > 0 && '(' + trashCount + ')'}
+      </button>}
+
+      {shareOpen && maySeeMoney && <ShareHistorySheet storeName={store.storeName} period={DATE_RANGE_LABELS[dateRange]}
+        rows={filtered.filter(entry => !entry.undone && !entry.mirroredRestock).map(entry => ({
+          date: entry.date,
+          type: entry.type === 'sale' && isServiceFirstBusiness(store) ? 'Payment' : entry.type,
+          title: entry.title,
+          detail: entry.subtitle,
+          amount: entry.amount,
+          code: entry.code,
+        }))} onClose={() => setShareOpen(false)} />}
+
       {viewEntry && (
         <HistoryEntrySheet
           store={store}
           item={viewEntry}
           onClose={() => setViewEntry(null)}
+          correction={mayDelete ? {
+            label: viewEntry.kind === 'laundry' ? 'Undo payment' : 'Delete transaction',
+            onClick: () => {
+              const id = viewEntry.kind === 'expense' ? viewEntry.expense.id
+                : viewEntry.kind === 'laundry' ? viewEntry.sale.id : viewEntry.sales[0].id;
+              const entry = allEntries.find(row => row.id === id || (Array.isArray(row.raw) && row.raw.some(sale => sale.id === id)));
+              if (entry) { setViewEntry(null); setConfirmDelId(entry); }
+            },
+          } : undefined}
           onReceipt={viewEntry.kind === 'expense' ? undefined : () => {
             setViewReceipt(viewEntry.kind === 'laundry' ? viewEntry.sale : viewEntry.sales);
             setViewEntry(null);
@@ -767,7 +716,8 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
       {confirmDelId && reversal && (
         <UndoPaymentSheet
           store={store}
-          sale={confirmDelId.raw as Sale}
+          sales={[confirmDelId.raw as Sale]}
+          requireAccessCode
           code={confirmDelId.code}
           busy={reversing}
           onConfirm={reason => { void doUndoPayment(reason); }}

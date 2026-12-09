@@ -8,6 +8,7 @@ import {
   type LocalLaundryRecord,
 } from '@/lib/laundry-offline';
 import { readLaundryPacking } from '@/lib/supply-stock';
+import { mergeLaundryPickups, readLaundryPickups } from '@/lib/laundry-pickup';
 
 /**
  * Every laundry bundle the shop has, not just the ones taken in on this phone.
@@ -82,6 +83,7 @@ export function orderToLaundryRecord(order: any, accessCode: string): LocalLaund
     workflowStage: (STAGES.has(stage as LaundryWorkflowStage) ? stage : 'received') as LaundryWorkflowStage,
     stageUpdatedAt: m.stage_updated_at || order?.updated_at || undefined,
     packing: readLaundryPacking(m.packing),
+    pickups: readLaundryPickups(m.pickups),
     stageHistory: Array.isArray(m.stage_history) ? (m.stage_history as LaundryStageStep[]) : undefined,
     recordedByName: m.recorded_by_name || undefined,
     recordedByRole: m.recorded_by_role || undefined,
@@ -131,6 +133,7 @@ export function shopLaundryRecords(accessCode: string): LocalLaundryRecord[] {
     byRef.set(mine.clientRef, {
       ...mine,
       packing: theirs.packing ?? mine.packing,
+      pickups: mergeLaundryPickups(mine.pickups || [], theirs.pickups || []),
       ...(useMine ? {} : {
         workflowStage: theirs.workflowStage,
         stageUpdatedAt: theirs.stageUpdatedAt,

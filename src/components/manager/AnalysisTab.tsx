@@ -1,4 +1,5 @@
-import { type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
+import ConfirmUndoDialog from '@/components/ConfirmUndoDialog';
 import { saveStore, updateProduct, undoAutoPrice } from '@/lib/store-data';
 import {
   expenseAnalysis,
@@ -92,6 +93,8 @@ function SalesCard({ store }: { store: ManagerState['store'] }) {
  */
 export default function AnalysisTab({ s }: { s: ManagerState }) {
   const { store, onUpdate, settings, pendingPriceAccept, setPendingPriceAccept } = s;
+  const [undoPriceId, setUndoPriceId] = useState<string | null>(null);
+  const undoPrice = store.autoPriceLog?.find(entry => entry.id === undoPriceId && !entry.undone);
   const isService = isServiceFirstBusiness(store);
   // Every laundry payment is filed under one line, so it is always the "best seller".
   const insights = isService ? s.insights.filter(i => i.id !== 'best') : s.insights;
@@ -113,6 +116,19 @@ export default function AnalysisTab({ s }: { s: ManagerState }) {
 
   return (
     <div className="space-y-4 animate-fade-in">
+      {undoPrice && <ConfirmUndoDialog title="Undo price change?"
+        message={undoPrice.productName + ' will return to ' + naira(undoPrice.oldPrice) + '.'}
+        onCancel={() => setUndoPriceId(null)}
+        onConfirm={() => {
+          setUndoPriceId(null);
+          const next = undoAutoPrice(store, undoPrice.id);
+          if (next === store) {
+            showToast('The price has changed again. Check its current price.', 'info');
+            return;
+          }
+          onUpdate(next);
+          showToast(undoPrice.productName + ' back to ' + naira(undoPrice.oldPrice));
+        }} />}
       <Section title="When you are busy">
         {isLaundry ? (
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-start">
@@ -214,11 +230,7 @@ export default function AnalysisTab({ s }: { s: ManagerState }) {
                         </p>
                         {stillCurrent ? (
                           <button
-                            onClick={() => {
-                              const updated = undoAutoPrice(store, e.id);
-                              onUpdate(updated);
-                              showToast(`${e.productName} back to ${naira(e.oldPrice)}`);
-                            }}
+                            onClick={() => setUndoPriceId(e.id)}
                             className="mt-1 px-3 py-1.5 rounded-lg text-[11px] font-display font-bold bg-destructive/10 text-destructive border border-destructive/30 flex items-center gap-1"
                           >
                             <Undo2 className="w-3 h-3" /> Undo

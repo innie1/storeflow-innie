@@ -41,9 +41,10 @@ interface Props {
   onClose: () => void;
   /** Opens the customer's receipt, where it can be printed or sent on WhatsApp. */
   onReceipt?: () => void;
+  correction?: { label: string; onClick: () => void };
 }
 
-export default function HistoryEntrySheet({ item, onClose, onReceipt }: Props) {
+export default function HistoryEntrySheet({ item, onClose, onReceipt, correction }: Props) {
   let title = '';
   let subtitle = '';
   let rows: React.ReactNode = null;
@@ -141,6 +142,11 @@ export default function HistoryEntrySheet({ item, onClose, onReceipt }: Props) {
           </button>
         </div>
         <div className="px-4 py-2 max-h-[60vh] overflow-y-auto">{rows}</div>
+        {correction && (
+          <button type="button" onClick={correction.onClick} className="mx-4 my-2 min-h-10 rounded-lg px-2 text-sm font-bold text-destructive">
+            {correction.label}
+          </button>
+        )}
         <div className="p-4 pt-2 grid grid-cols-2 gap-2">
           {onReceipt && item.kind !== 'expense' ? (
             <button

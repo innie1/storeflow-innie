@@ -1,7 +1,8 @@
+import ConfirmUndoDialog from '@/components/ConfirmUndoDialog';
 import { commitCashCheckout } from '@/lib/committed-checkout';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { StoreData, TabId } from '@/types/store';
-import { addProduct, receiveStock, importPurchaseOrderByCode } from '@/lib/store-data';
+import { addProduct, receiveStock, importPurchaseOrderByCode, saveStoreDurably } from '@/lib/store-data';
 import { pendingStaffExpenses } from '@/lib/staff-expenses';
 import { flowAddExpense, flowRecordPayment, flowAddInvestment, flowAddLoan, flowAddWithdrawal, flowReceiveStock } from '@/lib/flow-finance-actions';
 import { applyTheme, setThemeMode, ThemeMode, THEMES, ThemeId } from '@/lib/theme';
@@ -78,7 +79,10 @@ export default function FlowChat({ store, onClose, onNavigate, onUpdate }: FlowC
   const [voiceOn, setVoiceOn] = useState(() => localStorage.getItem('storeflow_flow_voice') === '1');
   const [lastProductId, setLastProductId] = useState<string | null>(savedBrain.lastProductId || null);
   const [lastIntent, setLastIntent] = useState<OperatingIntent | undefined>(savedBrain.lastIntent as OperatingIntent | undefined);
-  const [lastUndo, setLastUndo] = useState<StoreData | null>(null);
+  const [lastUndo, setLastUndo] = useState<{ before: StoreData; after: StoreData } | null>(null);
+  const [undoOpen, setUndoOpen] = useState(false);
+  const [undoBusy, setUndoBusy] = useState(false);
+  const undoSaving = useRef(false);
   const [addDraft, setAddDraft] = useState<AddDraft | null>(null);
   const [addStep, setAddStep] = useState<'cost'|'sell'|'qty'|'category'|'confirm'>('cost');
   const [showReceiptImport, setShowReceiptImport] = useState(false);
@@ -121,7 +125,14 @@ export default function FlowChat({ store, onClose, onNavigate, onUpdate }: FlowC
   };
   const flow = (text: string, actions?: ChatAction[]) => { setMessages(prev => [...prev, { id: id('flow'), from: 'flow', text, actions }]); speak(text); };
   const you = (text: string) => setMessages(prev => [...prev, { id: id('you'), from: 'you', text }]);
-  const rememberUndo = () => setLastUndo(store);
+  const rememberUndo = (after: StoreData) => {
+    if (after !== store) setLastUndo({ before: store, after });
+  };
+
+  const requestUndo = () => {
+    if (!lastUndo) flow('There is nothing recent I can undo.');
+    else setUndoOpen(true);
+  };
 
   const enableDeviceCheckins = async () => {
     const permission = await requestFlowNotificationPermission();
@@ -195,12 +206,12 @@ export default function FlowChat({ store, onClose, onNavigate, onUpdate }: FlowC
 
   const executeSales = async (items: FlowLineItem[]) => {
     if (!items.length) { flow('I could not match those products to your catalog. Try the exact product name, or teach me an alias.'); return; }
-    rememberUndo();
     const result = await commitCashCheckout(store, items.map(item => ({ productId: item.product.product.id, quantity: item.quantity })), 'Flow', 'FlowChat');
     if (result.error) { flow(result.error); setLastUndo(null); return; }
     const next = result.store;
     const total = result.total;
     const profit = result.sales.reduce((sum, sale) => sum + sale.profit, 0);
+    rememberUndo(next);
     const done = result.sales.map(sale => `${sale.quantity} ${sale.productName}`);
     onUpdate(next);
     if (items.length === 1) { const p = next.products.find(x => x.id === items[0].product.product.id)!; setLastProductId(p.id); rememberBrainContext(next, { lastIntent: 'sell', lastProductId: p.id, lastTopic: 'sales', lastAction: 'sell' }); flow(`Done — sold **${items[0].quantity} ${p.name}**.\nTotal: **${money(total)}**\nProfit: **${money(profit)}**\nStock: **${p.quantity} remaining**${p.quantity === 0 ? '\n⚠️ Now out of stock.' : ''}`); }
@@ -210,14 +221,15 @@ export default function FlowChat({ store, onClose, onNavigate, onUpdate }: FlowC
 
   const executeRestock = (items: FlowLineItem[], funding: 'balance' | 'new_money' = 'balance') => {
     if (!items.length) { flow('I could not match the products. Tell me the exact catalog names, for example **Add 5 Milo, 3 Peak Milk and 10 Indomie**.'); return; }
-    rememberUndo(); let next = store; const done: string[] = [];
+    let next = store; const done: string[] = [];
     for (const item of items) { const p = next.products.find(x => x.id === item.product.product.id); if (!p) continue; next = flowReceiveStock(next, [{ productId: p.id, quantity: item.quantity, costPrice: p.costPrice }], funding, 'FlowChat'); done.push(`${item.quantity} ${p.name}`); }
+    rememberUndo(next);
     onUpdate(next); setLastProductId(items[0].product.product.id); rememberBrainContext(next, { lastIntent: 'restock', lastProductId: items[0].product.product.id, lastTopic: 'inventory', lastAction: `restock:${funding}` }); flow(`Done — added stock for **${done.length} products** using **${funding === 'new_money' ? 'new money' : 'business balance'}**.\n${done.map(x => `• ${x}`).join('\n')}${funding === 'new_money' ? '\n\nBusiness cash/bank/wallet balances were not reduced.' : ''}`); showToast('Stock updated by Flow', 'success');
   };
 
   const finishAdd = (draft: AddDraft) => {
     if (draft.costPrice == null || draft.sellingPrice == null || draft.quantity == null || !draft.category) { flow('I still need cost, selling price, quantity and category.'); return; }
-    rememberUndo(); const next = addProduct(store, { name: draft.name, costPrice: draft.costPrice, sellingPrice: draft.sellingPrice, quantity: draft.quantity, category: draft.category }); onUpdate(next); setLastProductId(next.products[next.products.length - 1]?.id || null); setAddDraft(null); flow(`Added **${draft.name}** to Inventory.\nStock: ${draft.quantity}\nSelling: ${money(draft.sellingPrice)}\nCost: ${money(draft.costPrice)}.`); showToast('Product added', 'success');
+    const next = addProduct(store, { name: draft.name, costPrice: draft.costPrice, sellingPrice: draft.sellingPrice, quantity: draft.quantity, category: draft.category }); rememberUndo(next); onUpdate(next); setLastProductId(next.products[next.products.length - 1]?.id || null); setAddDraft(null); flow(`Added **${draft.name}** to Inventory.\nStock: ${draft.quantity}\nSelling: ${money(draft.sellingPrice)}\nCost: ${money(draft.costPrice)}.`); showToast('Product added', 'success');
   };
 
   const handleAddWizard = (text: string) => {
@@ -400,7 +412,7 @@ export default function FlowChat({ store, onClose, onNavigate, onUpdate }: FlowC
     if (expenseMatch) {
       const note = expenseMatch[1]?.trim() || 'Recorded by Flow';
       const category = /transport/i.test(note) ? 'Transport' : /rent/i.test(note) ? 'Rent' : /salary|wage/i.test(note) ? 'Salaries' : /utility|electric|power|water/i.test(note) ? 'Utilities' : 'Other';
-      confirm(`Record ${money(amount)} as ${category.toLowerCase()} expense${note !== 'Recorded by Flow' ? ` for ${note}` : ''}?`, () => { rememberUndo(); const next = flowAddExpense(store, amount, category, note); onUpdate(next); const waits = pendingStaffExpenses(next).length > pendingStaffExpenses(store).length; flow(waits ? `Done. **${money(amount)}** sent to the owner for approval.` : `Done. Recorded **${money(amount)}** expense.`); showToast(waits ? 'Expense waiting for owner approval' : 'Expense recorded by Flow', 'success'); });
+      confirm(`Record ${money(amount)} as ${category.toLowerCase()} expense${note !== 'Recorded by Flow' ? ` for ${note}` : ''}?`, () => { const next = flowAddExpense(store, amount, category, note); rememberUndo(next); onUpdate(next); const waits = pendingStaffExpenses(next).length > pendingStaffExpenses(store).length; flow(waits ? `Done. **${money(amount)}** sent to the owner for approval.` : `Done. Recorded **${money(amount)}** expense.`); showToast(waits ? 'Expense waiting for owner approval' : 'Expense recorded by Flow', 'success'); });
       return true;
     }
 
@@ -421,28 +433,28 @@ export default function FlowChat({ store, onClose, onNavigate, onUpdate }: FlowC
       const pending = customer ? (store.pendingPayments || []).find(p => p.status === 'pending' && (p.customerId ? p.customerId === customer.id : p.customerName.toLowerCase() === customer.name.toLowerCase())) : undefined;
       if (!pending) { flow(`I couldn't find a pending debt for **${customerName}**. I won't record a payment against the wrong customer.`); return true; }
       const effective = Math.min(amount, pending.balance);
-      confirm(`Record ${money(effective)} payment from **${pending.customerName}**?`, () => { rememberUndo(); const next = flowRecordPayment(store, pending.id, effective, 'cash'); onUpdate(next); flow(`Done. **${pending.customerName}** now owes about **${money(Math.max(0, pending.balance - effective))}**.`); showToast('Payment recorded by Flow', 'success'); });
+      confirm(`Record ${money(effective)} payment from **${pending.customerName}**?`, () => { const next = flowRecordPayment(store, pending.id, effective, 'cash'); rememberUndo(next); onUpdate(next); flow(`Done. **${pending.customerName}** now owes about **${money(Math.max(0, pending.balance - effective))}**.`); showToast('Payment recorded by Flow', 'success'); });
       return true;
     }
 
     const investmentMatch = q.match(/^(?:add|record)\s+(?:an?\s+)?investment\s+(?:of\s+)?₦?[\d,]+(?:\.\d+)?(?:\s+(?:from|using)\s+(.+))?$/i);
     if (investmentMatch) {
       const source = investmentMatch[1]?.trim() || 'Cash Drawer';
-      confirm(`Record ${money(amount)} as a new business investment from ${source}?`, () => { rememberUndo(); const next = flowAddInvestment(store, amount, source, 'Investment recorded by Flow'); onUpdate(next); flow(`Done. Added **${money(amount)}** investment.`); showToast('Investment recorded by Flow', 'success'); });
+      confirm(`Record ${money(amount)} as a new business investment from ${source}?`, () => { const next = flowAddInvestment(store, amount, source, 'Investment recorded by Flow'); rememberUndo(next); onUpdate(next); flow(`Done. Added **${money(amount)}** investment.`); showToast('Investment recorded by Flow', 'success'); });
       return true;
     }
 
     const loanMatch = q.match(/^(?:add|record|take)\s+(?:a\s+)?loan\s+(?:of\s+)?₦?[\d,]+(?:\.\d+)?(?:\s+from\s+(.+))?$/i);
     if (loanMatch) {
       const source = loanMatch[1]?.trim() || 'Cash Drawer';
-      confirm(`Record a **${money(amount)}** loan from ${source}?`, () => { rememberUndo(); const next = flowAddLoan(store, amount, source); onUpdate(next); flow(`Done. Recorded the **${money(amount)}** loan.`); showToast('Loan recorded by Flow', 'success'); });
+      confirm(`Record a **${money(amount)}** loan from ${source}?`, () => { const next = flowAddLoan(store, amount, source); rememberUndo(next); onUpdate(next); flow(`Done. Recorded the **${money(amount)}** loan.`); showToast('Loan recorded by Flow', 'success'); });
       return true;
     }
 
     const withdrawalMatch = q.match(/^(?:record|add|make)\s+(?:an?\s+)?withdrawal\s+(?:of\s+)?₦?[\d,]+(?:\.\d+)?(?:\s+(?:for|on)\s+(.+))?$/i);
     if (withdrawalMatch) {
       const note = withdrawalMatch[1]?.trim() || 'Withdrawal recorded by Flow';
-      confirm(`Record a **${money(amount)}** owner withdrawal${note !== 'Withdrawal recorded by Flow' ? ` for ${note}` : ''}?`, () => { rememberUndo(); const next = flowAddWithdrawal(store, amount, note); onUpdate(next); flow(`Done. Recorded **${money(amount)}** withdrawal.`); showToast('Withdrawal recorded by Flow', 'success'); });
+      confirm(`Record a **${money(amount)}** owner withdrawal${note !== 'Withdrawal recorded by Flow' ? ` for ${note}` : ''}?`, () => { const next = flowAddWithdrawal(store, amount, note); rememberUndo(next); onUpdate(next); flow(`Done. Recorded **${money(amount)}** withdrawal.`); showToast('Withdrawal recorded by Flow', 'success'); });
       return true;
     }
     return false;
@@ -557,7 +569,7 @@ export default function FlowChat({ store, onClose, onNavigate, onUpdate }: FlowC
     if (handleFlowMessageOrder(text)) return;
     if (handleAppControl(text)) return;
     if (handleFinanceMutation(text)) return;
-    if (/^(undo|undo that|reverse that|take that back)$/i.test(text)) { if (!lastUndo) flow('There is nothing recent I can undo.'); else { const previous = lastUndo; setLastUndo(null); onUpdate(previous); rememberBrainContext(previous, { lastAction: 'undo' }); flow('Done — I reversed my last change.'); } return; }
+    if (/^(undo|undo that|reverse that|take that back)$/i.test(text)) { requestUndo(); return; }
     if (addDraft) { handleAddWizard(text); return; }
 
     const flexible = understandFlexible(store, text);
@@ -647,7 +659,7 @@ export default function FlowChat({ store, onClose, onNavigate, onUpdate }: FlowC
       if (handleAppControl(text)) return;
       flow('I can control your StoreFlow settings. Tell me what you want to turn on, turn off, or change.'); return;
     }
-    if (plan.intent === 'undo') { if (!lastUndo) flow('There is nothing recent I can undo.'); else { const previous = lastUndo; setLastUndo(null); onUpdate(previous); rememberBrainContext(previous, { lastAction: 'undo' }); flow('Done — I reversed my last change.'); } return; }
+    if (plan.intent === 'undo') { requestUndo(); return; }
     if (plan.intent === 'sell') {
       if (!plan.items.length) { flow('I could not match those products to your catalog.'); return; }
       flow(`You are about to sell:\n${plan.items.map(i => `• ${i.quantity} ${i.product.product.name}`).join('\n')}\n\nConfirm the sale?`, [
@@ -704,6 +716,33 @@ export default function FlowChat({ store, onClose, onNavigate, onUpdate }: FlowC
   const deleteSession = (sid: string) => setSessions(prev => { const n = prev.filter(s => s.id !== sid); saveSessions(storeKey, n); return n; });
 
   return (<div className="fixed inset-0 z-50 flex flex-col bg-background">
+    {undoOpen && lastUndo && <ConfirmUndoDialog title="Undo Flow’s last change?"
+      message="Flow will reverse its last saved change in this shop."
+      busy={undoBusy} onCancel={() => setUndoOpen(false)}
+      onConfirm={async () => {
+        if (undoSaving.current) return;
+        if (store !== lastUndo.after) {
+          setUndoOpen(false);
+          setLastUndo(null);
+          flow('The shop has changed since then. Open the original record to correct it.');
+          return;
+        }
+        undoSaving.current = true;
+        setUndoBusy(true);
+        try {
+          await saveStoreDurably(lastUndo.before);
+          onUpdate(lastUndo.before);
+          rememberBrainContext(lastUndo.before, { lastAction: 'undo' });
+          setUndoOpen(false);
+          setLastUndo(null);
+          flow('I reversed my last change.');
+        } catch {
+          showToast('Could not save the undo. Try again.', 'error');
+        } finally {
+          undoSaving.current = false;
+          setUndoBusy(false);
+        }
+      }} />}
     <div className="flex items-center gap-2 px-3 py-2 border-b border-border">
       <div className="relative h-7 w-7 shrink-0 overflow-hidden rounded-full"><Mascot size={26} /></div>
       <div className="min-w-0 flex-1">
@@ -729,7 +768,7 @@ export default function FlowChat({ store, onClose, onNavigate, onUpdate }: FlowC
               {[
                 { label: 'New message', icon: Plus, onClick: () => { setShowHeaderMenu(false); newChat(); }, disabled: false },
                 { label: 'Message history', icon: History, onClick: () => { setShowHeaderMenu(false); setShowHistory(true); }, disabled: false },
-                { label: lastUndo ? 'Undo last change' : 'Nothing to undo', icon: RotateCcw, onClick: () => { setShowHeaderMenu(false); if (lastUndo) { onUpdate(lastUndo); setLastUndo(null); flow('Undone.'); } }, disabled: !lastUndo },
+                { label: lastUndo ? 'Undo last change' : 'Nothing to undo', icon: RotateCcw, onClick: () => { setShowHeaderMenu(false); requestUndo(); }, disabled: !lastUndo },
                 { label: 'Enable check-ins', icon: Bell, onClick: () => { setShowHeaderMenu(false); enableDeviceCheckins(); }, disabled: false },
               ].map(({ label, icon: Icon, onClick, disabled }) => (
                 <button key={label} onClick={onClick} disabled={disabled} className="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-left text-xs font-semibold hover:bg-surface-2/60 disabled:opacity-40 disabled:cursor-not-allowed">

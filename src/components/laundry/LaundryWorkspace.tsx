@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { byContributor, recordedByLabel } from '@/lib/recorded-by';
 import RecordedByFilter from '@/components/RecordedByFilter';
-import type { StoreData } from '@/types/store';
+import type { Sale, StoreData, UndoReason } from '@/types/store';
 import LaundryWalkInIntake from '@/components/laundry/LaundryWalkInIntake';
 import {
   consumeLaundryWorkspaceView,
@@ -13,7 +13,7 @@ import {
   type LaundryWorkspaceView,
 } from '@/lib/laundry-workspace';
 import { describeDue, type DueLabel } from '@/lib/laundry-due';
-import { checkSplit, laundryBalance, lastLaundryPayment, recordLaundryPayment, recordSplitLaundryPayment, undoLaundryPayment } from '@/lib/laundry-money';
+import { checkSplit, laundryBalance, lastLaundryPayment, recordLaundryPayment, recordSplitLaundryPayment, reverseLaundryPayment } from '@/lib/laundry-money';
 import {
   getLocalLaundryRecords,
   LAUNDRY_LOCAL_CHANGED_EVENT,
@@ -23,6 +23,7 @@ import {
   mergeLaundryRecords,
   nextLaundryStage,
   updateLaundryOrderStage,
+  savePartialLaundryPickup,
   type LaundryWorkflowStage,
   setLocalLaundryCollectedBy,
   setLocalLaundryCollectors,
@@ -50,6 +51,9 @@ import { isPerPieceWorker, workRecordFromOrder } from '@/lib/piece-work';
 import { ironingRemaining, type IroningBundle } from '@/lib/ready-ironing';
 import ConfirmIroning from '@/components/laundry/ConfirmIroning';
 import { readLaundryPacking, stockUnits } from '@/lib/supply-stock';
+import PartialPickupSheet, { type PickupPayment } from '@/components/laundry/PartialPickupSheet';
+import type { PickupLine } from '@/lib/laundry-pickup';
+import UndoPaymentSheet from '@/components/UndoPaymentSheet';
 
 interface Props {
   store: StoreData;
@@ -130,6 +134,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
     ? (store.staffMembers || []).find(member => member.id === currentUser.id && isPerPieceWorker(member))
     : undefined;
   /** A bundle about to be handed over with money still owed on it. */
+  const [pickupAsk, setPickupAsk] = useState<string | null>(null);
   const [collectGuard, setCollectGuard] = useState<DecoratedRecord | null>(null);
   /** A bundle being handed over that lists other people who may collect it: who came? */
   const [collectorAsk, setCollectorAsk] = useState<{ record: DecoratedRecord; force: boolean } | null>(null);
@@ -144,7 +149,9 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
    * phones disagreeing about what the customer owes.
    */
   const canUndoPayment = !store.staffDevice && (!currentUser?.role || currentUser.role === 'owner');
-  const [undoAsk, setUndoAsk] = useState<string | null>(null);
+  const [undoAsk, setUndoAsk] = useState<{ sales: Sale[]; code: string } | null>(null);
+  const [undoBusy, setUndoBusy] = useState(false);
+  const undoSaving = useRef(false);
   /** A bundle being paid some in cash and the rest by transfer, and whether it is handed over after. */
   const [splitAsk, setSplitAsk] = useState<{ record: DecoratedRecord; thenCollect: boolean } | null>(null);
   const [splitCash, setSplitCash] = useState('');
@@ -380,24 +387,25 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
    * the queue down.
    */
   const takingPayment = useRef(false);
+  const paymentDetails = useCallback((record: DecoratedRecord) => ({
+    clientRef: record.clientRef,
+    tagCode: record.tagCode,
+    customerName: record.customerName,
+    customerPhone: record.customerPhone,
+    serviceId: String(record.order?.order_items?.[0]?.product_id || record.serviceName),
+    serviceName: record.serviceName,
+    total: record.total,
+    laterPayment: true,
+    takenBy: currentUser?.name,
+    takenByRole: currentUser?.role,
+    takenById: currentUser?.id,
+  }), [currentUser]);
   const collectPayment = useCallback(async (record: DecoratedRecord, method: CounterMethod | 'split', cashPart = 0, amount?: number): Promise<boolean> => {
     if (record.balance <= 0 || takingPayment.current) return false;
     // A part payment is less than the balance; never more than it.
     const paying = amount ?? record.balance;
     if (!Number.isFinite(paying) || paying <= 0 || paying > record.balance) return false;
-    const paymentFor = {
-      clientRef: record.clientRef,
-      tagCode: record.tagCode,
-      customerName: record.customerName,
-      customerPhone: record.customerPhone,
-      serviceId: String(record.order?.order_items?.[0]?.product_id || record.serviceName),
-      serviceName: record.serviceName,
-      total: record.total,
-      laterPayment: true,
-      takenBy: currentUser?.name,
-      takenByRole: currentUser?.role,
-      takenById: currentUser?.id,
-    };
+    const paymentFor = paymentDetails(record);
     const cash = method === 'split' ? Math.min(paying, Math.max(0, cashPart)) : 0;
     const transfer = method === 'split' ? Math.round((paying - cash) * 100) / 100 : 0;
     // onUpdate only moves React state; without saveStore the payment is lost
@@ -420,36 +428,43 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
       : method === 'cash' ? 'in cash' : 'by transfer';
     const left = record.balance - paying;
     const said = `₦${paying.toLocaleString()} received ${how} for ${record.tagCode}${left > 0 ? ` · ₦${left.toLocaleString()} left to pay` : ''}`;
-    // Both parts of a split come off together: it was one payment at the counter.
-    const parts = method === 'split' && cash > 0 && transfer > 0 ? 2 : 1;
-    // Tapped by mistake is found out at once, so the way back is right there.
-    if (store.staffDevice) showToast(said);
-    else showToast(`${said} · Tap to undo`, 'success', 8000, () => undoPayment(record, true, parts));
-    return true;
-  }, [store, onUpdate, currentUser]);
-
-  /** Takes back the last payment on a bundle: the bundle owes again what it owed before. */
-  const undoPayment = async (record: Pick<DecoratedRecord, 'clientRef' | 'tagCode'>, fromToast = false, parts = 1) => {
-    const current = latestStore.current;
-    const last = lastLaundryPayment(current, record.clientRef);
-    if (!last) return;
-    let next = current;
-    let amount = 0;
-    for (let i = 0; i < parts; i += 1) {
-      const part = lastLaundryPayment(next, record.clientRef);
-      if (!part) break;
-      amount += part.amount;
-      next = undoLaundryPayment(next, record.clientRef, { name: currentUser?.name || 'Owner', role: currentUser?.role || 'owner' });
+    const sales = next.sales.slice(store.sales.length);
+    if (canUndoPayment && sales.length) {
+      showToast(said + ' · Tap to undo', 'success', 8000, () => setUndoAsk({ sales, code: record.tagCode }));
+    } else {
+      showToast(said);
     }
+    return true;
+  }, [store, onUpdate, paymentDetails, canUndoPayment]);
+
+  const undoPayment = async (reason: UndoReason) => {
+    if (!undoAsk || undoSaving.current || takingPayment.current) return;
+    const current = latestStore.current;
+    const by = { name: currentUser?.name || 'Owner', role: currentUser?.role || 'owner' };
+    let next = current;
+    for (const sale of undoAsk.sales) {
+      const reversed = reverseLaundryPayment(next, sale.id, by, reason);
+      if (next === reversed) {
+        showToast('This payment has changed. Open the latest transaction to review it.', 'error');
+        return;
+      }
+      next = reversed;
+    }
+    undoSaving.current = true;
+    takingPayment.current = true;
+    setUndoBusy(true);
     try {
       await saveStoreDurably(next);
+      onUpdate(next);
+      setUndoAsk(null);
+      showToast('Payment undone.');
     } catch {
       showToast('The payment change could not be saved on this phone.', 'error');
-      return;
+    } finally {
+      undoSaving.current = false;
+      takingPayment.current = false;
+      setUndoBusy(false);
     }
-    onUpdate(next);
-    setUndoAsk(null);
-    showToast(`Undone: ₦${amount.toLocaleString()} taken off ${record.tagCode}. It is owed again.`, fromToast ? 'info' : 'success');
   };
 
   /**
@@ -465,6 +480,8 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
    * unpaid" stays available, and the balance stays on the books.
    */
   const changeStage = useCallback(async (record: DecoratedRecord, stage: LaundryWorkflowStage, force = false) => {
+    if ((record.pickups.length && !LAUNDRY_SETTLED_STAGES.includes(stage))
+      || (stage === 'collected' && record.order._pickupSyncError)) return;
     // Somebody else may collect this one, so ask who came before anything else.
     if (stage === 'collected' && (record.collectors || []).length > 0 && handedTo.current?.key !== record.key) {
       setCollectorAsk({ record, force });
@@ -479,8 +496,10 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
     setStageBusy(record.key);
     try {
       const choice = packingChoices[record.key] || defaultPacking;
-      const options = stage === 'ready' && choice && !readLaundryPacking(record.order.service_metadata?.packing) ? {
-        packing: { ...choice, at: new Date().toISOString() },
+      const packing = stage === 'ready' && choice && !readLaundryPacking(record.order.service_metadata?.packing)
+        ? { ...choice, at: new Date().toISOString() } : undefined;
+      const options = packing || (stage === 'collected' && record.pickups.length) ? {
+        packing,
         cloudRecord: orderToLaundryRecord(record.order, store.accessCode),
       } : undefined;
       const accepted = await updateLaundryOrderStage(store.accessCode, record.order, stage, options);
@@ -505,14 +524,56 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
     }
   }, [defaultPacking, packingChoices, store.accessCode]);
 
+  const recordPickup = async (record: DecoratedRecord, lines: PickupLine[], collectedBy: string, payment?: PickupPayment) => {
+    if (stageSaving.current || takingPayment.current) return 'A change is already saving. Try again.';
+    takingPayment.current = true;
+    stageSaving.current = true;
+    setStageBusy(record.key);
+    try {
+      const current = latestStore.current;
+      const fresh = decorateRecord(record.order, current);
+      if (payment && payment.amount > fresh.balance) return 'The balance changed. Check the amount and try again.';
+      const at = new Date().toISOString();
+      const details = { ...paymentDetails(record), at };
+      const next = !payment ? current : payment.method === 'split'
+        ? recordSplitLaundryPayment(current, { ...details, cash: payment.cash, transfer: checkSplit(fresh.balance, payment.amount, payment.cash).transfer })
+        : recordLaundryPayment(current, { ...details, amountPaid: payment.amount, method: payment.method });
+      const observed = { ...orderToLaundryRecord(record.order, current.accessCode), clientRef: record.clientRef };
+      const saved = await savePartialLaundryPickup(current.accessCode, observed, {
+        id: crypto.randomUUID(), at, lines, by: currentUser?.name, collectedBy: collectedBy || undefined,
+      }, payment ? pairedWrite => saveStoreDurably(next, { pairedWrite }) : undefined);
+      if (!saved) return 'The remaining pieces changed. Check the order before recording pickup.';
+      if (payment) onUpdate(next);
+      setPickupAsk(null);
+      showToast('Pickup recorded. The remaining pieces are still ready.');
+      return;
+    } catch {
+      return 'Could not save this pickup on the phone. Try again.';
+    } finally {
+      takingPayment.current = false;
+      stageSaving.current = false;
+      setStageBusy(null);
+    }
+  };
+
   const settleAndCollect = async (record: DecoratedRecord, method: CounterMethod | 'split', cashPart = 0) => {
     if (!(await collectPayment(record, method, cashPart))) return;
     setCollectGuard(null);
     changeStage(record, 'collected', true);
   };
 
+  const pickupRecord = decorated.find(record => record.key === pickupAsk && record.stage === 'ready');
   return (
     <div className="space-y-4 pt-1">
+      {undoAsk && canUndoPayment && <UndoPaymentSheet key={undoAsk.sales[0].id} store={store} sales={undoAsk.sales}
+        code={undoAsk.code} busy={undoBusy} onCancel={() => setUndoAsk(null)} onConfirm={reason => void undoPayment(reason)} />}
+      {pickupRecord && <PartialPickupSheet
+        pieces={pickupRecord.pickupPieces.filter(piece => piece.remaining > 0)}
+        balance={pickupRecord.balance}
+        collectors={pickupRecord.collectors || []}
+        onClose={() => setPickupAsk(null)}
+        onSave={(lines, collectedBy, payment) => recordPickup(pickupRecord, lines, collectedBy, payment)}
+      />}
       {packingEdit && (
         <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-background/80 p-4">
           <form role="dialog" aria-label="Change packing" className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 space-y-3" onSubmit={event => {
@@ -591,7 +652,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                         type="button"
                         role="radio"
                         aria-checked={record.stage === stage.id}
-                        disabled={stageBusy === record.key}
+                        disabled={stageBusy === record.key || (record.pickups.length > 0 && !LAUNDRY_SETTLED_STAGES.includes(stage.id))}
                         onClick={() => { close(); if (stage.id !== record.stage) changeStage(record, stage.id); }}
                         className={row}
                       >
@@ -1191,7 +1252,12 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                             <div className="fixed inset-0 z-[60]" aria-hidden="true" onClick={() => setSyncNote(null)} />
                             <div role="note" data-sync-note className="absolute right-0 top-full mt-2.5 z-[61] w-64 rounded-2xl border border-border bg-surface-2 p-3 text-left shadow-lg">
                               <span aria-hidden="true" className="absolute -top-1.5 right-2.5 w-3 h-3 rotate-45 bg-surface-2 border-l border-t border-border" />
-                              {record.synced ? (
+                              {record.order._pickupSyncError ? (
+                                <>
+                                  <p className="text-xs font-bold text-amber-500">Pickup needs review</p>
+                                  <p className="mt-1 text-[11px] text-muted-foreground">{record.order._pickupSyncError}</p>
+                                </>
+                              ) : record.synced ? (
                                 <>
                                   <p className="text-xs font-display font-black text-emerald-500 flex items-center gap-1.5"><Cloud className="w-3.5 h-3.5" /> Saved online</p>
                                   <p className="text-[11px] text-muted-foreground mt-1">This order is backed up and shows on every phone in your shop.</p>
@@ -1292,6 +1358,14 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                       );
                     })()}
 
+                    {record.pickups.length > 0 && (
+                      <div className="mt-3 space-y-1 rounded-xl border border-border bg-surface-2 p-3 text-xs">
+                        <p><b>Handed back</b> · {record.pickupPieces.filter(piece => record.stage === 'collected' || piece.collected > 0)
+                          .map(piece => [record.stage === 'collected' ? piece.total : piece.collected, piece.garment].join(' ')).join(' · ')}</p>
+                        {record.stage !== 'collected' && <p><b>Ready for pickup</b> · {record.pickupPieces.filter(piece => piece.remaining > 0)
+                          .map(piece => [piece.remaining, piece.garment].join(' ')).join(' · ')}</p>}
+                      </div>
+                    )}
                     {/* Who did what, as a small table with its labels on the
                         left. "Taken in by" is said once; only the newest step
                         shows here, and the whole list is in More. */}
@@ -1375,13 +1449,21 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                       {next && (
                         <button
                           onClick={() => changeStage(record, next.id)}
-                          disabled={busy}
+                          disabled={busy || (next.id === 'collected' && Boolean(record.order._pickupSyncError))}
                           className="h-10 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-display font-black disabled:opacity-40"
                         >
-                          {stageBusy === record.key ? 'Saving…' : next.id === 'ready' && packingLabel ? packingLabel : `Mark ${next.label}`}
+                          {stageBusy === record.key ? 'Saving…' : next.id === 'collected'
+                            ? (record.pickups.length ? 'Hand over remaining' : 'Hand over all')
+                            : next.id === 'ready' && packingLabel ? packingLabel : `Mark ${next.label}`}
                         </button>
                       )}
 
+                      {record.stage === 'ready' && record.clientRef && !record.order._pickupSyncError && record.pickupPieces.reduce((sum, piece) => sum + piece.remaining, 0) > 1 && (
+                        <button type="button" disabled={busy} onClick={() => setPickupAsk(record.key)}
+                          className="h-10 rounded-xl border border-primary/40 bg-primary/10 px-2 text-xs font-bold text-primary disabled:opacity-40">
+                          Hand over some
+                        </button>
+                      )}
                       {/* Straight to Ready.
                           The chain is Received, Washing, Drying, Ironing,
                           Folding, Ready — five taps to get a bundle to the
@@ -1431,23 +1513,16 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                         </button>
                       )}
 
-                      {/* A payment tapped by mistake, taken back. Asks once more first,
-                          because it is money coming off the day's takings. */}
                       {canUndoPayment && (() => {
                         const last = lastLaundryPayment(store, record.clientRef);
-                        if (!last) return null;
-                        const asking = undoAsk === record.key;
+                        const sale = last && store.sales.find(item => item.pendingPaymentId === 'laundry-' + record.clientRef && item.date === last.at);
+                        if (!sale || !last) return null;
                         return (
-                          <button
-                            type="button"
-                            data-undo-payment
-                            onClick={() => (asking ? undoPayment(record) : setUndoAsk(record.key))}
-                            onBlur={() => asking && setUndoAsk(null)}
-                            aria-label={`Undo the ₦${last.amount.toLocaleString()} payment on ${record.tagCode}`}
-                            className={`col-span-2 h-10 px-3 rounded-xl text-xs font-display font-black flex items-center justify-center gap-1.5 border ${asking ? 'bg-destructive text-destructive-foreground border-destructive' : 'bg-surface-2 border-border text-muted-foreground'}`}
-                          >
+                          <button type="button" data-undo-payment disabled={busy}
+                            onClick={() => setUndoAsk({ sales: [sale], code: record.tagCode })}
+                            className="col-span-2 flex h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-surface-2 px-3 text-xs font-bold text-muted-foreground disabled:opacity-40">
                             <Undo2 className="w-4 h-4" />
-                            {asking ? `Tap again to undo ₦${last.amount.toLocaleString()}` : `Undo ₦${last.amount.toLocaleString()} paid`}
+                            Undo ₦{last.amount.toLocaleString()} paid
                           </button>
                         );
                       })()}

@@ -6,6 +6,7 @@ import { deviceKey } from '@/lib/staff-join';
 import { currentActor } from '@/lib/current-actor';
 import { shopStorage } from '@/lib/shop-storage';
 import { readLaundryPacking, type LaundryPacking } from '@/lib/supply-stock';
+import { canHandOverSome, mergeLaundryPickups, readLaundryPickups, type LaundryPickup } from '@/lib/laundry-pickup';
 
 /**
  * One move of a bundle along the wash: to which stage, when, and who did it.
@@ -119,6 +120,9 @@ export interface LocalLaundryRecord {
   /** Each move along the wash, with who made it (see LaundryStageStep). */
   stageHistory?: LaundryStageStep[];
   packing?: LaundryPacking;
+  pickups?: LaundryPickup[];
+  pendingPickupIds?: string[];
+  pickupOnly?: boolean;
   cloudStageOnly?: boolean;
   syncStatus: LaundrySyncStatus;
   runSynced?: boolean;
@@ -560,6 +564,7 @@ export function localLaundryRecordToOrder(record: LocalLaundryRecord): any {
     stage_history: record.stageHistory,
     stage_updated_at: record.stageUpdatedAt,
     packing: record.packing,
+    pickups: record.pickups,
     receipt_number: record.tagCode,
     tag_code: record.tagCode,
     instructions: record.notes,
@@ -604,9 +609,17 @@ export function localLaundryRecordToOrder(record: LocalLaundryRecord): any {
     service_metadata: serviceMetadata,
     notes: JSON.stringify(serviceMetadata),
     _laundrySyncStatus: record.syncStatus,
+    _pickupSyncError: pickupConflict(record),
     _localClientRef: record.clientRef,
     order_items: pricedGarments,
   };
+}
+
+function pickupConflict(record: LocalLaundryRecord): string | undefined {
+  if (!record.pendingPickupIds?.length || !record.lastSyncError) return;
+  if (/^(Another phone has already recorded|This order has already closed)/.test(record.lastSyncError)) {
+    return record.lastSyncError;
+  }
 }
 
 export function mergeLaundryRecords(cloudOrders: any[], localRecords: LocalLaundryRecord[]): any[] {
@@ -622,6 +635,7 @@ export function mergeLaundryRecords(cloudOrders: any[], localRecords: LocalLaund
       const tag = String(order?.order_number || meta?.tag_code || '').toUpperCase();
       const local = (clientRef && localByClient.get(clientRef)) || (tag && localByTag.get(tag));
       if (local) matched.add(local.clientRef);
+      const pickups = mergeLaundryPickups(local?.pickups || [], readLaundryPickups(meta.pickups));
       // If the local copy has a newer unsynced stage, show it immediately rather
       // than letting the older cloud stage overwrite what staff just selected.
       if (local && local.syncStatus !== 'synced') {
@@ -637,21 +651,26 @@ export function mergeLaundryRecords(cloudOrders: any[], localRecords: LocalLaund
               stage_history: local.stageHistory,
               stage_updated_at: local.stageUpdatedAt,
               packing: readLaundryPacking(meta.packing) ?? local.packing,
+              pickups,
             },
             _localClientRef: local.clientRef,
             _laundrySyncStatus: 'pending',
+            _pickupSyncError: pickupConflict(local),
           };
         }
-        return { ...order, ...localOrder, id: order.id, _laundrySyncStatus: 'pending' };
+        return { ...order, ...localOrder, id: order.id,
+          service_metadata: { ...localOrder.service_metadata, pickups }, _laundrySyncStatus: 'pending' };
       }
       // Who may collect lives only on this phone, so it is carried across from
       // the local copy, or the Records list would lose it once the bundle syncs.
       const carried = local && (local.collectors?.length || local.collectedBy)
-        ? { service_metadata: { ...meta, collectors: local.collectors, collected_by: local.collectedBy } }
+        ? { collectors: local.collectors, collected_by: local.collectedBy }
         : {};
       return {
         ...order,
-        ...carried,
+        ...(pickups.length || Object.keys(carried).length
+          ? { service_metadata: { ...meta, ...carried, ...(pickups.length ? { pickups } : {}) } }
+          : {}),
         _laundrySyncStatus: 'synced',
         _localClientRef: local?.clientRef || clientRef || undefined,
       };
@@ -736,16 +755,17 @@ const SHOP_REFUSALS = /^(store not found|this store is not a laundry business|st
  */
 async function laundryDoor(
   code: string,
-  kind: 'walkin' | 'stage' | 'run' | 'packing',
+  kind: 'walkin' | 'stage' | 'run' | 'packing' | 'pickup',
   args: Record<string, unknown>,
   by?: { name?: string; role?: string },
 ): Promise<{ data: any; error: any }> {
   const normalized = normalizeAccessCode(code);
-  const sharedRpc = kind === 'run' ? 'sync_laundry_run_details' : kind === 'packing' ? 'sync_laundry_packing_stage' : null;
+  const sharedRpc = kind === 'run' ? 'sync_laundry_run_details'
+    : kind === 'packing' ? 'sync_laundry_packing_stage' : kind === 'pickup' ? 'sync_laundry_pickup' : null;
   if (!isWorkerCode(normalized)) {
     // Who moved it, from the shop's own phone. A worker's door takes the name
     // from the worker's pass instead, so nothing is sent from here for it.
-    const who = (kind === 'stage' || kind === 'packing') && by?.name ? { p_by_name: by.name, p_by_role: by.role || null } : {};
+    const who = (kind === 'stage' || kind === 'packing' || kind === 'pickup') && by?.name ? { p_by_name: by.name, p_by_role: by.role || null } : {};
     const rpc = sharedRpc || (kind === 'walkin' ? 'create_laundry_walkin_v2' : 'update_laundry_walkin_stage');
     return (supabase as any).rpc(rpc, { p_access_code: normalized, ...args, ...who });
   }
@@ -925,9 +945,24 @@ async function sendLaundryRecord(normalized: string, clientRef: string): Promise
 
     if (error) return noteFailure(normalized, clientRef, record, error);
 
-    const stageData = await syncLaundryStage(normalized, record);
+    const pendingPickups = (record.pickups || []).filter(pickup => record.pendingPickupIds?.includes(pickup.id));
+    let pickupData: { order_id?: string; pickups?: unknown; workflow_stage?: string; updated_at?: string } | undefined;
+    // The pickup can advance a waiting order to Ready. Send any local
+    // packing decision with that stage before registering the first visit.
+    const readyData = pendingPickups.length && !record.pickupOnly && record.packing
+      ? await syncLaundryStage(normalized, { ...record, workflowStage: 'ready' }) : null;
+    for (const pickup of pendingPickups) {
+      const { data: reply, error: failed } = await laundryDoor(normalized, 'pickup', {
+        p_client_ref: clientRef, p_pickup: pickup,
+      }, { name: pickup.by });
+      if (failed || !reply?.ok) throw failed || new Error('Could not sync pickup');
+      pickupData = reply;
+    }
+    const stageData = pickupData && record.workflowStage === 'ready'
+      ? { ...readyData, ...pickupData }
+      : await syncLaundryStage(normalized, record);
     const runSynced = await syncRunDetails(normalized, record);
-    const cloudOrderId = String(stageData?.order_id || data?.order_id || '');
+    const cloudOrderId = String(stageData?.order_id || pickupData?.order_id || data?.order_id || record.cloudOrderId || '');
     /*
      * Somebody moved the bundle on while this was on its way - a stage tapped,
      * a run started, a number added. The cloud has the older copy. Marking it
@@ -942,7 +977,8 @@ async function sendLaundryRecord(normalized: string, clientRef: string): Promise
       ...(overtaken ? {} : { syncStatus: 'synced' as LaundrySyncStatus, syncedAt: new Date().toISOString(), ...(runSynced ? { runSynced } : {}) }),
       cloudOrderId,
       ...(!overtaken && packing ? { packing } : {}),
-      ...(!overtaken && packing && cloudStage && isLaundryWorkflowStage(cloudStage)
+      ...(!overtaken && pickupData ? { pickups: mergeLaundryPickups(record.pickups || [], readLaundryPickups(pickupData.pickups)), pendingPickupIds: [], pickupOnly: false } : {}),
+      ...(!overtaken && (packing || pickupData) && cloudStage && isLaundryWorkflowStage(cloudStage)
         ? { workflowStage: cloudStage, stageUpdatedAt: stageData?.updated_at || record.stageUpdatedAt } : {}),
       lastSyncError: undefined,
     });
@@ -1105,23 +1141,60 @@ export async function changeLaundryCustomer(
   return { order: data };
 }
 
+export async function savePartialLaundryPickup(
+  accessCode: string,
+  observed: LocalLaundryRecord,
+  pickup: LaundryPickup,
+  saveWithPayment?: (write: readonly [string, string]) => Promise<void>,
+): Promise<boolean> {
+  const current = getLocalLaundryRecords(accessCode);
+  const clientRef = observed.clientRef;
+  const local = current.find(order => order.clientRef === clientRef);
+  const stage = local?.syncStatus === 'pending' ? local.workflowStage : observed.workflowStage;
+  const pickups = mergeLaundryPickups(local?.pickups || [], observed.pickups || []);
+  if (stage !== 'ready' || !canHandOverSome(observed.garments.map(item => ({
+    garment: item.garmentType, quantity: item.quantity,
+  })), pickups, pickup.lines)) return false;
+
+  const updated: LocalLaundryRecord = {
+    ...(local || observed),
+    workflowStage: 'ready',
+    ...(local ? {} : { cloudStageOnly: true }),
+    pickups: mergeLaundryPickups(pickups, [pickup]),
+    pendingPickupIds: [...(local?.pendingPickupIds || []), pickup.id],
+    pickupOnly: local?.syncStatus === 'pending' ? local.pickupOnly : Boolean(observed.cloudOrderId || local?.cloudOrderId),
+    syncStatus: 'pending',
+    lastSyncError: undefined,
+  };
+  const records = local ? current.map(order => order.clientRef === clientRef ? updated : order) : [updated, ...current];
+  const write = [laundryLocalStorageKey(accessCode), serializeLaundryRecords(records)] as const;
+  if (saveWithPayment) await saveWithPayment(write);
+  else await shopStorage.setItemDurably(...write);
+  emit(LAUNDRY_LOCAL_CHANGED_EVENT, updated);
+  emit(LAUNDRY_SYNC_CHANGED_EVENT, updated);
+  void syncLaundryRecord(accessCode, clientRef).catch(() => {});
+  return true;
+}
+
 export async function updateLaundryOrderStage(
   accessCode: string,
   order: any,
   stage: LaundryWorkflowStage,
-  options?: { packing: LaundryPacking; cloudRecord: LocalLaundryRecord },
+  options?: { packing?: LaundryPacking; cloudRecord: LocalLaundryRecord },
 ): Promise<boolean> {
   const clientRef = String(order?._localClientRef || order?.client_ref || order?.service_metadata?.client_ref || '');
   if (!clientRef || !isLaundryWorkflowStage(stage)) return false;
 
   const local = getLocalLaundryRecord(accessCode, clientRef);
-  const base = local || (stage === 'ready' && options?.cloudRecord.cloudOrderId
-    ? { ...options.cloudRecord, clientRef, cloudStageOnly: true } : null);
+  const cloudRecord = options?.cloudRecord;
+  const base = local || (cloudRecord?.cloudOrderId
+    && ((stage === 'ready' && options?.packing) || (stage === 'collected' && cloudRecord.pickups?.length))
+    ? { ...cloudRecord, clientRef, cloudStageOnly: true } : null);
   if (base) {
     const priorPacking = readLaundryPacking(order?.service_metadata?.packing) ?? base.packing;
     const packing = priorPacking ?? (stage === 'ready' && base.workflowStage !== 'ready' && base.workflowStage !== 'collected'
       ? readLaundryPacking(options?.packing) : undefined);
-    const updated = { ...base, ...localLaundryStageUpdate(base, stage), ...(packing ? { packing } : {}) };
+    const updated = { ...base, ...localLaundryStageUpdate(base, stage), pickupOnly: false, ...(packing ? { packing } : {}) };
     const current = getLocalLaundryRecords(accessCode);
     const records = local ? current.map(record => record.clientRef === clientRef ? updated : record) : [...current, updated];
     try {

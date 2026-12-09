@@ -5,12 +5,6 @@ import SalesHistory from '@/components/SalesHistory';
 import { recordLaundryPayment, reverseLaundryPayment } from '@/lib/laundry-money';
 import type { StoreData } from '@/types/store';
 
-/*
- * Undo one laundry payment, as drawn: an Undo button on the row, a sheet that
- * says what happens and asks why, and afterwards the payment stays in Reports
- * crossed out with who undid it and why - counted nowhere.
- */
-
 const input = {
   clientRef: 'ticket-1', tagCode: 'TEST01', customerName: 'Sample Customer', customerPhone: '',
   serviceId: 'full-service', serviceName: 'Full Service', total: 4000,
@@ -51,37 +45,34 @@ it('undoes one payment from Reports and shows it crossed out', async () => {
   }
   render(<Reports />);
 
-  const undoButtons = screen.getAllByRole('button', { name: 'Undo ₦2,000 payment' });
-  expect(undoButtons).toHaveLength(2);
-  // Newest first: the second button is the morning's cash payment.
-  fireEvent.click(undoButtons[1]);
+  expect(screen.queryByRole('button', { name: 'Undo payment' })).toBeNull();
+  const rows = screen.getAllByText('Payment · Sample Customer');
+  fireEvent.click(rows[1]);
+  fireEvent.click(screen.getByRole('button', { name: 'Undo payment' }));
 
-  const sheet = screen.getByRole('dialog', { name: 'Undo ₦2,000 payment' });
-  expect(within(sheet).getByText('Undo ₦2,000 cash?')).toBeTruthy();
-  expect(within(sheet).getByText('Only this ₦2,000 comes off')).toBeTruthy();
-  expect(within(sheet).getByText('The other ₦2,000 paid stays')).toBeTruthy();
-  expect(within(sheet).getByText('Sample Customer owes ₦2,000 again')).toBeTruthy();
+  let sheet = within(screen.getByRole('dialog', { name: 'Undo ₦2,000 payment?' }));
+  expect(sheet.getByText('₦2,000 will be added back to the amount owed.')).toBeVisible();
+  expect(sheet.getByRole('button', { name: 'Confirm undo' })).toBeDisabled();
+  fireEvent.click(sheet.getByRole('button', { name: 'Cancel' }));
+  expect(update).not.toHaveBeenCalled();
+  fireEvent.click(screen.getAllByText('Payment · Sample Customer')[1]);
+  fireEvent.click(screen.getByRole('button', { name: 'Undo payment' }));
 
-  // No reason, no undo.
-  const go = within(sheet).getByRole('button', { name: 'Pick a reason first' }) as HTMLButtonElement;
-  expect(go.disabled).toBe(true);
-  fireEvent.click(within(sheet).getByRole('radio', { name: 'Typed twice' }));
-  fireEvent.change(within(sheet).getByRole('textbox', { name: 'Store access code' }), { target: { value: 'WRONG1' } });
-  fireEvent.click(within(sheet).getByRole('button', { name: 'Undo ₦2,000' }));
-  expect(within(sheet).getByText('That code is not right.')).toBeTruthy();
+  sheet = within(screen.getByRole('dialog', { name: 'Undo ₦2,000 payment?' }));
+  fireEvent.change(sheet.getByRole('combobox', { name: 'Reason' }), { target: { value: 'Typed twice' } });
+  fireEvent.change(sheet.getByRole('textbox', { name: 'Store access code' }), { target: { value: 'WRONG1' } });
+  fireEvent.click(sheet.getByRole('button', { name: 'Confirm undo' }));
+  expect(sheet.getByText('That code is incorrect.')).toBeVisible();
   expect(update).not.toHaveBeenCalled();
 
-  fireEvent.change(within(sheet).getByRole('textbox', { name: 'Store access code' }), { target: { value: 'tst123' } });
-  fireEvent.click(within(sheet).getByRole('button', { name: 'Undo ₦2,000' }));
+  fireEvent.change(sheet.getByRole('textbox', { name: 'Store access code' }), { target: { value: 'tst123' } });
+  fireEvent.click(sheet.getByRole('button', { name: 'Confirm undo' }));
 
-  await waitFor(() => expect(update).toHaveBeenCalled());
+  await waitFor(() => expect(update).toHaveBeenCalledTimes(1));
   const saved: StoreData = update.mock.calls[0][0];
-  expect(saved.sales).toHaveLength(1);
+  expect(saved.sales.map(sale => sale.paymentMethod)).toEqual(['transfer']);
   expect(saved.pendingPayments![0].balance).toBe(2000);
-
-  await waitFor(() => expect(screen.getByText('Undone by Test owner · Typed twice')).toBeTruthy());
-  // Only the transfer can still be undone; the undone row has no button.
-  expect(screen.getAllByRole('button', { name: 'Undo ₦2,000 payment' })).toHaveLength(1);
-  const crossed = screen.getByText('Undone by Test owner · Typed twice').closest('div.p-3') as HTMLElement;
-  expect(crossed.querySelector('.line-through')).toBeTruthy();
+  const crossed = await screen.findByText('Reversed by Test owner · Typed twice');
+  expect(crossed.closest('div.p-3')?.querySelector('.line-through')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Undo payment' })).toBeNull();
 });

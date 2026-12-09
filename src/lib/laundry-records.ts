@@ -20,6 +20,7 @@ import { buildLaundryWhatsAppPayload } from '@/lib/laundry-whatsapp';
 import type { LaundryFulfillment, LaundryRunStatus } from '@/lib/laundry-runs';
 import { bundleModifiers } from '@/lib/laundry-modifiers';
 import { getPromisedTime } from '@/lib/business-insights';
+import { pickupPieces, readLaundryPickups, type LaundryPickup } from '@/lib/laundry-pickup';
 
 export interface DecoratedRecord {
   order: any;
@@ -30,6 +31,8 @@ export interface DecoratedRecord {
   serviceName: string;
   garmentSummary: string;
   pieceCount: number;
+  pickups: LaundryPickup[];
+  pickupPieces: ReturnType<typeof pickupPieces>;
   stage: LaundryWorkflowStage;
   statusLabel: string;
   due: DueLabel | null;
@@ -103,7 +106,7 @@ export function readStageSteps(raw: unknown, statusHistory?: unknown): LaundrySt
  * Who did what to this bundle, start to finish: taken in, then every move.
  * A step from before names were kept simply has no name.
  */
-export function bundleTimeline(record: Pick<DecoratedRecord, 'createdAt' | 'recordedByName' | 'steps'> & { payments?: LaundryPaymentLine[] }): { label: string; at: number; by?: string }[] {
+export function bundleTimeline(record: Pick<DecoratedRecord, 'createdAt' | 'recordedByName' | 'steps'> & { payments?: LaundryPaymentLine[]; pickups?: LaundryPickup[] }): { label: string; at: number; by?: string }[] {
   const label = (stage: string) => stage === 'collected'
     ? 'Handed over'
     : (LAUNDRY_WORKFLOW_STAGES.find(item => item.id === stage)?.label || stage);
@@ -111,6 +114,11 @@ export function bundleTimeline(record: Pick<DecoratedRecord, 'createdAt' | 'reco
   return [
     ...taken,
     ...record.steps.filter(step => step.stage !== 'received').map(step => ({ label: step.label || label(step.stage), at: Date.parse(step.at), by: step.by })),
+    ...(record.pickups || []).map(pickup => ({
+      label: 'Handed back ' + pickup.lines.map(line => [line.quantity, line.garment].join(' ')).join(', '),
+      at: Date.parse(pickup.at),
+      by: pickup.by,
+    })),
     ...(record.payments || []).map(payment => ({ label: `Received ₦${payment.amount.toLocaleString()}`, at: Date.parse(payment.at), by: payment.by })),
   ].sort((a, b) => (a.at || 0) - (b.at || 0));
 }
@@ -125,6 +133,8 @@ export function decorateRecord(order: any, store: StoreData): DecoratedRecord {
   const promisedValue = getPromisedTime(order);
   const promisedDate = promisedValue ? new Date(promisedValue) : null;
   const promisedAt = promisedDate && Number.isFinite(promisedDate.getTime()) ? promisedDate.getTime() : null;
+  const pickups = readLaundryPickups(meta.pickups);
+  const pieces = pickupPieces(garments.map((item: any) => ({ garment: String(item.item_name || ''), quantity: Number(item.quantity) })), pickups);
   const createdDate = order.created_at ? new Date(order.created_at) : null;
   const baseServiceName = meta.service_name || items.find((item: any) => item?.metadata?.charge_line)?.item_name || 'Laundry service';
   const tender = laundryTenderSummary(store, clientRef || String(meta.tag_code || meta.receipt_number || order.order_number || ''));
@@ -155,7 +165,9 @@ export function decorateRecord(order: any, store: StoreData): DecoratedRecord {
     pieceCount: Number(meta.garment_count || 0)
       || garments.reduce((sum: number, item: any) => sum + Number(item.quantity || 0), 0),
     stage,
-    statusLabel: String(order.workflow_stage || order.status || 'Received').replace(/_/g, ' '),
+    pickups,
+    pickupPieces: pieces,
+    statusLabel: stage === 'ready' && pickups.length ? 'Partly collected' : String(order.workflow_stage || order.status || 'Received').replace(/_/g, ' '),
     synced: order._laundrySyncStatus === 'synced',
     whatsapp: buildLaundryWhatsAppPayload(store, order),
     total: Number(order.total || 0),

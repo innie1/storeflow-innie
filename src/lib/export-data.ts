@@ -2,16 +2,19 @@ import jsPDF from 'jspdf';
 import { StoreData } from '@/types/store';
 import { getDashboardStats, getTotalInvestment } from '@/lib/store-data';
 
-function downloadBlob(content: string, filename: string, mime: string) {
-  const blob = new Blob([content], { type: mime });
-  const url = URL.createObjectURL(blob);
+export function downloadReportFile(file: Blob, filename: string) {
+  const url = URL.createObjectURL(file);
   const a = document.createElement('a');
   a.href = url;
   a.download = filename;
   document.body.appendChild(a);
   a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+function downloadBlob(content: string, filename: string, mime: string) {
+  downloadReportFile(new Blob([content], { type: mime }), filename);
 }
 
 function csvEscape(v: string | number | undefined | null): string {
@@ -29,104 +32,43 @@ const dateStamp = () => new Date().toISOString().slice(0, 10);
 
 // ---------- HISTORY EXPORT ----------
 
-export function exportHistoryCSV(store: StoreData) {
-  const rows: (string | number)[][] = [['Date', 'Type', 'Item', 'Quantity', 'Unit Price', 'Total', 'Profit', 'Notes']];
+export type HistoryReportFormat = 'pdf' | 'excel';
 
-  store.sales.forEach(s => {
-    rows.push([new Date(s.date).toLocaleString(), 'Sale', s.productName, s.quantity, s.unitPrice, s.total, s.profit, '']);
-  });
-  (store.restocks || []).forEach(r => {
-    rows.push([new Date(r.date).toLocaleString(), 'Restock', r.productName, r.quantity, r.costPrice, -r.total, 0, '']);
-  });
-  (store.expenses || []).forEach(e => {
-    rows.push([new Date(e.date).toLocaleString(), 'Expense', e.category, '', '', -e.amount, 0, e.note || '']);
-  });
-
-  rows.sort((a, b) => {
-    if (a[0] === 'Date') return -1;
-    if (b[0] === 'Date') return 1;
-    return new Date(b[0] as string).getTime() - new Date(a[0] as string).getTime();
-  });
-
-  downloadBlob(toCSV(rows), `${store.storeName}-history-${dateStamp()}.csv`, 'text/csv');
+export interface HistoryReportRow {
+  date: string;
+  type: string;
+  title: string;
+  detail?: string;
+  amount: number;
+  code?: string;
 }
 
-export function exportHistoryPDF(store: StoreData) {
+export function historyReportFile(storeName: string, period: string, rows: HistoryReportRow[], format: HistoryReportFormat): File {
+  const filename = storeName + '-transactions-' + dateStamp();
+  if (format === 'excel') {
+    const literal = (value: string) => /^[\s]*[=+@-]|^[\t\r]/.test(value) ? "'" + value : value;
+    const cells = rows.map(row => [new Date(row.date).toLocaleString(), row.type, literal(row.title), literal(row.detail || ''), row.amount, literal(row.code || '')]);
+    const csv = toCSV([['Date', 'Type', 'Transaction', 'Details', 'Amount (NGN)', 'Reference'], ...cells]);
+    return new File(['\uFEFF', csv], filename + '.csv', { type: 'text/csv;charset=utf-8' });
+  }
+
   const doc = new jsPDF();
-  const stats = getDashboardStats(store);
   const margin = 14;
-  let y = 18;
-
-  doc.setFontSize(16);
-  doc.text(`${store.storeName} — History Report`, margin, y);
-  y += 6;
-  doc.setFontSize(9);
-  doc.setTextColor(120);
-  doc.text(`Generated ${new Date().toLocaleString()}  •  Code: ${store.accessCode}`, margin, y);
-  y += 8;
-
-  doc.setTextColor(0);
+  let y = 17;
+  doc.setFontSize(15);
+  doc.text(storeName + ' - Payments & transactions', margin, y);
   doc.setFontSize(10);
-  const summary = [
-    `Revenue: NGN ${stats.totalRevenue.toLocaleString()}`,
-    `Net Profit: NGN ${stats.totalProfit.toLocaleString()}`,
-    `Expenses: NGN ${stats.totalExpenses.toLocaleString()}`,
-    `Business Balance: NGN ${stats.netIncome.toLocaleString()}`,
-    `Sales count: ${stats.totalSales}`,
-  ];
-  summary.forEach(line => { doc.text(line, margin, y); y += 5; });
-  y += 4;
-
-  const writeSection = (title: string, headers: string[], rows: string[][]) => {
-    if (y > 270) { doc.addPage(); y = 18; }
-    doc.setFontSize(12);
-    doc.setFont('helvetica', 'bold');
-    doc.text(title, margin, y);
-    y += 6;
-    doc.setFontSize(9);
-    doc.setFont('helvetica', 'bold');
-    doc.text(headers.join('   |   '), margin, y);
-    y += 5;
-    doc.setFont('helvetica', 'normal');
-    rows.forEach(r => {
-      if (y > 285) { doc.addPage(); y = 18; }
-      doc.text(r.join('   |   ').substring(0, 110), margin, y);
-      y += 5;
-    });
-    y += 4;
-  };
-
-  if (store.sales.length) {
-    writeSection('Sales', ['Date', 'Item', 'Qty', 'Total', 'Profit'],
-      store.sales.map(s => [
-        new Date(s.date).toLocaleDateString(),
-        s.productName.substring(0, 25),
-        String(s.quantity),
-        s.total.toLocaleString(),
-        s.profit.toLocaleString(),
-      ]));
+  doc.text(period, margin, y += 7);
+  y += 6;
+  for (const row of rows) {
+    if (y > 270) { doc.addPage(); y = 17; }
+    const label = [new Date(row.date).toLocaleDateString(), row.type, row.title, row.detail, row.code].filter(Boolean).join(' | ');
+    const lines: string[] = doc.splitTextToSize(label, 125).slice(0, 3);
+    doc.text(lines, margin, y);
+    doc.text('NGN ' + row.amount.toLocaleString(), 195, y, { align: 'right' });
+    y += Math.max(lines.length * 5 + 2, 8);
   }
-  if ((store.restocks || []).length) {
-    writeSection('Restocks', ['Date', 'Item', 'Qty', 'Cost', 'Total'],
-      (store.restocks || []).map(r => [
-        new Date(r.date).toLocaleDateString(),
-        r.productName.substring(0, 25),
-        String(r.quantity),
-        r.costPrice.toLocaleString(),
-        r.total.toLocaleString(),
-      ]));
-  }
-  if ((store.expenses || []).length) {
-    writeSection('Expenses', ['Date', 'Category', 'Amount', 'Note'],
-      (store.expenses || []).map(e => [
-        new Date(e.date).toLocaleDateString(),
-        e.category,
-        e.amount.toLocaleString(),
-        (e.note || '').substring(0, 30),
-      ]));
-  }
-
-  doc.save(`${store.storeName}-history-${dateStamp()}.pdf`);
+  return new File([doc.output('blob')], filename + '.pdf', { type: 'application/pdf' });
 }
 
 // ---------- ROI EXPORT ----------
