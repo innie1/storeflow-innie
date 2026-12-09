@@ -26,7 +26,7 @@ it('stores one packing decision through the existing order stage for the worker 
       create function staff_works_laundry(worker jsonb) returns boolean language sql as $$ select worker->>'role' = 'attendant' $$;
     `);
     await db.exec(readSource('supabase/migrations/20261013084158_laundry_stage_who.sql'));
-    await db.exec(readSource('supabase/migrations/20261209135152_laundry_packing_stock.sql'));
+    await db.exec(readSource('supabase/migrations/20261209141558_laundry_packing_stock.sql'));
     const submit = async (quantity: number, code: string | null, token: string | null = null, device: string | null = null, stage = 'ready') =>
       (await db.query<{ result: unknown }>(
         'select public.sync_laundry_packing_stage($1, $2, $3::jsonb, $4, $5, $6) as result',

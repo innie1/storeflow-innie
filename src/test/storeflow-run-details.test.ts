@@ -19,7 +19,7 @@ it('syncs run details for the correct shop and keeps a completed delivery on sta
         from public.stores s where access_code = 'SHOP1' $$;
       create function staff_works_laundry(worker jsonb) returns boolean language sql as $$ select worker->>'role' = 'attendant' $$;
     `);
-    await db.exec(readSource('supabase/migrations/20261209093047_sync_laundry_run_details.sql'));
+    await db.exec(readSource('supabase/migrations/20261209141538_sync_laundry_run_details.sql'));
     const submit = async (run: object, code: string | null, token: string | null = null, device: string | null = null) =>
       (await db.query<{ result: { ok: boolean; error?: string } }>(
         'select public.sync_laundry_run_details($1, $2::jsonb, $3, $4, $5) as result',
