@@ -263,8 +263,8 @@ export function buildFlowReport(store: StoreData): FlowReport {
   const headline = worst && (worst.tone === 'critical' || worst.tone === 'warning') ? worst : null;
 
   const intro = headline
-    ? `Health score ${h.overall}/100. The thing worth your attention first:`
-    : `Health score ${h.overall}/100. Nothing is going wrong right now — here is where things stand.`;
+    ? `${h.learning ? 'Store Health is still learning' : `Health score ${h.overall}/100`}. The thing worth your attention first:`
+    : `${h.learning ? 'Store Health is still learning' : `Health score ${h.overall}/100`}. Nothing is going wrong right now — here is where things stand.`;
 
   return { intro, headline, sections };
 }
@@ -301,7 +301,8 @@ export function generateFlowReport(store: StoreData): string {
 
   // 1. Overall Health & Performance Assessment
   text += `### 📊 Store Performance Summary\n`;
-  if (h.overall >= 80) {
+  if (h.learning) text += 'Store Health is still learning. ';
+  else if (h.overall >= 80) {
     text += `Your store is performing exceptionally well with a health score of **${h.overall}/100** (Great). `;
   } else if (h.overall >= 60) {
     text += `Your store is in healthy standing with a score of **${h.overall}/100**. Operations are stable, but we can optimize. `;

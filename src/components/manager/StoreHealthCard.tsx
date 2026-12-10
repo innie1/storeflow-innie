@@ -1,11 +1,11 @@
 import { StoreData } from '@/types/store';
-import { healthScore, storeHealthFigures } from '@/lib/manager-intel';
+import { storeHealthFigures } from '@/lib/manager-intel';
 import { Ring } from './ui';
 import { useCountUp } from './useCountUp';
 
 // ─── Store Health Card ────────────────────────────────────────────────────────
 export default function StoreHealthCard({ store, onOpenBreakdown, animate = true }: { store: StoreData; onOpenBreakdown: () => void; animate?: boolean }) {
-  const health = healthScore(store);
+  const { health, revenue, profit } = storeHealthFigures(store);
   const tone: 'success' | 'primary' | 'warning' | 'danger' = health.overall >= 80 ? 'success' : health.overall >= 60 ? 'primary' : health.overall >= 40 ? 'warning' : 'danger';
   /*
    * The last seven days, said on the card, from the definitions every screen
@@ -15,7 +15,7 @@ export default function StoreHealthCard({ store, onOpenBreakdown, animate = true
    * for a laundry is the whole payment, so it read the same as Revenue.
    */
   // The same figures Flow gives when asked how the store is doing.
-  const { revenue, expenses, profit } = storeHealthFigures(store);
+
 
   const animatedHealth = useCountUp(animate ? health.overall : 0, 1500);
   const displayHealth = animate ? animatedHealth : health.overall;
@@ -28,14 +28,17 @@ export default function StoreHealthCard({ store, onOpenBreakdown, animate = true
   const displayProfit = animate ? animatedProfit : profit;
   const isProfitDone = animate ? animatedProfit === profit : true;
 
-  const animatedExpenses = useCountUp(animate ? expenses : 0, 2000);
-  const displayExpenses = animate ? animatedExpenses : expenses;
-  const isExpenseDone = animate ? animatedExpenses === expenses : true;
+  if (health.learning) return (
+    <button onClick={onOpenBreakdown} className="w-full text-left p-4 rounded-2xl bg-card shadow-card">
+      <strong>Store Health · Still learning</strong>
+      <p>Your score will appear once there is enough recorded activity to assess the shop.</p>
+    </button>
+  );
 
   return (
     <button onClick={onOpenBreakdown} className="w-full text-left p-4 rounded-2xl bg-card shadow-card hover:border-primary/30 border border-transparent transition-colors">
       <div className="flex items-center justify-between mb-3">
-        <div><h3 className="font-display font-bold text-base">Store Health</h3><p className="text-[10px] text-muted-foreground">Last 7 days · tap to see breakdown</p></div>
+        <div><h3 className="font-display font-bold text-base">Store Health</h3><p className="text-[10px] text-muted-foreground">Last 7 days · View breakdown</p></div>
         <span className="text-muted-foreground">›</span>
       </div>
       <div className="flex items-center gap-4">
@@ -47,9 +50,8 @@ export default function StoreHealthCard({ store, onOpenBreakdown, animate = true
           </div>
         </div>
         <div className="flex-1 grid grid-cols-2 gap-2 min-w-0">
-          <div className="p-2 rounded-lg bg-surface-2"><p className="text-[10px] text-muted-foreground">Revenue</p><p className="font-display font-bold text-sm truncate">₦{displayRevenue.toLocaleString()}</p></div>
-          <div className="p-2 rounded-lg bg-surface-2"><p className="text-[10px] text-muted-foreground">Profit</p><p className={`font-display font-bold text-sm truncate transition-all duration-300 ${animate && isProfitDone && profit > 0 ? 'text-success font-black drop-shadow-[0_0_4px_rgba(34,197,94,0.3)] pulse-twice-anim' : 'text-success'}`}>₦{displayProfit.toLocaleString()}</p></div>
-          <div className="p-2 rounded-lg bg-surface-2"><p className="text-[10px] text-muted-foreground">Expenses</p><p className={`font-display font-bold text-sm truncate transition-all duration-300 ${animate && isExpenseDone && expenses > 0 ? 'text-destructive font-black drop-shadow-[0_0_4px_rgba(239,68,68,0.3)]' : 'text-destructive'}`}>₦{displayExpenses.toLocaleString()}</p></div>
+          <div className="p-2 rounded-lg bg-surface-2"><p className="text-[10px] text-muted-foreground">Money received</p><p className="font-display font-bold text-sm truncate">₦{displayRevenue.toLocaleString()}</p></div>
+          <div className="p-2 rounded-lg bg-surface-2"><p className="text-[10px] text-muted-foreground">Profit after costs</p><p className={`font-display font-bold text-sm truncate transition-all duration-300 ${animate && isProfitDone && profit > 0 ? 'text-success font-black drop-shadow-[0_0_4px_rgba(34,197,94,0.3)] pulse-twice-anim' : 'text-success'}`}>₦{displayProfit.toLocaleString()}</p></div>
           <div className="p-2 rounded-lg bg-surface-2"><p className="text-[10px] text-muted-foreground">Score</p><p className={`font-display font-bold text-sm ${tone === 'success' ? 'text-success' : tone === 'warning' ? 'text-warning' : 'text-primary'}`}>{health.label}</p></div>
         </div>
       </div>

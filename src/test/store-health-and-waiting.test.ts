@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import type { StoreData } from '@/types/store';
 import { createLocalLaundryRecord, setLocalLaundryStage } from '@/lib/laundry-offline';
 import { recordLaundryPayment } from '@/lib/laundry-money';
@@ -132,5 +132,52 @@ describe('what is waiting to be collected', () => {
     expect(board).toContain('ready to collect');
     expect(board).toContain('more still being washed');
     expect(readSource('src/components/analytics/BusinessAnalytics.tsx')).toContain('waiting: waitingToCollect(store)');
+  });
+});
+
+describe('Store Health in a test laundry', () => {
+  const monday = new Date('2026-12-14T12:00:00+01:00');
+  afterEach(() => vi.useRealTimers());
+
+  it('waits for activity and excludes a missing savings goal', () => {
+    expect(healthScore(laundry(), +monday)).toMatchObject({ learning: true, label: 'Still learning', hasSavings: false });
+    const store = laundry({ sales: [{...payment(1000, 0), date:monday.toISOString()}] as any });
+    const health = healthScore(store, +monday);
+    expect(health.learning).toBe(false);
+    expect(health.overall).toBe(Math.round((65*25 + 100*25 + 100*15 + 100*10)/75));
+  });
+
+  it('credits Friday readiness before and after a Monday pickup', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-10T10:00:00+01:00'));
+    const record = createLocalLaundryRecord({
+      accessCode: CODE, customerName: 'Test', customerPhone: '08010000000',
+      serviceId:'svc', serviceName:'Laundry', pricing:'per_piece', billingQuantity:1,
+      total:500, promisedFor:'2026-12-11T16:00:00+01:00',
+      garments:[{garmentType:'Shirt',quantity:1,unitPrice:500,subtotal:500}],
+    });
+    vi.setSystemTime(new Date('2026-12-11T15:00:00+01:00'));
+    setLocalLaundryStage(CODE, record.clientRef, 'ready');
+    vi.setSystemTime(monday);
+    expect(healthScore(laundry())).toMatchObject({inventory:100,scoredJobs:1,waiting:1});
+    setLocalLaundryStage(CODE, record.clientRef, 'collected');
+    expect(healthScore(laundry())).toMatchObject({inventory:100,scoredJobs:1,waiting:0});
+  });
+
+  it('counts the first Lagos midnight and excludes tomorrow and later today', () => {
+    const times = ['2026-12-07T22:59:59Z','2026-12-07T23:00:00Z', monday.toISOString(),
+      '2026-12-14T11:00:01Z','2026-12-15T11:00:01Z'];
+    const store = laundry({sales:times.map(date=>({...payment(1000,0),date})) as any});
+    expect(storeHealthFigures(store,+monday)).toMatchObject({revenue:2000,profit:2000});
+  });
+
+  it('charges approved ironing once across profit and expense control even after payday', () => {
+    const date=monday.toISOString();
+    const store=laundry({sales:[{...payment(10000,0),date}] as any,
+      pieceWork:[{id:'iron',at:date,approved:true,amount:3000}] as any});
+    const before=storeHealthFigures(store,+monday);
+    expect(before).toMatchObject({expenses:3000,profit:7000,health:{expense:82}});
+    store.expenses.push({id:'paid',category:'Piece work',amount:3000,date});
+    expect(storeHealthFigures(store,+monday)).toEqual(before);
   });
 });

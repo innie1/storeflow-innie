@@ -3,14 +3,18 @@ import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { receivedBetween, runningCostsBetween } from '@/lib/money-figures';
 import { isServiceFirstBusiness } from '@/lib/business-runtime';
 import { getPendingSummary } from '@/lib/store-data';
-import { startOfDay, daysAgo } from './dates';
-import { dailySeries } from './forecast';
+import { daysAgo } from './dates';
+import { forecastDay, FORECAST_DAY } from '@/lib/forecast-calendar';
 import { computeStockForecasts } from './stock';
-import { receivedToNow } from '@/lib/fair-compare';
+
 
 // ─── Store Health (6-factor per spec) ─────────────────────────────────────────
 export interface HealthScore {
   overall: number;
+  learning: boolean;
+  waiting: number;
+  scoredJobs: number;
+  hasSavings: boolean;
   revenue: number;     // 25%
   profit: number;      // 25%
   inventory: number;   // 15%
@@ -43,6 +47,7 @@ export function serviceRecords(store: StoreData) {
  * same screen. Both read this now.
  */
 export interface StoreHealthFigures {
+  health: HealthScore;
   score: number;
   label: string;
   /** Money received, last 7 days. */
@@ -54,31 +59,26 @@ export interface StoreHealthFigures {
 }
 
 export function storeHealthFigures(store: StoreData, now: number = Date.now()): StoreHealthFigures {
-  const health = healthScore(store);
-  const from = now - 7 * 86400000;
-  const to = Number.MAX_SAFE_INTEGER;
-  const expenses = runningCostsBetween(store, from, to);
-  const salesProfit = (store.sales || [])
-    .filter(sale => new Date(sale.date).getTime() >= from)
-    .reduce((sum, sale) => sum + (Number(sale.profit) || 0), 0);
-  return {
-    score: health.overall,
-    label: health.label,
-    revenue: receivedBetween(store, from, to),
-    expenses,
-    profit: salesProfit - expenses,
-  };
+  const money = weeklyMoney(store, now);
+  const health = healthScore(store, now, money);
+  return { ...money, health, score: health.overall, label: health.label };
 }
 
-export function healthScore(store: StoreData): HealthScore {
-  const last7 = dailySeries(store, 7);
-  const prev7 = dailySeries(store, 14).slice(0, 7);
-  const rev7 = last7.reduce((s, d) => s + d.revenue, 0);
-  // The seven days before, cut at this time of day, so a morning is not set
-  // against a whole day (see src/lib/fair-compare.ts).
-  const revPrev = prev7.length ? receivedToNow(store, 7).before : 0;
-  const profit7 = last7.reduce((s, d) => s + d.profit, 0);
-  const exp7 = last7.reduce((s, d) => s + d.expenses, 0);
+function weeklyMoney(store: StoreData, now: number) {
+  const from = forecastDay(now) - 6 * FORECAST_DAY;
+  const to = now + 1;
+  const revenue = receivedBetween(store, from, to);
+  const expenses = runningCostsBetween(store, from, to);
+  const gross = store.sales.reduce((sum, sale) => {
+    const at = Date.parse(sale.date);
+    return at >= from && at < to ? sum + (Number(sale.profit) || 0) : sum;
+  }, 0);
+  return { from, to, revenue, expenses, profit: gross - expenses };
+}
+
+export function healthScore(store: StoreData, now = Date.now(), money = weeklyMoney(store, now)): HealthScore {
+  const { revenue: rev7, expenses: exp7, profit: netProfit7 } = money;
+  const revPrev = receivedBetween(store, money.from - 7 * FORECAST_DAY, money.to - 7 * FORECAST_DAY);
 
   // 25%: Revenue Performance
   let revenueScore = 50;
@@ -96,7 +96,6 @@ export function healthScore(store: StoreData): HealthScore {
    * Sales profit alone is the whole payment for a laundry, so the margin read
    * 100% for every service shop whatever it spent.
    */
-  const netProfit7 = profit7 - runningCostsBetween(store, startOfDay(new Date()).getTime() - 6 * 86400000, Number.MAX_SAFE_INTEGER);
   let profitScore = 50;
   if (rev7 > 0) { const margin = netProfit7 / rev7; profitScore = Math.max(0, Math.min(100, margin * 200)); }
   const profDetail = rev7 > 0 ? `${((netProfit7 / rev7) * 100).toFixed(1)}% margin after costs` : 'No sales data';
@@ -121,27 +120,23 @@ export function healthScore(store: StoreData): HealthScore {
   // "All 0 products well-stocked". What it lives or dies by is whether work
   // goes back on the day it was promised, so that is what is measured here.
   const serviceShop = isServiceFirstBusiness(store);
+  let waiting = 0;
+  let scoredJobs = 0;
   if (serviceShop) {
     const records = serviceRecords(store);
-    const open = records.filter(record => record.workflowStage !== 'collected');
-    const now = Date.now();
-    const late = open.filter(record => {
-      const due = new Date(record.promisedFor || '').getTime();
-      return Number.isFinite(due) && due < now;
-    }).length;
-
-    if (!records.length) {
-      inventoryScore = 100;
-      invDetail = 'Nothing taken in yet';
-    } else if (!open.length) {
-      inventoryScore = 100;
-      invDetail = 'Everything has been handed back';
-    } else {
-      inventoryScore = Math.max(0, Math.round(100 - (late / open.length) * 100));
-      invDetail = late === 0
-        ? `${open.length} in the shop, none past its promised day`
-        : `${late} of ${open.length} past the promised day`;
+    let onTime = 0;
+    for (const record of records) {
+      if (record.workflowStage === 'ready') waiting++;
+      const due = Date.parse(record.promisedFor || '');
+      if (!(due >= money.from && due <= now)) continue;
+      const ready = (record.stageHistory || []).find(step => step.stage === 'ready');
+      const readyAt = Date.parse(ready?.at || (record.workflowStage === 'ready' ? record.stageUpdatedAt || '' : ''));
+      if (!Number.isFinite(readyAt) && (record.workflowStage === 'ready' || record.workflowStage === 'collected')) continue;
+      scoredJobs++;
+      if (readyAt <= due) onTime++;
     }
+    inventoryScore = scoredJobs ? Math.round(100 * onTime / scoredJobs) : 0;
+    invDetail = scoredJobs ? `${onTime} of ${scoredJobs} ready on time` : records.length ? 'No measurable deadlines this week' : 'Nothing taken in yet';
   } else if (total > 0) {
     const forecasts = computeStockForecasts(store);
     const last30 = store.sales.filter(s => new Date(s.date) >= daysAgo(30));
@@ -189,17 +184,16 @@ export function healthScore(store: StoreData): HealthScore {
   } else if (pendSum.totalOwed === 0) debtScore = 100;
   const debtDetail = pendSum.totalOwed > 0 ? `₦${pendSum.totalOwed.toLocaleString()} outstanding · ${pendSum.overdue.length} overdue` : 'No outstanding debts';
 
-  const overall = Math.round(
-    revenueScore * 0.25 + profitScore * 0.25 + inventoryScore * 0.15 +
-    expenseScore * 0.15 + savingsScore * 0.10 + debtScore * 0.10
-  );
-  let label = 'Needs Attention';
-  if (overall >= 80) label = 'Great Performance';
-  else if (overall >= 60) label = 'Healthy';
-  else if (overall >= 40) label = 'Average';
+  const hasSavings = !!sg && sg.amount > 0;
+  const workWeight = !serviceShop || scoredJobs ? 15 : 0;
+  const savingsWeight = hasSavings ? 10 : 0;
+  const learning = rev7 <= 0 && revPrev <= 0 && scoredJobs === 0;
+  const overall = learning ? 0 : Math.round((revenueScore * 25 + profitScore * 25 + inventoryScore * workWeight +
+    expenseScore * 15 + savingsScore * savingsWeight + debtScore * 10) / (75 + workWeight + savingsWeight));
+  const label = learning ? 'Still learning' : overall >= 80 ? 'Great Performance' : overall >= 60 ? 'Healthy' : overall >= 40 ? 'Average' : 'Needs Attention';
 
   return {
-    overall,
+    overall, learning, waiting, scoredJobs, hasSavings,
     revenue: Math.round(revenueScore),
     profit: Math.round(profitScore),
     inventory: inventoryScore,

@@ -124,7 +124,7 @@ export function generateNotifications(store: StoreData): FlowNotification[] {
       actionLabel: 'View Report',
       actionTab: 'dashboard'
     });
-  } else if (h.overall < 40) {
+  } else if (!h.learning && h.overall < 40) {
     notes.push({
       id: 'health-low',
       icon: '⚠️',

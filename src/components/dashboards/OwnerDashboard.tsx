@@ -490,7 +490,7 @@ export default function OwnerDashboard({ store, orders = [], onNavigate }: Owner
               <div className="p-4 rounded-2xl bg-card shadow-card border border-border/40">
                 <p className="text-xs text-muted-foreground font-display">Store Health</p>
                 <p className="font-display font-bold text-3xl text-foreground mt-1">
-                  {health.overall}
+                  {health.learning ? '—' : health.overall}
                   <span className="text-sm text-muted-foreground">/100</span>
                 </p>
                 <p className="text-[10px] text-muted-foreground mt-1">{health.label}</p>

@@ -54,7 +54,7 @@ export default function SupervisorDashboard({ store, onNavigate }: SupervisorDas
           <div>
             <p className="text-xs text-muted-foreground font-display font-semibold uppercase tracking-wider">Store Health Index</p>
             <p className="font-display font-bold text-2xl text-foreground mt-1">
-              {health.overall}
+              {health.learning ? '—' : health.overall}
               <span className="text-sm text-muted-foreground">/100</span>
             </p>
           </div>

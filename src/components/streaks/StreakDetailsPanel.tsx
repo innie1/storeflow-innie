@@ -319,7 +319,7 @@ export default function StreakDetailsPanel({ store, onClose }: { store: StoreDat
               <div className="text-[9px] text-muted-foreground font-semibold uppercase tracking-wider">Sales</div>
             </div>
             <div>
-              <div className="text-base font-display font-black text-foreground">{Math.round(health.overall)}</div>
+              <div className="text-base font-display font-black text-foreground">{health.learning ? 'Still learning' : Math.round(health.overall)}</div>
               <div className="text-[9px] text-muted-foreground font-semibold uppercase tracking-wider">Health</div>
             </div>
             <div className="relative">
