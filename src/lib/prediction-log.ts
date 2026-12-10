@@ -1,6 +1,7 @@
 import { StoreData } from '@/types/store';
 import { Forecast } from '@/lib/manager-intel';
 import { supabase } from '@/integrations/supabase/client';
+import { FORECAST_DAY, forecastDay, forecastDate } from '@/lib/forecast-calendar';
 
 export interface PredictionLogRow {
   id: string;
@@ -26,9 +27,10 @@ export interface ReconciledPrediction extends PredictionLogRow {
 // the Forecasts tab renders; the unique index on (store_id, horizon_days,
 // log_date) makes repeat calls within the same day no-ops.
 export async function logPrediction(store: StoreData, forecast: Forecast): Promise<void> {
-  if (!store.id) return;
-  const targetDate = new Date();
-  targetDate.setDate(targetDate.getDate() + forecast.horizonDays);
+  if (!store.id || !forecast.hasHistory) return;
+  const loggedOn = forecastDate(new Date());
+  const targetDate = new Date(forecastDay(loggedOn));
+  targetDate.setTime(targetDate.getTime() + forecast.horizonDays * FORECAST_DAY);
   try {
     await supabase.from('prediction_log').insert({
       store_id: store.id,
@@ -36,7 +38,8 @@ export async function logPrediction(store: StoreData, forecast: Forecast): Promi
       label: forecast.label,
       predicted_revenue: forecast.expectedRevenue,
       predicted_profit: forecast.expectedProfit,
-      target_date: targetDate.toISOString().slice(0, 10),
+      log_date: loggedOn,
+      target_date: forecastDate(targetDate),
     });
     // Unique violation on repeat same-day calls is expected and fine —
     // deliberately not checking the error here.
@@ -47,7 +50,7 @@ export async function logPrediction(store: StoreData, forecast: Forecast): Promi
 
 export async function submitPredictionFeedback(store: StoreData, horizonDays: number, feedback: 'correct' | 'incorrect'): Promise<boolean> {
   if (!store.id) return false;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = forecastDate(new Date());
   const { error } = await supabase
     .from('prediction_log')
     .update({ feedback, feedback_at: new Date().toISOString() })
@@ -69,20 +72,20 @@ export async function fetchPredictionLogs(store: StoreData, limit = 60): Promise
   return (data || []) as PredictionLogRow[];
 }
 
-// Computes actual revenue/profit for the window [logDate, targetDate) from
+// Computes actual revenue/gross margin from the day AFTER logDate through targetDate, from
 // this store's own sales — no estimation, just a sum over the recorded
 // window the prediction was actually about.
 function actualForWindow(store: StoreData, logDate: string, targetDate: string) {
-  const start = new Date(logDate);
-  const end = new Date(targetDate);
+  const start = forecastDay(logDate) + FORECAST_DAY;
+  const end = forecastDay(targetDate) + FORECAST_DAY;
   const inWindow = store.sales.filter(s => {
-    const d = new Date(s.date);
+    const d = new Date(s.date).getTime();
     return d >= start && d < end;
   });
   const revenue = inWindow.reduce((s, x) => s + (x.total || 0), 0);
   // Sale doesn't always carry profit directly in this codebase's local
   // model — fall back to 0 if absent rather than guessing a margin.
-  const profit = inWindow.reduce((s, x) => s + ((x as any).profit || 0), 0);
+  const profit = inWindow.reduce((s, x) => s + (x.profit || 0), 0);
   return { revenue, profit };
 }
 
@@ -93,10 +96,10 @@ function outcomeMessageFor(accuracyPct: number, actualRevenue: number, predicted
   return diff > 15 ? 'Performance exceeded prediction.' : 'Performance below prediction.';
 }
 
-export function reconcilePredictions(store: StoreData, logs: PredictionLogRow[]): ReconciledPrediction[] {
-  const today = new Date().toISOString().slice(0, 10);
+export function reconcilePredictions(store: StoreData, logs: PredictionLogRow[], now: Date = new Date()): ReconciledPrediction[] {
+  const today = forecastDate(now);
   return logs.map(log => {
-    const resolved = log.target_date <= today;
+    const resolved = log.target_date < today;
     if (!resolved) {
       return { ...log, resolved: false, actualRevenue: null, actualProfit: null, accuracyPct: null, outcomeMessage: null };
     }

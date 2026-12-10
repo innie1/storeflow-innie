@@ -144,9 +144,9 @@ function forecastAnswer(store: StoreData): FlowAnswer {
     };
   }
   return {
-    text: `Next 30 days: about ${naira(f.expectedRevenue)} revenue, ${naira(f.expectedProfit)} profit.`,
+    text: `Next 30 days: about ${naira(f.expectedRevenue)} revenue, ${naira(f.expectedNetProfit)} after running costs.`,
     points: [
-      `Confidence: ${f.confidence} (${Math.round(f.confidencePct)}%)`,
+      f.historicalAccuracyPct === null ? 'Historical accuracy: not enough history for this period.' : `Historical accuracy: ${f.historicalAccuracyPct}% in recalculated checks.`,
       `Expected expenses: ${naira(f.expectedExpenses)}`,
       ...(f.caveat ? [f.caveat] : []),
     ],

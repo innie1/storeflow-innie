@@ -1,6 +1,5 @@
 import { useMemo } from 'react';
 import { forecastHorizon, forecastTrackRecord } from '@/lib/manager-intel';
-import { isServiceFirstBusiness } from '@/lib/business-runtime';
 import { Info, CheckCircle2, AlertCircle, Target } from 'lucide-react';
 import RepaymentPredictionsCard from './RepaymentPredictionsCard';
 import type { ManagerState } from './useManager';
@@ -14,7 +13,7 @@ function Figure({ label, value, range, tone }: { label: string; value: number; r
     <div>
       <p className="text-[11px] text-muted-foreground">{label}</p>
       <p className={`font-display font-black text-xl ${tone}`}>{naira(value)}</p>
-      {range && <p className="text-[10px] text-muted-foreground mt-0.5">likely {naira(range[0])} – {naira(range[1])}</p>}
+      {range && <p className="text-[10px] text-muted-foreground mt-0.5">planning range {naira(range[0])} – {naira(range[1])}</p>}
     </div>
   );
 }
@@ -25,16 +24,14 @@ function Figure({ label, value, range, tone }: { label: string; value: number; r
  */
 export default function PredictionsTab({ s }: { s: ManagerState }) {
   const { store, setPredictionHistoryOpen, settings, horizons, forecastHorizonDays, setForecastHorizonDays, FORECAST_LABELS } = s;
-  const isService = isServiceFirstBusiness(store);
   const f = useMemo(() => forecastHorizon(store, forecastHorizonDays), [store, forecastHorizonDays]);
   const record = useMemo(() => forecastTrackRecord(store, forecastHorizonDays), [store, forecastHorizonDays]);
   const label = (FORECAST_LABELS[forecastHorizonDays] ?? `${forecastHorizonDays} days`).toLowerCase();
   const stretch = forecastHorizonDays === 1 ? 'tomorrow' : `the next ${label}`;
-  const confTone = f.confidence === 'High' ? 'bg-success' : f.confidence === 'Medium' ? 'bg-warning' : 'bg-muted-foreground';
   // A laundry's payment is all "profit" to the till, so a profit forecast was
   // the revenue forecast printed twice. What it can say is what is left once
   // the shop's usual running costs are paid.
-  const leftOver = Math.max(0, f.expectedRevenue - f.expectedExpenses);
+  const leftOver = f.expectedNetProfit;
 
   if (!settings.revenueForecasts && !settings.profitForecasts) {
     return (
@@ -71,23 +68,21 @@ export default function PredictionsTab({ s }: { s: ManagerState }) {
           <p className="text-[11px] text-muted-foreground">For {stretch}, from your recent days</p>
         </div>
 
-        <div className="grid grid-cols-2 gap-3">
+        {f.hasHistory ? <div className="grid grid-cols-2 gap-3">
           {settings.revenueForecasts && (
             <Figure label="Money in" value={f.expectedRevenue} range={[f.revenueLow, f.revenueHigh]} tone="text-primary" />
           )}
-          {settings.profitForecasts && (isService
-            ? <Figure label="Left after running costs" value={leftOver} tone="text-success" />
-            : <Figure label="Profit" value={f.expectedProfit} range={[f.profitLow, f.profitHigh]} tone="text-success" />)}
-        </div>
+          {settings.profitForecasts && (
+            <Figure label="After running costs" value={leftOver} tone={leftOver < 0 ? 'text-destructive' : 'text-success'} />
+          )}
+        </div> : <p className="text-sm text-muted-foreground">Not enough completed sales history to forecast yet.</p>}
 
         <div>
           <div className="flex items-center justify-between text-[11px] mb-1.5">
-            <span className="text-muted-foreground">How sure · {f.daysObserved} {f.daysObserved === 1 ? 'day' : 'days'} of takings</span>
-            <span className="font-display font-bold">{f.confidencePct}%</span>
+            <span className="text-muted-foreground">Based on {f.daysObserved} completed {f.daysObserved === 1 ? 'day' : 'days'}</span>
+            <span className="font-display font-bold">{f.historicalAccuracyPct === null ? 'Not enough history' : `Historical accuracy: ${f.historicalAccuracyPct}%`}</span>
           </div>
-          <div className="h-1.5 rounded-full bg-surface-2 overflow-hidden">
-            <div className={`h-full rounded-full ${confTone}`} style={{ width: `${f.confidencePct}%` }} />
-          </div>
+
         </div>
 
         {f.caveat && (
@@ -101,8 +96,8 @@ export default function PredictionsTab({ s }: { s: ManagerState }) {
       <div className="p-4 rounded-2xl bg-card shadow-card space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div>
-            <h3 className="font-display font-bold text-base flex items-center gap-1.5"><Target className="w-4 h-4" /> How right it has been</h3>
-            <p className="text-[11px] text-muted-foreground">The same forecast, made on earlier days, beside what you really took</p>
+            <h3 className="font-display font-bold text-base flex items-center gap-1.5"><Target className="w-4 h-4" /> Historical check</h3>
+            <p className="text-[11px] text-muted-foreground">Recalculated from available records. This is a historical check, not a saved prediction.</p>
           </div>
           {record.accuracyPct !== null && (
             <span className={`shrink-0 text-[11px] font-display font-bold px-2 py-0.5 rounded-full ${record.accuracyPct >= 75 ? 'bg-success/15 text-success' : record.accuracyPct >= 50 ? 'bg-warning/15 text-warning' : 'bg-destructive/15 text-destructive'}`}>
@@ -118,7 +113,7 @@ export default function PredictionsTab({ s }: { s: ManagerState }) {
         ) : (
           <>
             <p className="text-xs text-foreground">
-              {record.hits} of {record.checks.length} landed inside the range Flow gave.
+              {record.hits} of {record.checks.length} landed inside the recalculated range.
             </p>
             <ul className="divide-y divide-border">
               {record.checks.map(check => {
@@ -133,7 +128,7 @@ export default function PredictionsTab({ s }: { s: ManagerState }) {
                       <p className="text-xs font-display font-semibold">
                         {forecastHorizonDays === 1 ? day(check.from) : `${day(check.from)} – ${day(check.to - 1)}`}
                       </p>
-                      <p className="text-[11px] text-muted-foreground">Said {naira(check.predicted)} · took {naira(check.actual)}</p>
+                      <p className="text-[11px] text-muted-foreground">Estimated {naira(check.predicted)} · took {naira(check.actual)}</p>
                     </div>
                     <span className={`text-[11px] font-display font-bold shrink-0 ${check.withinRange ? 'text-success' : 'text-warning'}`}>
                       {check.withinRange ? 'In range' : `${pct}% ${diff > 0 ? 'more' : 'less'}`}
@@ -145,7 +140,7 @@ export default function PredictionsTab({ s }: { s: ManagerState }) {
           </>
         )}
         <button type="button" onClick={() => setPredictionHistoryOpen(true)} className="text-[11px] font-display font-semibold text-primary">
-          Saved forecasts
+          Saved forecasts → actual recorded predictions
         </button>
       </div>
 

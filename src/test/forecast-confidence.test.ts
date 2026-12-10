@@ -3,19 +3,8 @@ import { forecastHorizon } from '@/lib/manager-intel';
 import { readSource } from './helpers/source';
 import type { StoreData } from '@/types/store';
 
-/**
- * Confidence was rated by the R² of a straight line through the daily figures,
- * averaged across revenue, profit and expenses.
- *
- * R² says how well a *sloped* line explains the data, which is not the same
- * question as how predictable a shop is. A shop taking the same money every day
- * has no slope to explain, so it scored near zero and was rated Low at 55%,
- * while a shop whose takings were sliding away in a tidy line scored near one
- * and was rated High at 90%. The rating was inverted for the case that matters
- * most, and because expense R² is near zero almost always — rent, restocks and
- * repairs are lumpy — the blend pinned every realistic shop to the 55% floor
- * and a flat ±45%. It never moved with the data at all.
- */
+// Forecast quality is now measured by held-out historical outcomes.
+// Range width is a planning estimate, not a probability of being right.
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86400000).toISOString();
 
@@ -58,10 +47,9 @@ describe('a steady shop is rated as predictable', () => {
     expect(closed.confidencePct).toBeGreaterThanOrEqual(open.confidencePct - 5);
   });
 
-  it('rates a shop on a clean trend well too', () => {
-    // Spread is measured around the fitted line, so a real trend is not
-    // mistaken for noise.
-    expect(forecastHorizon(shop(RAMP), 7).confidencePct).toBeGreaterThanOrEqual(80);
+  it('reports weaker measured accuracy when the weekday baseline misses a changing trend', () => {
+    expect(forecastHorizon(shop(RAMP), 7).historicalAccuracyPct)
+      .toBeLessThan(forecastHorizon(shop(STEADY), 7).historicalAccuracyPct!);
   });
 });
 
@@ -82,7 +70,7 @@ describe('an erratic shop is rated lower than a steady one', () => {
 describe('the rating is no longer a constant', () => {
   it('produces different numbers for different shops', () => {
     const pcts = [STEADY, CLOSED_SUNDAYS, ERRATIC, RAMP]
-      .map(fn => forecastHorizon(shop(fn), 90).confidencePct);
+      .map(fn => forecastHorizon(shop(fn), 7).historicalAccuracyPct);
     expect(new Set(pcts).size).toBeGreaterThan(1);
   });
 
@@ -121,18 +109,18 @@ describe('expenses no longer rate the revenue forecast', () => {
   });
 });
 
-describe('the range and the percentage come from the same calculation', () => {
-  it('cannot disagree with each other', () => {
+describe('historical accuracy is separate from planning ranges', () => {
+  it('does not invent a measured percentage for an untested horizon', () => {
     for (const fn of [STEADY, ERRATIC, RAMP]) {
       const f = forecastHorizon(shop(fn), 30);
-      const halfWidth = (f.revenueHigh - f.expectedRevenue) / (f.expectedRevenue || 1);
-      expect(Math.round(100 - halfWidth * 100)).toBe(f.confidencePct);
+      expect(f.historicalAccuracyPct).toBeNull();
+      expect(f.revenueHigh).toBeGreaterThan(f.expectedRevenue);
     }
   });
 
   it('brackets profit as well as revenue', () => {
     const f = forecastHorizon(shop(ERRATIC), 30);
-    expect(f.profitLow).toBeGreaterThanOrEqual(0);
+    expect(f.profitLow).toBeLessThan(f.expectedProfit);
     expect(f.profitHigh).toBeGreaterThan(f.expectedProfit);
   });
 });
