@@ -54,6 +54,8 @@ import { readLaundryPacking, stockUnits } from '@/lib/supply-stock';
 import PartialPickupSheet, { type PickupPayment } from '@/components/laundry/PartialPickupSheet';
 import type { PickupLine } from '@/lib/laundry-pickup';
 import UndoPaymentSheet from '@/components/UndoPaymentSheet';
+import { LaundryIssuesList, ReportLaundryIssue, type IssueOrder } from '@/components/laundry/LaundryIssues';
+import { LAUNDRY_ISSUES_CHANGED, readLaundryIssueCache, syncLaundryIssues } from '@/lib/laundry-issues';
 
 interface Props {
   store: StoreData;
@@ -119,6 +121,36 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
     return FILTERS.some(item => item.id === requested) ? (requested as RecordFilter) : 'all';
   });
   const [showEquipment, setShowEquipment] = useState(false);
+  const [reportIssue, setReportIssue] = useState<IssueOrder | null>(null);
+  const [issueScope, setIssueScope] = useState<string | null>(null);
+  const [issueVersion, setIssueVersion] = useState(0);
+  const issueCache = useMemo(() => readLaundryIssueCache(store.accessCode),
+    // The local issues ledger can change independently of StoreData.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [store.accessCode, issueVersion]);
+  const openIssueCount = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const issue of issueCache.issues) {
+      if (!issue.resolvedAt) counts.set(issue.clientRef, (counts.get(issue.clientRef) || 0) + 1);
+    }
+    return counts;
+  }, [issueCache]);
+  const canManageIssues = !store.staffDevice && (!currentUser?.role || currentUser.role === 'owner');
+  useEffect(() => {
+    const changed = (event: Event) => {
+      if ((event as CustomEvent<string>).detail === store.accessCode) setIssueVersion(value => value + 1);
+    };
+    const refresh = () => { void syncLaundryIssues(store.accessCode, true).catch(() => {}); };
+    window.addEventListener(LAUNDRY_ISSUES_CHANGED, changed);
+    window.addEventListener('online', refresh);
+    refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    return () => {
+      window.removeEventListener(LAUNDRY_ISSUES_CHANGED, changed);
+      window.removeEventListener('online', refresh);
+      window.clearInterval(timer);
+    };
+  }, [store.accessCode]);
   const [localRecords, setLocalRecords] = useState(() => getLocalLaundryRecords(store.accessCode));
   const [stageBusy, setStageBusy] = useState<string | null>(null);
   const stageSaving = useRef(false);
@@ -565,6 +597,13 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
   const pickupRecord = decorated.find(record => record.key === pickupAsk && record.stage === 'ready');
   return (
     <div className="space-y-4 pt-1">
+      {reportIssue && <ReportLaundryIssue key={reportIssue.clientRef} code={store.accessCode} order={reportIssue}
+        actor={currentUser?.name || 'Owner'} onClose={() => setReportIssue(null)} />}
+      {issueScope !== null && <LaundryIssuesList code={store.accessCode}
+        issues={issueScope === '' ? issueCache.issues : issueCache.issues.filter(item => item.clientRef === issueScope)}
+        pendingIds={new Set(issueCache.pending.map(change => change.issue.id))} syncError={issueCache.syncError}
+        staff={(store.staffMembers || []).map(person => ({ id: person.id, name: person.name }))}
+        canManage={canManageIssues} onClose={() => setIssueScope(null)} />}
       {undoAsk && canUndoPayment && <UndoPaymentSheet key={undoAsk.sales[0].id} store={store} sales={undoAsk.sales}
         code={undoAsk.code} busy={undoBusy} onCancel={() => setUndoAsk(null)} onConfirm={reason => void undoPayment(reason)} />}
       {pickupRecord && <PartialPickupSheet
@@ -1016,7 +1055,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
         {/* The title, and nothing under it: the tabs beside it say the rest. */}
         <h1 className="font-display font-black text-xl">{view === 'record' ? 'Record Laundry' : view === 'runs' ? 'Runs' : 'Laundry Records'}</h1>
 
-        <div className="flex gap-2 shrink-0">
+        <div className="flex flex-wrap gap-2">
           {/*
             No data-guide here any more.
             Two elements carried data-guide="record-job": this tab toggle and
@@ -1037,6 +1076,9 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
               <Bike className="w-3.5 h-3.5" /> Runs · {runCount}
             </button>
           )}
+          <button type="button" onClick={() => setIssueScope('')} className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-bold">
+            Issues{openIssueCount.size > 0 ? ' · ' + issueCache.issues.filter(issue => !issue.resolvedAt).length : ''}
+          </button>
         </div>
       </div>
 
@@ -1333,10 +1375,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                       const hidden = clothes.length - shown.length;
                       const howDone = [record.washMethod, record.dryMethod].filter(Boolean).join(' · ');
                       return (
-                        <div className="mt-3 flex items-center gap-3">
-                          <div className="shrink-0">
-                            <BundlePhotos clientRef={record.clientRef} accessCode={String((store as any).accessCode || '')} hint={false} />
-                          </div>
+                        <div className="mt-3 space-y-2">
                           <div className="min-w-0 text-xs">
                             <p className="truncate text-muted-foreground" data-processing>
                               <span className="font-bold text-foreground">{record.serviceName}</span>
@@ -1358,6 +1397,22 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                       );
                     })()}
 
+                    {record.clientRef && (
+                      <div className="mt-3 space-y-2">
+                        <BundlePhotos clientRef={record.clientRef} accessCode={store.accessCode} hint={false} />
+                        <div className="flex flex-wrap gap-2">
+                          <button type="button" className="min-h-10 rounded-xl border border-border px-3 text-xs font-bold" onClick={() => setReportIssue({
+                            clientRef: record.clientRef,
+                            orderCode: record.tagCode,
+                            customerName: record.customerName,
+                            garments: record.pickupPieces.map(piece => piece.garment),
+                            noticedAt: record.stage === 'received' ? 'Drop-off' : record.stage === 'collected' ? 'After handover' : 'During work',
+                          })}>Report issue</button>
+                          {Boolean(openIssueCount.get(record.clientRef)) && <button type="button" className="min-h-10 rounded-xl bg-primary/10 px-3 text-xs font-bold text-primary"
+                            onClick={() => setIssueScope(record.clientRef)}>{openIssueCount.get(record.clientRef)} open {openIssueCount.get(record.clientRef) === 1 ? 'issue' : 'issues'}</button>}
+                        </div>
+                      </div>
+                    )}
                     {record.pickups.length > 0 && (
                       <div className="mt-3 space-y-1 rounded-xl border border-border bg-surface-2 p-3 text-xs">
                         <p><b>Handed back</b> · {record.pickupPieces.filter(piece => record.stage === 'collected' || piece.collected > 0)

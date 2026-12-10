@@ -639,7 +639,7 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
       setCreatedPayment(payment);
       setCreated(localRecord);
       if (crossed) setMilestone(crossed);
-      reassignLaundryPhotos(draftRef, localRecord.clientRef).catch(() => {});
+      reassignLaundryPhotos(draftRef, localRecord.clientRef, store.accessCode).catch(() => {});
       onRecorded?.(localRecord.clientRef);
       if (activeHours) {
         recordDueChoice(accessCode, activeHours);

@@ -1,6 +1,9 @@
 import { useEffect } from 'react';
 import type { StoreData } from '@/types/store';
 import { clearLaundrySyncWait, LAUNDRY_LOCAL_CHANGED_EVENT, syncPendingLaundryRecords } from '@/lib/laundry-offline';
+import { syncLaundryIssues } from '@/lib/laundry-issues';
+import { syncPendingLaundryPhotos } from '@/lib/laundry-photo-backup';
+import { LAUNDRY_PHOTO_QUEUED } from '@/lib/laundry-photos';
 
 interface Props {
   store: StoreData;
@@ -25,22 +28,31 @@ export default function LaundrySyncAgent({ store }: Props) {
     let active = true;
     const sync = () => {
       if (!active) return;
-      syncPendingLaundryRecords(accessCode).catch(error => {
+      void syncPendingLaundryRecords(accessCode).then(() => {
+        if (!active) return;
+        return Promise.allSettled([syncLaundryIssues(accessCode), syncPendingLaundryPhotos(accessCode)]);
+      }).catch(error => {
         console.warn('[Laundry Sync] Background sync failed; local records are safe.', error);
       });
     };
 
     sync();
-    const onOnline = () => { clearLaundrySyncWait(accessCode); sync(); };
+    const onOnline = () => {
+      clearLaundrySyncWait(accessCode);
+      sync();
+      void syncPendingLaundryPhotos(accessCode, true).catch(() => {});
+    };
     const onLocalChange = () => sync();
     window.addEventListener('online', onOnline);
     window.addEventListener(LAUNDRY_LOCAL_CHANGED_EVENT, onLocalChange);
+    window.addEventListener(LAUNDRY_PHOTO_QUEUED, onLocalChange);
     const interval = window.setInterval(sync, 30_000);
 
     return () => {
       active = false;
       window.removeEventListener('online', onOnline);
       window.removeEventListener(LAUNDRY_LOCAL_CHANGED_EVENT, onLocalChange);
+      window.removeEventListener(LAUNDRY_PHOTO_QUEUED, onLocalChange);
       window.clearInterval(interval);
     };
   }, [store.accessCode, store.storeType, (store as any).businessType]);

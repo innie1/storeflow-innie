@@ -1,1 +1,6 @@
 project_id = "jawfalghkftldvkopuaw"
+
+# Workers use approved device passes. The function checks the pass or shop
+# access code in Postgres on every request.
+[functions.laundry-order-photos]
+verify_jwt = false

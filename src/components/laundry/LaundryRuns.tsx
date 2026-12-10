@@ -1,3 +1,4 @@
+import BundlePhotos from '@/components/laundry/BundlePhotos';
 import { useMemo, useState } from 'react';
 import { Bike, MapPin, MessageCircle, Navigation, Phone } from 'lucide-react';
 import type { StoreData } from '@/types/store';
@@ -151,6 +152,7 @@ export default function LaundryRuns({ store, currentUser }: Props) {
           </div>
         )}
 
+        {stop.kind === 'delivery' && <BundlePhotos clientRef={stop.clientRef} accessCode={store.accessCode} purpose="delivery" hint={false} />}
         {action && (
           <button
             type="button"
