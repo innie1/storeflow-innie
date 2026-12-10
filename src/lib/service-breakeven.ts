@@ -21,6 +21,7 @@ import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { receivedBetween } from '@/lib/money-figures';
 import { estimateUnitCost, isVariableCost } from '@/lib/cost-estimator';
 import { isStockPurchase } from '@/lib/store-data';
+import { hasMonthlySalary } from '@/lib/piece-work';
 import { monthlyRent } from '@/lib/rent';
 
 const DAY = 86400000;
@@ -95,10 +96,10 @@ export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthW
   const rent = store.profile?.rent;
   const profileRentSet = !!rent?.isRented && Number(rent.amount) > 0;
   const isRent = (expense: { category?: string; note?: string }) =>
-    expense.category === 'Rent' || /rent/i.test(String(expense.note || ''));
+    expense.category === 'Rent';
 
   const spent = (store.expenses || [])
-    .filter(expense => inWindow(expense.date, window))
+    .filter(expense => inWindow(expense.billDueDate || expense.date, window))
     // Anything used up doing the work is taken off the revenue side instead,
     // so counting it here as well would charge the shop twice for its soap.
     .filter(expense => !isStockPurchase(expense) && !isVariableCost(store, expense))
@@ -109,15 +110,28 @@ export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthW
 
   // A recurring bill already paid this month is in `spent` above, so only the
   // ones still to come are added.
-  const upcoming = (store.recurringBills || [])
-    .filter(bill => bill.active)
-    .filter(bill => !(store.expenses || []).some(
-      expense => inWindow(expense.date, window) && String(expense.note || '').includes(bill.label),
-    ))
-    .reduce((sum, bill) => {
-      const amount = Number(bill.amount) || 0;
-      return sum + (bill.frequency === 'weekly' ? amount * WEEKS_A_MONTH : amount);
-    }, 0);
+  const upcoming = (store.recurringBills || []).reduce((sum, bill) => {
+    if (!bill.active || (profileRentSet && bill.category === 'Rent')) return sum;
+    const first = bill.firstDueDate ? new Date(bill.firstDueDate) : null;
+    let occurrences = 0;
+    const due = new Date(bill.nextDueDate);
+    if (bill.frequency === 'weekly' && !Number.isFinite(due.getTime())) {
+      occurrences = WEEKS_A_MONTH; // Legacy bill without a saved weekday.
+    } else if (bill.frequency === 'weekly') {
+      // For older bills only the next weekday was saved.
+      for (const day = new Date(window.start); day.getTime() < window.end; day.setDate(day.getDate() + 1)) {
+        if (day.getDay() === due.getDay() && (!first || day.toDateString() === first.toDateString() || day >= first)) occurrences++;
+      }
+    } else if (!first || first.getTime() < window.end) occurrences = 1;
+    const paid = (store.expenses || []).filter(e => {
+      if (!inWindow(e.billDueDate || e.date, window)) return false;
+      if (e.recurringBillId) return e.recurringBillId === bill.id;
+      const note = (e.note || '').trim().toLowerCase();
+      const label = bill.label.trim().toLowerCase();
+      return e.category === bill.category && [label, label + ' (recurring bill)', label + ' for the month'].includes(note);
+    }).reduce((total, e) => total + e.amount, 0);
+    return sum + Math.max(0, occurrences * bill.amount - paid);
+  }, 0);
 
   /*
    * Wages still owed this month.
@@ -130,8 +144,8 @@ export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthW
    * Only what has not already been paid: a Salaries expense recorded this
    * month is in `spent` above, and counting both would double the wage bill.
    */
-  const payroll = (store.staffMembers || []).reduce(
-    (sum, member) => sum + Math.max(0, Number((member as any).monthlySalary) || 0),
+  const payroll = (store.staffMembers || []).filter(hasMonthlySalary).reduce(
+    (sum, member) => sum + Math.max(0, Number(member.monthlySalary) || 0),
     0,
   );
   /*
@@ -270,6 +284,7 @@ export interface BreakEven {
   variableCostPerPiece: number | null;
   /** The costs per piece came to more of the work's price than they can, so were left out. */
   costsDoubtful: boolean;
+  targetUncertain: boolean;
   /** The margin came from last month, 1st to last day, so the target holds all month. */
   steady: boolean;
 }
@@ -341,6 +356,7 @@ export function breakEven(store: StoreData, at: Date = new Date()): BreakEven {
     : 1;
   const target = marginRate > 0 ? fixedCosts / marginRate : fixedCosts;
 
+  const targetUncertain = costsDoubtful || perPiece === null;
   const remaining = Math.max(0, target - revenue);
   const progress = target > 0 ? Math.min(1, revenue / target) : 0;
   const daysLeft = Math.max(1, window.daysInMonth - window.dayOfMonth + 1);
@@ -364,14 +380,15 @@ export function breakEven(store: StoreData, at: Date = new Date()): BreakEven {
     contribution,
     remaining,
     progress,
-    reached: target > 0 && revenue >= target,
+    reached: !targetUncertain && target > 0 && revenue >= target,
     perDayNeeded: remaining > 0 ? remaining / daysLeft : 0,
     daysLeft,
     pace,
-    surplus: Math.max(0, revenue - target),
+    surplus: targetUncertain ? 0 : Math.max(0, revenue - target),
     variableCostPerPiece: costsDoubtful ? null : perPiece,
     steady,
     costsDoubtful,
+    targetUncertain,
   };
 }
 
@@ -379,6 +396,10 @@ export function breakEven(store: StoreData, at: Date = new Date()): BreakEven {
 export function breakEvenSentence(state: BreakEven): string {
   if (state.target <= 0) {
     return 'Record your rent, salaries and other monthly costs and I can tell you what you need to make.';
+  }
+  if (state.targetUncertain) {
+    const fixed = state.revenue >= state.fixedCosts ? 'Fixed costs covered.' : 'Still working toward fixed costs.';
+    return fixed + ' Full target still uncertain. Check the recorded supplies and pieces.';
   }
   if (state.reached) {
     return `You have covered this month's costs and brought in ₦${Math.round(state.surplus).toLocaleString()} above them.`;

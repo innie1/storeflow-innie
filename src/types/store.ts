@@ -253,6 +253,8 @@ export interface BalanceAdjustment {
 }
 
 export interface Expense {
+  recurringBillId?: string;
+  billDueDate?: string;
   supplyPurchase?: { supplyId: string; packs: number; unitsPerPack: number };
   id: string;
   amount: number;
@@ -450,6 +452,7 @@ export interface Loan {
 }
 
 export interface RecurringBill {
+  firstDueDate?: string;
   id: string;
   label: string;
   amount: number;

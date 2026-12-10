@@ -44,6 +44,8 @@ export interface MonthReport {
   fixedCosts: number;
   variableCosts: number;
   costsLearning?: boolean;
+  targetUncertain?: boolean;
+  costBreakdown?: ReturnType<typeof estimateUnitCost>['breakdown'];
   recordedSpending?: number;
   /** Revenue less everything. Negative is a loss, and is said as one. */
   profit: number;
@@ -110,14 +112,16 @@ export function monthReport(store: StoreData, at: Date = new Date()): MonthRepor
   const jobs = records.length;
 
   const fixedCosts = monthlyFixedCosts(store, window);
-  const perPiece = estimateUnitCost(store).perPiece;
-  const costsLearning = pieces > 0 && perPiece === null;
+  const estimate = estimateUnitCost(store, window.daysInMonth, window.end, window.start);
+  const perPiece = estimate.perPiece;
+  const targetState = breakEven(store, at);
+  const costsLearning = targetState.costsDoubtful || (pieces > 0 && perPiece === null);
   const recordedSpending = costsLearning ? monthlySpending(store, Math.min(Date.now(), window.end - 1)).paid : undefined;
   const variableCosts = perPiece === null ? 0 : perPiece * pieces;
   const profit = revenue - fixedCosts - variableCosts;
 
-  const target = breakEven(store, at).target;
-  const breakEvenOn = breakEvenDate(store, window, target);
+  const target = targetState.target;
+  const breakEvenOn = targetState.targetUncertain ? null : breakEvenDate(store, window, target);
 
   return {
     key,
@@ -132,6 +136,8 @@ export function monthReport(store: StoreData, at: Date = new Date()): MonthRepor
     fixedCosts,
     variableCosts,
     costsLearning,
+    targetUncertain: targetState.targetUncertain,
+    costBreakdown: estimate.breakdown,
     recordedSpending,
     profit,
     target,

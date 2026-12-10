@@ -452,6 +452,10 @@ export function estimateUnitCost(store: StoreData, days = 30, until?: number, fr
     return Number.isFinite(time) && time >= since && (until === undefined || time < end);
   };
 
+  // A later purchase can close an earlier supply lot and change its measured rate.
+  // Build historical rates only from purchases known before the period ended.
+  if (until !== undefined) store = { ...store, expenses: (store.expenses || []).filter(e => Date.parse(e.date) < end) };
+
   const categories = variableCategories(store);
   const totals = new Map<ExpenseCategory, number>();
   let spend = 0;

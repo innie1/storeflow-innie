@@ -6,6 +6,7 @@ import {
   breakEvenSentence,
   monthlyFixedCosts,
   monthToDate,
+  monthWindow,
   variableCostPerPiece,
   MIN_PIECES_FOR_UNIT_COST,
 } from '@/lib/service-breakeven';
@@ -211,5 +212,40 @@ describe('wages the shop still owes', () => {
   it('is untroubled by staff with no salary set', () => {
     const s = store({ staffMembers: [{ id: 'st1', name: 'Cousin', pin: '1', role: 'attendant', permissions: {} }] as any });
     expect(monthlyFixedCosts(s)).toBe(0);
+  });
+});
+
+describe('monthly target regression shop', () => {
+  beforeEach(() => localStorage.clear());
+
+  it('keeps all five Tuesday internet bills after paying the first one', () => {
+    const window = monthWindow(new Date(2026, 11, 10));
+    const shop = store({ recurringBills: [{ id: 'wifi', label: 'Internet', amount: 7000,
+      category: 'Other', frequency: 'weekly', active: true, nextDueDate: '2026-12-08T12:00:00' }] });
+    expect(monthlyFixedCosts(shop, window)).toBe(35000);
+    shop.expenses.push({ ...expense(7000, 'Other', 'Internet (recurring bill)'), date: '2026-12-01T12:00:00' });
+    expect(monthlyFixedCosts(shop, window)).toBe(35000);
+  });
+
+  it('counts profile rent once and keeps an unrelated expense containing rent', () => {
+    const shop = store({ profile: { rent: { isRented: true, amount: 600000, frequency: 'yearly' } },
+      recurringBills: [{ id: 'rent', label: 'Shop rent', amount: 50000, category: 'Rent', frequency: 'monthly', active: true, nextDueDate: today() }],
+      expenses: [expense(2500, 'Other', 'Current account fee')] });
+    expect(monthlyFixedCosts(shop)).toBe(52500);
+  });
+
+  it('ignores a stale salary on the piece-only worker and keeps the mixed wage', () => {
+    const shop = store({staffMembers: [{payType:'per_piece', monthlySalary:50000},
+      {payType:'salary_piece', monthlySalary:30000}] as StoreData['staffMembers']});
+    expect(monthlyFixedCosts(shop)).toBe(30000);
+  });
+
+  it('withholds full coverage and surplus when production costs exceed the guard', () => {
+    bundle(20, 10000);
+    const shop = store({expenses:[expense(50000,'Rent'),expense(9000,'Utilities','Electricity')],
+      sales:[{date:today(),total:60000}] as StoreData['sales']});
+    const state = breakEven(shop);
+    expect(state).toMatchObject({costsDoubtful:true, reached:false, surplus:0});
+    expect(breakEvenSentence(state)).toContain('Fixed costs covered');
   });
 });

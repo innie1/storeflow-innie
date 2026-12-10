@@ -13,6 +13,7 @@ export function addRecurringBill(
     amount: bill.amount,
     category: bill.category,
     frequency: bill.frequency,
+    firstDueDate: bill.nextDueDate,
     nextDueDate: bill.nextDueDate,
     active: true,
   };
@@ -53,6 +54,8 @@ export function markRecurringBillPaid(store: StoreData, id: string): StoreData {
   }
 
   const withExpense = addExpense(store, {
+    recurringBillId: bill.id,
+    billDueDate: bill.nextDueDate,
     amount: bill.amount,
     category: bill.category,
     date: new Date().toISOString(),

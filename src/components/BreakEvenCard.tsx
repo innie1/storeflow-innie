@@ -101,23 +101,23 @@ export default function BreakEvenCard({ store, canSeeMoney }: Props) {
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="text-[10px] uppercase font-black text-muted-foreground flex items-center gap-1.5">
-            <Target className="w-3 h-3" /> Received this month
+            <Target className="w-3 h-3" /> Monthly target · {new Date().toLocaleDateString(undefined, { month: 'long' })}
           </p>
           <p className="font-display font-black text-base mt-0.5">
             {state.target > 0 ? money(state.revenue) : '—'}
             {state.target > 0 && (
-              <span className="text-xs text-muted-foreground font-bold"> of {money(state.target)}</span>
+              <span className="text-xs text-muted-foreground font-bold">{state.targetUncertain ? ' received' : ` received of ${money(state.target)}`}</span>
             )}
           </p>
         </div>
         {state.target > 0 && (
           <span className={`text-[10px] font-display font-black shrink-0 ${PACE_TONE[state.pace]}`}>
-            {state.reached ? 'COVERED' : state.pace.toUpperCase()}
+            {state.targetUncertain ? money(state.fixedCosts) + ' fixed costs' : state.reached ? 'COVERED' : `${Math.round(state.progress * 100)}%`}
           </span>
         )}
       </div>
 
-      {state.target > 0 && (
+      {state.target > 0 && !state.targetUncertain && (
         <div className="mt-2 h-1.5 rounded-full bg-surface-2 overflow-hidden">
           <div
             className={`h-full rounded-full transition-[width] duration-700 ${state.reached ? 'bg-success' : 'bg-primary'}`}
@@ -127,17 +127,10 @@ export default function BreakEvenCard({ store, canSeeMoney }: Props) {
       )}
 
       <p className="text-[11px] text-muted-foreground mt-1.5 leading-snug">
-        {breakEvenSentence(state)}
+        {state.target > 0 && !state.targetUncertain && !state.reached ? money(state.remaining) + ' left to cover this month’s costs.' : breakEvenSentence(state)}
       </p>
 
       {/* A warning stays in the open: it is the one line here that asks for something. */}
-      {state.costsDoubtful && (
-        <p className="text-[10px] text-amber-500 mt-1.5">
-          Soap and electricity came to most of the price of the work, which usually means some bundles are
-          not in the app yet. This month's target is your fixed costs alone.
-        </p>
-      )}
-
       {/*
         The working, folded away. It used to sit open under the figure - the
         work taken in, what a piece costs, the soap line, the light line - and
@@ -149,7 +142,7 @@ export default function BreakEvenCard({ store, canSeeMoney }: Props) {
           <summary className="text-[10px] font-bold text-primary cursor-pointer list-none">How this is worked out</summary>
           {/* Said, because a target that used to move now holds still. */}
           <p className="text-[10px] text-muted-foreground mt-1" data-target-steady>
-            {money(state.target)} is the target for {monthSpan(new Date())}: this month's rent, salaries and bills
+            {money(state.target)} is the {state.targetUncertain ? 'fixed cost total' : 'target'} for {monthSpan(new Date())}: this month's rent, salaries and bills
             {state.target > state.fixedCosts + 1 ? `, plus what the work uses up${state.steady ? `, going by all of ${lastMonthName(new Date())}` : ''}` : ''}.
             {' It starts again on the 1st of next month.'}
             {state.steady

@@ -81,6 +81,18 @@ describe('how the month went', () => {
   });
 });
 
+it('keeps later electricity prices out of a finished month and its cost breakdown', () => {
+  localStorage.clear();
+  job(20, 20000);
+  const at = new Date();
+  const shop = laundry({expenses: [{...spend(2000, 'Utilities'), note:'Electricity'}]});
+  const before = monthReport(shop, at);
+  expect(before.costBreakdown).toContainEqual({category:'Utilities', amount:2000});
+  shop.expenses.push({...spend(90000, 'Utilities'),note:'Electricity',
+    date:new Date(at.getFullYear(),at.getMonth()+2,4).toISOString()});
+  expect(monthReport(shop, at)).toEqual(before);
+});
+
 describe('the day the month was covered', () => {
   beforeEach(() => localStorage.clear());
 

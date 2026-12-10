@@ -1,7 +1,7 @@
 import { useMemo } from 'react';
 import { useShopLaundryVersion } from '@/hooks/use-shop-laundry';
 import type { StoreData } from '@/types/store';
-import { breakEven } from '@/lib/service-breakeven';
+import { breakEven, breakEvenSentence } from '@/lib/service-breakeven';
 
 /**
  * How the month is going, in the corner.
@@ -32,7 +32,7 @@ interface Props {
 
 /** Ring and text colour for how the month is going. */
 export function tones(state: ReturnType<typeof breakEven>): { ring: string; text: string } {
-  if (state.target <= 0) return { ring: 'stroke-muted-foreground/50', text: 'text-muted-foreground' };
+  if (state.target <= 0 || state.targetUncertain) return { ring: 'stroke-muted-foreground/50', text: 'text-muted-foreground' };
   if (state.reached) return { ring: 'stroke-success', text: 'text-success' };
 
   switch (state.pace) {
@@ -68,11 +68,11 @@ export default function BreakEvenPip({ store, canSeeMoney, onOpen }: Props) {
   // and is what makes "Set costs" legible as a thing to go and fix.
   const filled = hasTarget ? Math.min(1, state.progress) : 0;
 
-  const label = !hasTarget ? 'Set costs' : state.reached ? 'Covered' : `${percent}%`;
+  const label = !hasTarget ? 'Set costs' : state.targetUncertain ? 'Fixed costs' : state.reached ? 'Covered' : `${percent}%`;
 
   const title = !hasTarget
     ? 'Record your rent and monthly costs to see what this month must bring in'
-    : state.reached
+    : state.targetUncertain ? breakEvenSentence(state) : state.reached
       ? "This month's costs are covered"
       : `${percent}% of the money this month must bring in · ${state.pace}`;
 

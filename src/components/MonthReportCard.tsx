@@ -104,7 +104,7 @@ export default function MonthReportCard({ store, canSeeMoney }: Props) {
             {!legacy && shown.owed > 0 && <Row label="Not paid yet" value={money(shown.owed)} tone="text-warning" />}
             <Row
               label="Costs covered on"
-              value={shown.breakEvenOn ? new Date(shown.breakEvenOn).toLocaleDateString() : 'Not yet'}
+              value={shown.targetUncertain ? 'Full target still uncertain' : shown.breakEvenOn ? new Date(shown.breakEvenOn).toLocaleDateString() : 'Not yet'}
             />
           </div>
 
