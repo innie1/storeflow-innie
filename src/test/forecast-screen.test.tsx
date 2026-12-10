@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import PredictionsTab from '@/components/manager/PredictionsTab';
 import type { ManagerState } from '@/components/manager/useManager';
 import type { StoreData } from '@/types/store';
@@ -12,10 +12,14 @@ function show(empty = false) {
   render(<PredictionsTab s={{store,settings:{revenueForecasts:true,profitForecasts:true},horizons:[7],forecastHorizonDays:7,FORECAST_LABELS:{7:'7 Days'},setForecastHorizonDays:vi.fn(),setPredictionHistoryOpen:vi.fn()} as unknown as ManagerState}/>);
 }
 it('shows the shortfall and labels historical checks honestly',()=>{
-  show();expect(screen.getByText('₦-14,000')).toBeInTheDocument();expect(screen.getByText('After running costs')).toBeInTheDocument();
-  expect(screen.queryByText(/How sure/)).not.toBeInTheDocument();expect(screen.getByText('Historical check')).toBeInTheDocument();
-  expect(screen.getByRole('button',{name:'Saved forecasts → actual recorded predictions'})).toBeInTheDocument();
+  show();expect(screen.getByText('₦-14,000')).toBeInTheDocument();expect(screen.getByText('After costs')).toBeInTheDocument();
+  expect(screen.queryByText(/How sure/)).not.toBeInTheDocument();
+  // The week list and notes stay folded until Details is tapped.
+  expect(screen.queryByText('How close past forecasts came')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:/Details/}));
+  expect(screen.getByText('How close past forecasts came')).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'See forecasts saved each day'})).toBeInTheDocument();
 });
 it('does not present a zero-to-zero forecast as a useful prediction for an empty shop',()=>{
-  show(true);expect(screen.queryByText('Money in')).not.toBeInTheDocument();expect(screen.getByText('Not enough history')).toBeInTheDocument();
+  show(true);expect(screen.queryByText('Money in')).not.toBeInTheDocument();expect(screen.getByText('Too new to score')).toBeInTheDocument();expect(screen.getByText('Sell for a few days and a forecast will show here.')).toBeInTheDocument();
 });
