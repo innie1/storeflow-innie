@@ -11,6 +11,7 @@ import { LOGO_STYLES } from '@/components/StoreLogo';
 import { supabase } from '@/integrations/supabase/client';
 import { generateStoreUrl, publicStoreRef } from '@/lib/qr-code';
 import { clearInvite, normaliseStoreRef, pendingInvite, readJoin } from '@/lib/staff-join';
+import { staffPinMatches } from '@/lib/staff-pin';
 import {
   connectOwnerAccount,
   ownerAccountMessage,
@@ -663,7 +664,7 @@ export function useStoreAccess(props: StoreAccessProps) {
       setMode('login-pin');
     }
   };
-  const handleVerifyPassword = (e: React.FormEvent) => {
+  const handleVerifyPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!loadedStore || !selectedUser) return;
 
@@ -698,7 +699,7 @@ export function useStoreAccess(props: StoreAccessProps) {
     } else {
       // Staff password-based authentication (if Admin or Manager)
       const staff = (loadedStore.staffMembers || []).find(s => s.id === selectedUser.id);
-      if (staff && inputPassword === staff.pin) { // Admin and manager use staff.pin as password
+      if (await staffPinMatches(loadedStore, staff, inputPassword)) { // Admin and manager use staff.pin as password
         setAccessMood('happy');
         sayRandom(FLOW_WELCOME_BACK_LINES);
         setWrongPasswordCount(0);
@@ -728,7 +729,7 @@ export function useStoreAccess(props: StoreAccessProps) {
       }
     }
   };
-  const handlePinKeyPress = (digit: string) => {
+  const handlePinKeyPress = async (digit: string) => {
     if (pinBuffer.length >= 4) return;
     const nextPin = pinBuffer + digit;
     setPinBuffer(nextPin);
@@ -736,7 +737,7 @@ export function useStoreAccess(props: StoreAccessProps) {
     // Auto verify if exact length
     if (loadedStore && selectedUser) {
       const staff = (loadedStore.staffMembers || []).find(s => s.id === selectedUser.id);
-      if (staff && nextPin === staff.pin) {
+      if (await staffPinMatches(loadedStore, staff, nextPin)) {
         setAccessMood('happy');
         showToast(`Welcome ${staff.name}!`);
         const sessionUser = {

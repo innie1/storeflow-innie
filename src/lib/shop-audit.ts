@@ -23,6 +23,7 @@ import { setActualBalance } from '@/lib/store-data/money';
 import { generateId } from '@/lib/store-data/ids';
 import { recordActivityLog } from '@/lib/activity-log';
 import { money } from '@/lib/inventory-sale-math';
+import { staffPinMatches } from '@/lib/staff-pin';
 
 export const AUDIT_REASONS: { id: ShopAuditReason; label: string }[] = [
   { id: 'worker_leaving', label: 'Worker leaving' },
@@ -204,12 +205,12 @@ export function signersNeeded(audit: ShopAudit): ShopAuditPerson[] {
  * Whether this code is this person's own. The owner signs with the shop's
  * access code, a worker with their own PIN.
  */
-export function codeMatches(store: StoreData, person: ShopAuditPerson, code: string): boolean {
+export async function codeMatches(store: StoreData, person: ShopAuditPerson, code: string): Promise<boolean> {
   const typed = code.trim();
   if (!typed) return false;
   if (person.role === 'owner' && !person.staffId) return typed === String(store.accessCode || '');
   const member = (store.staffMembers || []).find(staff => staff.id === person.staffId);
-  return !!member && String(member.pin || '') === typed;
+  return staffPinMatches(store, member, typed);
 }
 
 /** People who can be named in an audit: the owner, then the team. */

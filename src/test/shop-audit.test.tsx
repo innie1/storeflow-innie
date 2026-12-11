@@ -9,6 +9,7 @@ vi.mock('@/lib/shop-laundry', async importOriginal => ({ ...(await importOrigina
 import {
   auditProblems, auditReportText, auditSteps, clothesInShop, codeMatches, expectedCash, saveSignedAudit, startShopAudit,
 } from '@/lib/shop-audit';
+import { staffPinHash } from '@/lib/staff-pin';
 import ShopAudit from '@/components/ShopAudit';
 
 afterEach(() => { cleanup(); localStorage.clear(); });
@@ -75,12 +76,16 @@ describe('what the audit expects', () => {
 });
 
 describe('signing', () => {
-  it('checks each person against their own code', () => {
+  it('checks each person against their own code', async () => {
     const shop = laundryShop();
-    expect(codeMatches(shop, owner, 'TST123')).toBe(true);
-    expect(codeMatches(shop, owner, '4321')).toBe(false);
-    expect(codeMatches(shop, { name: 'Ada', role: 'attendant', staffId: 'w1' }, '4321')).toBe(true);
-    expect(codeMatches(shop, { name: 'Ada', role: 'attendant', staffId: 'w1' }, 'TST123')).toBe(false);
+    expect(await codeMatches(shop, owner, 'TST123')).toBe(true);
+    expect(await codeMatches(shop, owner, '4321')).toBe(false);
+    expect(await codeMatches(shop, { name: 'Ada', role: 'attendant', staffId: 'w1' }, '4321')).toBe(true);
+    expect(await codeMatches(shop, { name: 'Ada', role: 'attendant', staffId: 'w1' }, 'TST123')).toBe(false);
+    // A PIN kept only as a hash still signs.
+    const hashed = { ...shop, staffMembers: await Promise.all((shop.staffMembers || []).map(async m => ({ ...m, pin: '', pinHash: await staffPinHash(shop, m.pin) }))) };
+    expect(await codeMatches(hashed, { name: 'Ada', role: 'attendant', staffId: 'w1' }, '4321')).toBe(true);
+    expect(await codeMatches(hashed, { name: 'Ada', role: 'attendant', staffId: 'w1' }, '1234')).toBe(false);
   });
 
   it('keeps the audit, names the problems, and makes the counts the new stock figures', () => {
@@ -127,10 +132,10 @@ describe('the audit screen', () => {
     expect(screen.getByRole('button', { name: 'Waiting for signatures' })).toBeDisabled();
     fireEvent.change(screen.getByLabelText("Owner's code"), { target: { value: 'WRONG' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign' }));
-    expect(screen.getByText('That code is not right.')).toBeInTheDocument();
+    expect(await screen.findByText('That code is not right.')).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("Owner's code"), { target: { value: 'TST123' } });
     fireEvent.click(screen.getByRole('button', { name: 'Sign' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Save audit' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save audit' }));
 
     await vi.waitFor(() => expect(onUpdate).toHaveBeenCalled());
     const saved = onUpdate.mock.calls[0][0] as StoreData;

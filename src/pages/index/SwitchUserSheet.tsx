@@ -1,4 +1,5 @@
 import { showToast } from '@/components/Toast';
+import { staffPinMatches } from '@/lib/staff-pin';
 import ScrollLock from '@/components/ScrollLock';
 import type { IndexScreenReady } from './useIndexScreen';
 
@@ -62,7 +63,7 @@ export default function SwitchUserSheet({ s }: { s: IndexScreenReady }) {
         ) : showSwitchPassField ? (
           /* Password input form */
           <form
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
               if (switchTargetUser.isOwner) {
                  if (switchPassword === store.managerSettings?.ownerPassword) {
@@ -81,7 +82,7 @@ export default function SwitchUserSheet({ s }: { s: IndexScreenReady }) {
                 }
               } else {
                 const staff = (store.staffMembers || []).find(s => s.id === switchTargetUser.id);
-                if (staff && switchPassword === staff.pin) {
+                if (await staffPinMatches(store, staff, switchPassword)) {
                   const sessionUser = {
                     id: staff.id,
                     name: staff.name,
@@ -145,13 +146,13 @@ export default function SwitchUserSheet({ s }: { s: IndexScreenReady }) {
               {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map(digit => (
                 <button
                   key={digit}
-                  onClick={() => {
+                  onClick={async () => {
                     if (switchPinBuffer.length >= 4) return;
                     const nextPin = switchPinBuffer + digit;
                     setSwitchPinBuffer(nextPin);
 
                     const staff = (store.staffMembers || []).find(s => s.id === switchTargetUser.id);
-                    if (staff && nextPin === staff.pin) {
+                    if (await staffPinMatches(store, staff, nextPin)) {
                       const sessionUser = {
                         id: staff.id,
                         name: staff.name,
@@ -182,13 +183,13 @@ export default function SwitchUserSheet({ s }: { s: IndexScreenReady }) {
                 Clear
               </button>
               <button
-                onClick={() => {
+                onClick={async () => {
                   if (switchPinBuffer.length >= 4) return;
                   const nextPin = switchPinBuffer + '0';
                   setSwitchPinBuffer(nextPin);
 
                   const staff = (store.staffMembers || []).find(s => s.id === switchTargetUser.id);
-                  if (staff && nextPin === staff.pin) {
+                  if (await staffPinMatches(store, staff, nextPin)) {
                     const sessionUser = {
                       id: staff.id,
                       name: staff.name,

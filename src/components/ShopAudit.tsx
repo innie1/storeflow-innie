@@ -477,8 +477,8 @@ function SignCard({ store, audit, onBack, onChange, onSaved, onUpdate }: {
   const allSigned = needed.every(person => signatureOf(person));
 
   const addSignature = (signature: ShopAuditSignature) => onChange({ ...audit, signatures: [...audit.signatures.filter(s => keyOf(s) !== keyOf(signature)), signature] });
-  const sign = (person: ShopAuditPerson) => {
-    if (!codeMatches(store, person, codes[keyOf(person)] || '')) {
+  const sign = async (person: ShopAuditPerson) => {
+    if (!await codeMatches(store, person, codes[keyOf(person)] || '')) {
       setErrors(e => ({ ...e, [keyOf(person)]: 'That code is not right.' }));
       return;
     }

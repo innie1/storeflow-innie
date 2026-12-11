@@ -142,7 +142,7 @@ export function workerLeaves(
     }
   }
 
-  const { pin: _pin, ...kept } = member;
+  const { pin: _pin, pinHash: _pinHash, ...kept } = member;
   const past: StaffMember = {
     ...kept,
     pin: '',
