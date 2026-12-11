@@ -1,6 +1,7 @@
 import { StoreData, FlowNotification } from '@/types/store';
 import { allowedNotifications } from '@/lib/notification-gate';
 import { wasEverOwed } from '@/lib/store-data';
+import { forecastDay } from '@/lib/forecast-calendar';
 import { heldBundleDebtIds } from '@/lib/owed';
 
 // ─── Customer Repayment Insights ──────────────────────────────────────────────
@@ -19,6 +20,7 @@ export interface CustomerRepaymentInsight {
   reliabilityScore: number;      // 0-100 composite
   currentBalance: number;        // outstanding balance right now
   lastPaymentDate?: string;      // ISO of latest event
+  paymentOverdue?: boolean;
   predictedNextPaymentDate?: string; // ISO — only if activeDebts > 0
   predictedFullClearDate?: string;   // ISO — only if activeDebts > 0
   sampleSize: number;            // total payment events used
@@ -119,6 +121,7 @@ export function getRepaymentInsights(store: StoreData): RepaymentInsightsSummary
       : undefined;
 
     // Predict next payment
+    let paymentOverdue = false;
     let predictedNextPaymentDate: string | undefined;
     let predictedFullClearDate: string | undefined;
     if (active.length > 0 && avgDaysBetweenPayments) {
@@ -126,7 +129,8 @@ export function getRepaymentInsights(store: StoreData): RepaymentInsightsSummary
         ? new Date(lastPaymentDate).getTime()
         : Math.max(...active.map(r => new Date(r.createdAt).getTime()));
       const next = anchorTime + avgDaysBetweenPayments * 86400000;
-      predictedNextPaymentDate = new Date(Math.max(next, Date.now() - 86400000)).toISOString();
+      paymentOverdue = forecastDay(next) < forecastDay(Date.now());
+      if (!paymentOverdue) predictedNextPaymentDate = new Date(next).toISOString();
 
       // Estimate installment size from historical events
       const avgInstallment = allEvents.length
@@ -134,7 +138,7 @@ export function getRepaymentInsights(store: StoreData): RepaymentInsightsSummary
         : currentBalance;
       const installmentsNeeded = avgInstallment > 0 ? Math.ceil(currentBalance / avgInstallment) : 1;
       const clearTime = anchorTime + installmentsNeeded * avgDaysBetweenPayments * 86400000;
-      predictedFullClearDate = new Date(clearTime).toISOString();
+      if (!paymentOverdue) predictedFullClearDate = new Date(clearTime).toISOString();
     }
 
     // Reliability composite (0-100)
@@ -145,6 +149,17 @@ export function getRepaymentInsights(store: StoreData): RepaymentInsightsSummary
     const completion = records.length > 0 ? completed.length / records.length : 0;
     const onTimeNorm = onTimeRate === null ? 0.6 : onTimeRate / 100;
     const reliabilityScore = Math.round((recovery * 0.6 + onTimeNorm * 0.25 + completion * 0.15) * 100);
+
+    // An explicit future due date is stronger evidence than a missed estimate.
+    if (paymentOverdue) {
+      const agreed = active.map(r => Date.parse(r.dueDate || ''))
+        .filter(at => Number.isFinite(at) && forecastDay(at) >= forecastDay(Date.now()))
+        .sort((a, b) => a - b)[0];
+      if (agreed !== undefined) {
+        paymentOverdue = false;
+        predictedNextPaymentDate = new Date(agreed).toISOString();
+      }
+    }
 
     customers.push({
       customerKey: key,
@@ -161,6 +176,7 @@ export function getRepaymentInsights(store: StoreData): RepaymentInsightsSummary
       reliabilityScore,
       currentBalance,
       lastPaymentDate,
+      paymentOverdue,
       predictedNextPaymentDate,
       predictedFullClearDate,
       sampleSize: allEvents.length,

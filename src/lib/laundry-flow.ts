@@ -170,7 +170,7 @@ export function laundryFlow(
   let moneyIn = 0;
   for (const sale of sales) {
     const at = timeOf(sale.date);
-    if (at < from || at >= until) continue;
+    if (at < from || at > now || at >= until) continue;
     const amount = Number(sale.total) || 0;
     moneyIn += amount;
     const point = pointAt(at);
@@ -180,7 +180,7 @@ export function laundryFlow(
   const debts = new Map((store.pendingPayments || []).map(entry => [entry.id, entry]));
   const inRange = dated.filter(bundle => {
     const at = timeOf(bundle.createdAt);
-    return at >= from && at < until;
+    return at >= from && at <= now && at < until;
   });
 
   let pieces = 0, broughtIn = 0, paidOnThese = 0, paidInFull = 0, partPaid = 0, nothingPaid = 0, collected = 0;

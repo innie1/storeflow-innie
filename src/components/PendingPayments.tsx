@@ -283,7 +283,7 @@ export default function PendingPayments({ store, onUpdate, currentUser }: Props)
                     </div>
                     <div>
                       <p className="text-[8px] uppercase text-muted-foreground tracking-wider">Next pay</p>
-                      <p className="text-[11px] font-display font-bold text-warning">{relDate(ins.predictedNextPaymentDate)}</p>
+                      <p className="text-[11px] font-display font-bold text-warning">{ins.paymentOverdue ? 'Expected payment overdue' : relDate(ins.predictedNextPaymentDate)}</p>
                     </div>
                   </div>
                 )}

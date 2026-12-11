@@ -1,3 +1,4 @@
+import { useAnalysisClock } from '@/hooks/use-analysis-clock';
 import { useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react';
 import type { StoreData } from '@/types/store';
@@ -139,8 +140,7 @@ function MoneyMethodBlock({ report }: { report: PeriodReport }) {
 }
 
 export default function PeriodCompare({ store, now: at }: { store: StoreData; now?: number }) {
-  // Fixed while the page is open, so the figures are not worked out again on every render.
-  const [now] = useState(() => at ?? Date.now());
+  const now = useAnalysisClock(at);
   const version = useShopLaundryVersion();
   const bundles = useMemo<PeriodBundle[]>(() => {
     try {
@@ -153,8 +153,9 @@ export default function PeriodCompare({ store, now: at }: { store: StoreData; no
 
   const [unit, setUnit] = useState<PeriodUnit>('week');
   const starts = useMemo(() => periodsSoFar(store, bundles, unit, now), [store, bundles, unit, now]);
-  const [picked, setPicked] = useState(0);
-  const index = Math.min(picked, starts.length - 1);
+  const [pickedStart, setPickedStart] = useState<number | null>(null);
+  const index = pickedStart === null ? 0 : Math.max(0, starts.indexOf(pickedStart));
+  const setPicked = (position: number) => setPickedStart(position === 0 ? null : starts[position]);
   const start = starts[index];
   const report = useMemo(() => periodReport(store, bundles, unit, start, now), [store, bundles, unit, start, now]);
 
@@ -287,7 +288,7 @@ export default function PeriodCompare({ store, now: at }: { store: StoreData; no
               </p>
             )}
             <p className="text-[11px] text-muted-foreground">
-              {report.collected} of {report.bundles} {report.bundles === 1 ? 'bundle' : 'bundles'} collected · {report.customers} {report.customers === 1 ? 'customer' : 'customers'}
+              {report.collected} {report.collected === 1 ? 'bundle' : 'bundles'} handed back · {report.customers} {report.customers === 1 ? 'customer' : 'customers'}
             </p>
           </div>
         )}

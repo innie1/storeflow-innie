@@ -235,7 +235,7 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
   };
 
   const handleMarkBillPaid = (bill: RecurringBill) => {
-    onUpdate(markRecurringBillPaid(store, bill.id));
+    onUpdate(markRecurringBillPaid(store, bill.id, bill.nextDueDate));
     showToast(`${bill.label} marked as paid — logged as an expense`);
   };
 

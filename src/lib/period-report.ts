@@ -34,6 +34,8 @@ export interface PeriodBundle {
   total?: number;
   pieceCount?: number;
   workflowStage?: string;
+  stageHistory?: { stage: string; at: string }[];
+  stageUpdatedAt?: string;
   customerId?: string;
   customerPhone?: string;
   customerName?: string;
@@ -156,6 +158,12 @@ function time(value: unknown): number {
   return Number.isFinite(at) ? at : 0;
 }
 
+export function collectionTime(bundle: Pick<PeriodBundle, 'workflowStage' | 'stageHistory' | 'stageUpdatedAt'>): number {
+  if (bundle.workflowStage !== 'collected') return NaN;
+  const history = (bundle.stageHistory || []).filter(step => step.stage === 'collected').map(step => Date.parse(step.at)).filter(Number.isFinite);
+  return history.length ? Math.max(...history) : Date.parse(bundle.stageUpdatedAt || '');
+}
+
 function figures(store: StoreData, bundles: PeriodBundle[], from: number, to: number): PeriodFigures & { inside: PeriodBundle[] } {
   const inside = bundles.filter(bundle => {
     const at = time(bundle.createdAt);
@@ -197,8 +205,8 @@ export function periodReport(
   const end = shiftPeriod(unit, start, 1);
   const current = now >= start && now < end;
   // Up to the end of today while it runs: nothing after today has happened.
-  const reached = current ? addDays(startOfDay(now), 1) : end;
-  const these = figures(store, bundles, start, end);
+  const reached = Math.min(end, now + 1);
+  const these = figures(store, bundles, start, reached);
 
   const previousStart = shiftPeriod(unit, start, -1);
   const previous = figures(store, bundles, previousStart, start);
@@ -224,7 +232,7 @@ export function periodReport(
   }
   const against = current ? figures(store, bundles, previousStart, sameStretchEnd) : previous;
 
-  let owed = 0, paid = 0, collected = 0, unknownPaymentBundles = 0;
+  let owed = 0, paid = 0, unknownPaymentBundles = 0;
   const invoices = new Map((store.pendingPayments || []).map(invoice => [invoice.id, invoice]));
   const people = new Set<string>();
   for (const bundle of these.inside) {
@@ -237,7 +245,7 @@ export function periodReport(
     } else if (total > 0) {
       unknownPaymentBundles += 1;
     }
-    if (bundle.workflowStage === 'collected') collected += 1;
+
     people.add(String(bundle.customerId || bundle.customerPhone || bundle.customerName || bundle.clientRef).trim().toLowerCase());
   }
 
@@ -246,13 +254,13 @@ export function periodReport(
   if (unit === 'week') {
     for (let index = 0; index < 7; index += 1) {
       const from = addDays(start, index);
-      const part = figures(store, bundles, from, addDays(from, 1));
+      const part = figures(store, bundles, from, Math.min(reached, addDays(from, 1)));
       parts.push({ key: dayKey(from), label: day(from, true), ahead: from >= reached, bundles: part.bundles, pieces: part.pieces, workTakenIn: part.workTakenIn, received: part.received });
     }
   } else {
     for (let from = start; from < end;) {
       const to = Math.min(end, shiftPeriod('week', periodStart('week', from), 1));
-      const part = figures(store, bundles, from, to);
+      const part = figures(store, bundles, from, Math.min(to, reached));
       parts.push({
         key: dayKey(from),
         label: `${day(from, false)} – ${day(addDays(to, -1), false)}`,
@@ -285,9 +293,9 @@ export function periodReport(
     paid: Math.round(paid),
     unknownPaymentBundles,
     paidShare: paid + owed > 0 ? Math.round((paid / (paid + owed)) * 100) : 0,
-    sources: receivedBySource(store, start, end, previousStart),
-    methods: receivedByMethod(store, start, end),
-    collected,
+    sources: receivedBySource(store, start, reached, previousStart),
+    methods: receivedByMethod(store, start, reached),
+    collected: bundles.filter(bundle => { const at = collectionTime(bundle); return at >= start && at < reached; }).length,
     customers: people.size,
     parts,
     previous: {

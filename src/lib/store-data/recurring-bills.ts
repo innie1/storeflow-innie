@@ -1,6 +1,6 @@
 import { StoreData, Expense, RecurringBill } from '@/types/store';
 import { generateId } from './ids';
-import { saveStore } from './load-save';
+import { loadStore, saveStore } from './load-save';
 import { addExpense } from './expenses';
 
 export function addRecurringBill(
@@ -41,31 +41,36 @@ export function toggleRecurringBill(store: StoreData, id: string): StoreData {
 // nextDueDate to the following cycle (7 days for weekly, same day next
 // month for monthly), so the reminder clock resets automatically instead
 // of nagging about a bill that was just paid.
-export function markRecurringBillPaid(store: StoreData, id: string): StoreData {
+export function markRecurringBillPaid(store: StoreData, id: string, expectedDueDate: string): StoreData {
+  const saved = loadStore(store.accessCode);
+  if (saved) store = saved;
   const bill = (store.recurringBills || []).find(b => b.id === id);
-  if (!bill) return store;
+  if (!bill || bill.nextDueDate !== expectedDueDate) return store;
 
   const current = new Date(bill.nextDueDate);
   const next = new Date(current);
   if (bill.frequency === 'weekly') {
     next.setDate(next.getDate() + 7);
   } else {
-    next.setMonth(next.getMonth() + 1);
+    const anchor = new Date(bill.firstDueDate || bill.nextDueDate);
+    const lastDay = new Date(current.getFullYear(), current.getMonth() + 2, 0).getDate();
+    next.setMonth(current.getMonth() + 1, Math.min(anchor.getDate(), lastDay));
   }
 
-  const withExpense = addExpense(store, {
+  const alreadyPaid = store.expenses.some(e => e.recurringBillId === id && e.billDueDate === expectedDueDate);
+  const withExpense = alreadyPaid ? store : addExpense(store, {
     recurringBillId: bill.id,
     billDueDate: bill.nextDueDate,
     amount: bill.amount,
     category: bill.category,
     date: new Date().toISOString(),
     note: `${bill.label} (recurring bill)`,
-  });
+  }, undefined, undefined, undefined, { deferSave: true, expenseId: `bill:${id}:${expectedDueDate}` });
 
   const updated = {
     ...withExpense,
     recurringBills: (withExpense.recurringBills || []).map(b =>
-      b.id === id ? { ...b, nextDueDate: next.toISOString(), lastReminderDate: undefined } : b
+      b.id === id ? { ...b, firstDueDate: b.firstDueDate || bill.nextDueDate, nextDueDate: next.toISOString(), lastReminderDate: undefined } : b
     ),
   };
   saveStore(updated);

@@ -125,7 +125,7 @@ describe('where it shows', () => {
     // One chart, two colours, instead of a Clothes in / Money in switch.
     expect(manager).not.toContain("'Clothes in'");
     expect(manager).toContain('debts.get(`laundry-${bundle.clientRef}`)?.paid');
-    expect(readSource('src/components/analytics/BusinessAnalytics.tsx')).toContain('{isLaundry && <LaundryFlowCard store={store} range={range} />}');
+    expect(readSource('src/components/analytics/BusinessAnalytics.tsx')).toContain('{isLaundry && <LaundryFlowCard store={store} range={range} now={now} />}');
     expect(readSource('src/lib/manager-intel.ts')).toContain("id: 'laundry-clothes-not-paid'");
   });
 });

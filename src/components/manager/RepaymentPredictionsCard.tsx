@@ -82,7 +82,7 @@ export default function RepaymentPredictionsCard({ store }: { store: StoreData }
                   <p className="font-display font-bold text-sm truncate">{c.customerName}</p>
                   <p className="text-[11px] text-muted-foreground">
                     {c.activeDebts > 0
-                      ? <>Owes <span className="text-warning font-semibold">₦{c.currentBalance.toLocaleString()}</span> · next pay {fmtRelDate(c.predictedNextPaymentDate)}</>
+                      ? <>Owes <span className="text-warning font-semibold">₦{c.currentBalance.toLocaleString()}</span> · {c.paymentOverdue ? 'Expected payment overdue' : 'next pay ' + fmtRelDate(c.predictedNextPaymentDate)}</>
                       : <>Cleared {c.completedDebts} debt{c.completedDebts === 1 ? '' : 's'} · avg ₦{c.avgDebtSize.toLocaleString()}</>
                     }
                   </p>
@@ -104,8 +104,8 @@ export default function RepaymentPredictionsCard({ store }: { store: StoreData }
                   <Stat label="Debts (done / total)" value={`${c.completedDebts} / ${c.totalDebts}`} />
                   {c.activeDebts > 0 && (
                     <>
-                      <Stat label="Predicted next pay" value={fmtRelDate(c.predictedNextPaymentDate)} tone="primary" />
-                      <Stat label="Full clear by" value={fmtRelDate(c.predictedFullClearDate)} tone="primary" />
+                      <Stat label="Predicted next pay" value={c.paymentOverdue ? 'Expected payment overdue' : fmtRelDate(c.predictedNextPaymentDate)} tone="primary" />
+                      <Stat label="Full clear by" value={c.paymentOverdue ? '—' : fmtRelDate(c.predictedFullClearDate)} tone="primary" />
                     </>
                   )}
                 </div>

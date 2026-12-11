@@ -1,3 +1,5 @@
+import { useAnalysisClock } from '@/hooks/use-analysis-clock';
+import { collectionTime } from '@/lib/period-report';
 import { useEffect, useMemo, useState } from 'react';
 import { useShopLaundryVersion } from '@/hooks/use-shop-laundry';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
@@ -49,9 +51,7 @@ function dateOf(row: AnyRecord): number {
   return Number.isFinite(t) ? t : 0;
 }
 
-function within(t: number, range: Range): boolean {
-  return t >= rangeStart(range);
-}
+
 
 function isSuccessfulOrder(order: AnyRecord): boolean {
   const status = String(order.status || order.order_status || '').toLowerCase();
@@ -88,6 +88,7 @@ function walkInOrders(store: StoreData): AnyRecord[] {
     // A bundle handed back is this trade's completed order.
     status: record.workflowStage === 'collected' ? 'collected' : String(record.workflowStage || 'received'),
     created_at: record.createdAt,
+    collected_at: collectionTime(record),
     walkIn: true,
   }));
 }
@@ -119,6 +120,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
     if (isLaundry) setDays(recordDays(store));
   }, [store, isLaundry, laundryVersion]);
 
+  const now = useAnalysisClock();
   const analytics = useMemo(() => {
     const scans = listFromStore(store, ['scanEvents', 'scan_events', 'qrScans', 'qr_scans']);
     const online = listFromStore(store, ['orders', 'customerOrders', 'customer_orders']);
@@ -129,8 +131,11 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
     const customers = listFromStore(store, ['customers']);
     const sales = Array.isArray((store as any).sales) ? (store as any).sales : [];
 
-    const filteredScans = scans.filter(s => within(dateOf(s), range));
-    const filteredOrders = orders.filter(o => within(dateOf(o), range));
+    const windowFrom = rangeStart(range, now);
+    const windowTo = now + 1;
+    const within = (t: number) => t >= windowFrom && t < windowTo;
+    const filteredScans = scans.filter(s => within(dateOf(s)));
+    const filteredOrders = orders.filter(o => within(dateOf(o)));
     const successful = filteredOrders.filter(isSuccessfulOrder);
     const guests = filteredOrders.filter(o => o.is_guest === true || o.isGuest === true || (!o.customer_uuid && !o.customer_id));
 
@@ -147,11 +152,11 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
     };
 
     // The stretch the buttons choose, so every money figure reads the same time.
-    const windowFrom = rangeStart(range);
-    const windowTo = Number.MAX_SAFE_INTEGER;
+
 
     const customerMap = new Map<string, AnyRecord>();
     for (const order of orders) {
+      if (dateOf(order) <= 0 || dateOf(order) > now) continue;
       const key = keyFor(order);
       const existing = customerMap.get(key) || {
         key,
@@ -181,6 +186,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
       else if (order.id) payerOf.set(`order-${order.id}`, keyFor(order));
     }
     for (const sale of sales as AnyRecord[]) {
+      if (dateOf(sale) > now) continue;
       const payer = payerOf.get(String(sale.pendingPaymentId || sale.transactionId || ''));
       const row = payer ? customerMap.get(payer) : undefined;
       if (row) row.spent += Number(sale.total) || 0;
@@ -190,7 +196,18 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
     const outstanding = (store.pendingPayments || [])
       .filter(payment => payment.status === 'pending')
       .reduce((sum, payment) => sum + Math.max(0, Number(payment.balance) || 0), 0);
-    const returning = customerRows.filter(c => c.successful > 1);
+    const seen = new Set<string>();
+    const returning = new Set<string>();
+    for (const order of orders.filter(o => dateOf(o) > 0 && dateOf(o) <= now &&
+      !['cancelled','canceled','rejected'].includes(String(o.status).toLowerCase())).sort((a,b) => dateOf(a) - dateOf(b))) {
+      const key = keyFor(order);
+      if (within(dateOf(order)) && seen.has(key)) returning.add(key);
+      seen.add(key);
+    }
+    const handbacks = orders.filter(order => {
+      const at = order.walkIn ? order.collected_at : Date.parse(order.collected_at || order.delivered_at || '');
+      return within(at);
+    }).length;
     /*
      * Money received: payments in the window, by the day they were paid - the
      * same figure as the dashboard's Revenue card. This used to add up the
@@ -206,7 +223,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
       scans: filteredScans.length,
       uniqueScanners: new Set(filteredScans.map(s => String(s.visitor_id || s.visitorId || s.session_id || s.sessionId || s.ip_hash || s.id || 'unknown'))).size,
       orders: filteredOrders.length,
-      successful: successful.length,
+      successful: isLaundry ? handbacks : successful.length,
       guests: guests.length,
       revenue,
       workTakenIn,
@@ -220,7 +237,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
        * distinct phone numbers and names, and ignored the buttons.
        */
       customers: range === 'all' ? customers.length : new Set(filteredOrders.map(keyFor)).size,
-      returning: returning.length,
+      returning: returning.size,
       customerRows,
       outstanding,
       // Merging the two sources answered "how much work came in" and lost
@@ -236,7 +253,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
       },
       recentScans: [...filteredScans].sort((a, b) => dateOf(b) - dateOf(a)).slice(0, 20),
     };
-  }, [store, range, laundryVersion]);
+  }, [store, range, laundryVersion, now, isLaundry]);
 
   // Ready on time and new customers, from the bundles as they stand.
   const service = useMemo(() => {
@@ -265,9 +282,9 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
 
   const serviceCards: Card[] = [
     { label: 'Jobs taken in', value: analytics.orders, icon: ShoppingBag },
-    { label: 'Handed back', value: analytics.successful, icon: CheckCircle2 },
+    { label: 'Handed back', value: analytics.successful, icon: CheckCircle2, period: 'Collected ' + period.toLowerCase() },
     { label: 'Customers served', value: analytics.customers, icon: Users, period },
-    { label: 'Came back again', value: analytics.returning, icon: RefreshCw },
+    { label: 'Came back again', value: analytics.returning, period: 'Returned ' + period.toLowerCase(), icon: RefreshCw },
     { label: 'Money received', value: money(analytics.revenue), icon: BarChart3, period },
     { label: 'Work taken in', value: money(analytics.workTakenIn), icon: BarChart3, period },
     {
@@ -314,7 +331,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
    * in, what was paid, what is owed and what was collected. Only what it does
    * not say stays here.
    */
-  const saidInClothesAndMoney = ['Jobs taken in', 'Handed back', 'Money received', 'Work taken in', 'Still owed'];
+  const saidInClothesAndMoney = ['Jobs taken in', 'Work taken in', 'Still owed'];
   const laundryCards = serviceCards.filter(card => !saidInClothesAndMoney.includes(card.label));
 
   const cards = [
@@ -373,8 +390,10 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
       <div className="flex flex-wrap gap-2">
         {([['week', 'This week'], ['month', 'This month'], ['all', 'Lifetime']] as [Range, string][]).map(([id, label]) => <button key={id} onClick={() => setRange(id)} className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap border ${range === id ? 'bg-primary text-primary-foreground border-primary' : 'bg-card border-border'}`}>{label}</button>)}
       </div>
+      <p className="text-xs text-muted-foreground">{range === 'all' ? 'Lifetime' : new Date(rangeStart(range, now)).toLocaleDateString('en-GB', {weekday:'short',day:'numeric',month:'short'})} – {new Date(now).toLocaleDateString('en-GB', {weekday:'short',day:'numeric',month:'short'})} · so far</p>
 
-      {isLaundry && <LaundryFlowCard store={store} range={range} />}
+
+      {isLaundry && <LaundryFlowCard store={store} range={range} now={now} />}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {cards.map(({ label, value, icon: Icon, period: stretch, onOpen, openLabel }) => {
@@ -448,14 +467,14 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
           <h2 className="font-display font-bold">What this means</h2>
           <div className="space-y-3 mt-4 text-sm text-muted-foreground">
             <p><b className="text-foreground">Guest buyers:</b> customers who ordered without a linked customer account.</p>
-            <p><b className="text-foreground">Returning buyers:</b> customers with more than one successful purchase.</p>
+            <p><b className="text-foreground">Returning buyers:</b> customers who placed another order during the selected period.</p>
             <p><b className="text-foreground">Successful orders:</b> orders that reached a completed/paid/delivered state.</p>
             <p><b className="text-foreground">Unique visitors:</b> best-effort distinct visitor/session identifiers from recorded scan events.</p>
           </div>
         </section>
       </div>}
 
-      {tab === 'weeks' && isLaundry && <PeriodCompare store={store} />}
+      {tab === 'weeks' && isLaundry && <PeriodCompare store={store} now={now} />}
 
       {tab === 'days' && isLaundry && (() => {
         const today = dayKey(new Date());

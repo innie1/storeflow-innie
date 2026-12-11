@@ -5,10 +5,10 @@ import { EXPENSE_BALANCE_FIELD } from './money';
 import { saveStore } from './load-save';
 import { pushTrash } from './trash';
 
-export function addExpense(store: StoreData, expense: Omit<Expense, 'id' | 'source'>, actorName?: string, actorRole?: string, logAction?: string, options?: { deferSave?: boolean }): StoreData {
+export function addExpense(store: StoreData, expense: Omit<Expense, 'id' | 'source'>, actorName?: string, actorRole?: string, logAction?: string, options?: { deferSave?: boolean; expenseId?: string }): StoreData {
   const newExpense: Expense = {
     ...expense,
-    id: generateId(),
+    id: options?.expenseId ?? generateId(),
     source: 'manual',
   };
 

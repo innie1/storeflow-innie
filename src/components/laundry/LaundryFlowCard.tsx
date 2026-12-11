@@ -77,9 +77,9 @@ function FlowBox({ label, value, tone }: { label: string; value: string; tone?: 
   );
 }
 
-export default function LaundryFlowCard({ store, range }: { store: StoreData; range: FlowRange }) {
+export default function LaundryFlowCard({ store, range, now }: { store: StoreData; range: FlowRange; now?: number }) {
   const bundles = useBundles(store);
-  const flow = useMemo(() => laundryFlow(store, bundles, range), [store, bundles, range]);
+  const flow = useMemo(() => laundryFlow(store, bundles, range, now), [store, bundles, range, now]);
   const colors = seriesColors();
   const hasFlow = flow.broughtIn > 0 || flow.moneyIn > 0;
   // Over a short stretch each point is a day worth seeing, and a single point
@@ -135,7 +135,7 @@ export default function LaundryFlowCard({ store, range }: { store: StoreData; ra
           <ShareRow label="Bundles paid in full" count={flow.paidInFull} of={flow.bundles} tone="bg-success" />
           <ShareRow label="Bundles part paid" count={flow.partPaid} of={flow.bundles} tone="bg-warning" />
           <ShareRow label="Bundles with nothing paid" count={flow.nothingPaid} of={flow.bundles} tone="bg-destructive" />
-          <ShareRow label="Bundles collected" count={flow.collected} of={flow.bundles} tone="bg-primary" />
+
           <ShareRow label="Customers who have paid" count={flow.customersPaid} of={flow.customersBrought} tone="bg-success" />
         </div>
       )}

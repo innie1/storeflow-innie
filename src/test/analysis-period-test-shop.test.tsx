@@ -1,0 +1,48 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import BusinessAnalytics from '@/components/analytics/BusinessAnalytics';
+import PeriodCompare from '@/components/laundry/PeriodCompare';
+import { periodReport, periodStart } from '@/lib/period-report';
+import type { StoreData } from '@/types/store';
+const { records } = vi.hoisted(() => ({ records: [] as any[] }));
+vi.mock('@/lib/shop-laundry', async orig => ({...await orig<typeof import('@/lib/shop-laundry')>(),shopLaundryRecords:()=>records}));
+vi.mock('@/components/laundry/LaundryFlowCard',()=>({default:()=>null}));
+const now = new Date('2026-12-10T12:00:00');
+const order=(id:string,customer:string,date:string)=>({clientRef:id,customerId:customer,customerName:customer,createdAt:date,total:1000,pieceCount:1,workflowStage:'received',serviceName:'Laundry',garments:[]});
+function shop() {
+  return { id:'test',storeType:'laundry',businessType:'laundry',accessCode:'PERIODTEST',sales:[
+    {date:'2026-12-10T10:00:00',total:1000},{date:'2026-12-10T18:00:00',total:9000}
+  ],customers:[],expenses:[],products:[],pendingPayments:[]} as unknown as StoreData;
+}
+beforeEach(()=>{vi.useFakeTimers();vi.setSystemTime(now);localStorage.clear();records.length=0;});
+afterEach(()=>{cleanup();vi.useRealTimers();});
+it('counts the collection event in its own week and excludes later orders and payments',()=>{
+  records.push({...order('old','A','2026-12-04T12:00:00'),workflowStage:'collected',
+    stageHistory:[{stage:'collected',at:'2026-12-08T12:00:00'}]},order('future','B','2026-12-10T18:00:00'));
+  const report=periodReport(shop(),records,'week',periodStart('week',+now),+now);
+  expect(report).toMatchObject({collected:1,bundles:0,received:1000});
+  expect(report.parts.reduce((sum,p)=>sum+p.received,0)).toBe(1000);
+});
+it('counts only people who returned during the selected week, once each',()=>{
+  records.push(order('a1','Ada','2026-12-02'),order('a2','Ada','2026-12-08'),order('a3','Ada','2026-12-09'),
+    order('b1','Ben','2026-12-01'),order('b2','Ben','2026-12-03'),order('b3','Ben','2026-12-10T18:00:00'));
+  render(<BusinessAnalytics store={shop()} />);
+  fireEvent.click(screen.getByRole('button',{name:'This week',exact:true}));
+  expect(screen.getByText('Came back again').previousElementSibling?.textContent).toBe('1');
+  expect(screen.getByText('Handed back').previousElementSibling?.textContent).toBe('0');
+  expect(screen.getAllByText('Money received').find(el=>el.previousElementSibling?.textContent==='₦1,000')?.previousElementSibling?.textContent).toBe('₦1,000');
+});
+it('advances the current week at midnight and keeps a selected historical week on resume',()=>{
+  vi.setSystemTime(new Date('2026-12-13T23:59:59'));
+  records.push(order('old','Ada','2026-11-15T12:00:00'));
+  render(<PeriodCompare store={shop()} />);
+  const select=screen.getByRole('combobox',{name:'Pick a week'}) as HTMLSelectElement;
+  const sundayWeek=select.selectedOptions[0].textContent;
+  act(()=>vi.advanceTimersByTime(1000));
+  expect(select.selectedOptions[0].textContent).not.toBe(sundayWeek);
+  fireEvent.change(select,{target:{value:'2'}});
+  const chosen=select.selectedOptions[0].textContent;
+  vi.setSystemTime(new Date('2026-12-21T12:00:00'));
+  fireEvent.focus(window);
+  expect(select.selectedOptions[0].textContent).toBe(chosen);
+});
