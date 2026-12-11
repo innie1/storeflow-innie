@@ -57,6 +57,7 @@ export const RETAIL_MORE_ITEMS: { id: TabId; label: string; icon: string }[] = [
   { id: 'pending', label: 'Pending Payments', icon: '💳' },
   { id: 'history', label: 'History', icon: '📋' },
   { id: 'roi', label: 'ROI Tracker', icon: '📈' },
+  { id: 'shop-audit', label: 'Shop Audit', icon: '✅' },
   { id: 'settings', label: 'Settings', icon: '⚙️' },
 ];
 
@@ -153,6 +154,7 @@ export const GAMES_MAIN_TABS: { id: TabId; label: string; icon: string }[] = [
 
 export const GAMES_MORE_ITEMS: { id: TabId; label: string; icon: string }[] = [
   { id: 'settings', label: 'Settings', icon: '⚙️' },
+  { id: 'shop-audit', label: 'Shop Audit', icon: '✅' },
 ];
 
 export const renderTabIcon = (id: TabId, isActive: boolean, className = "w-5 h-5") => {

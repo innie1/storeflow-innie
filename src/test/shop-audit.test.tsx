@@ -148,3 +148,15 @@ describe('the audit screen', () => {
     expect(screen.getByText('Only the owner or a manager can audit the shop.')).toBeInTheDocument();
   });
 });
+
+describe('reaching the audit', () => {
+  it('is a screen the app lets a shop stay on, so opening it does not bounce back to Home', async () => {
+    const nav = await import('@/pages/index/navigation');
+    const stayable = new Set([...nav.RETAIL_MAIN_TABS, ...nav.RETAIL_MORE_ITEMS].map(item => item.id));
+    const games = new Set([...nav.GAMES_MAIN_TABS, ...nav.GAMES_MORE_ITEMS].map(item => item.id));
+    expect(stayable.has('shop-audit')).toBe(true);
+    expect(games.has('shop-audit')).toBe(true);
+    // Every button in the More menu that opens a screen directly has to lead somewhere it can stay.
+    for (const tab of Object.values(nav.FLAT_CATEGORY_TABS)) if (tab) expect(stayable, tab).toContain(tab);
+  });
+});
