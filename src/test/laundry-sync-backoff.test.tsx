@@ -44,7 +44,7 @@ vi.mock('@/integrations/supabase/client', () => ({
   },
 }));
 
-const sends = () => calls.filter(call => call.name === 'create_laundry_walkin_v2');
+const sends = () => calls.filter(call => call.name === 'laundry_walkin_from_counter');
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
 const quota = { error: { message: 'exceed_egress_quota' } };
@@ -192,6 +192,25 @@ describe('waiting after a failure', () => {
   });
 });
 
+describe('a counter that is not signed in as the owner', () => {
+  it('keeps the bundles and tries again like any other failure', async () => {
+    bundle('NOSIGN', 'Ada');
+    answer = () => ({ error: { code: 'P0001', message: 'Owner sign-in required' } });
+    await syncPendingLaundryRecords('NOSIGN');
+    expect(sends()).toHaveLength(1);
+    const [record] = getLocalLaundryRecords('NOSIGN');
+    expect(record.lastSyncError).toBe('Owner sign-in required');
+    expect(record.syncStatus).not.toBe('synced');
+
+    // Signed in again: the next try, 30 seconds on, goes through.
+    advance(31_000);
+    answer = () => works;
+    await syncPendingLaundryRecords('NOSIGN');
+    expect(sends()).toHaveLength(2);
+    expect(getLocalLaundryRecords('NOSIGN')[0].syncStatus).toBe('synced');
+  });
+});
+
 describe('a shop the cloud has never heard of', () => {
   it('asks once, then leaves it for an hour', async () => {
     // Most laundries run on the phone alone. The phone cannot know that
@@ -225,7 +244,7 @@ describe('one bundle the cloud will not take', () => {
    */
   const taken = new Set<string>();
   const refusesTakenTags = (name: string, args: Record<string, unknown>): Answer =>
-    name === 'create_laundry_walkin_v2' && taken.has(String(args.p_tag_code))
+    name === 'laundry_walkin_from_counter' && taken.has(String(args.p_tag_code))
       ? { error: { code: 'P0001', message: 'Laundry tag already exists for this store' } }
       : works;
 
@@ -283,14 +302,14 @@ describe('a bundle moved on while it is being sent', () => {
    * is on its way, marking it done afterwards left the cloud on the old stage
    * for good while the phone showed the new one.
    */
-  const stageSent = () => calls.filter(call => call.name === 'update_laundry_walkin_stage').map(call => call.args.p_stage);
+  const stageSent = () => calls.filter(call => call.name === 'laundry_stage_from_counter').map(call => call.args.p_stage);
 
   it('sends it again with the change, in the background', async () => {
     const record = bundle('MOVED1', 'Ada');
     let tapped = false;
     answer = (name) => {
       // The cloud is answering the first send; meanwhile, at the counter...
-      if (name === 'create_laundry_walkin_v2' && !tapped) { tapped = true; setLocalLaundryStage('MOVED1', record.clientRef, 'washing'); }
+      if (name === 'laundry_walkin_from_counter' && !tapped) { tapped = true; setLocalLaundryStage('MOVED1', record.clientRef, 'washing'); }
       return works;
     };
 
@@ -305,7 +324,7 @@ describe('a bundle moved on while it is being sent', () => {
     const record = bundle('MOVED2', 'Ada');
     let tapped = false;
     answer = (name) => {
-      if (name === 'create_laundry_walkin_v2' && !tapped) { tapped = true; setLocalLaundryStage('MOVED2', record.clientRef, 'ready'); }
+      if (name === 'laundry_walkin_from_counter' && !tapped) { tapped = true; setLocalLaundryStage('MOVED2', record.clientRef, 'ready'); }
       return works;
     };
 

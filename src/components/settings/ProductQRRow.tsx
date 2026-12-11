@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { StoreData, Product } from '@/types/store';
-import { drawSimpleQR, drawBarcode, generateProductUrl } from '@/lib/qr-code';
+import { drawSimpleQR, drawBarcode, generateProductUrl, publicStoreRef } from '@/lib/qr-code';
 import { showToast } from '@/components/Toast';
 import { Download, Share2, Printer, Copy } from 'lucide-react';
 
@@ -29,7 +29,7 @@ export default function ProductQRRow({ product, store }: { product: Product; sto
     return () => observer.disconnect();
   }, []);
 
-  const storeId = store.storeId || store.accessCode;
+  const storeId = publicStoreRef(store);
   const productUrl = generateProductUrl(storeId, product.id);
 
   useEffect(() => {

@@ -1,7 +1,7 @@
 import { loadStore } from '@/lib/store-data';
 import { StoreData } from '@/types/store';
 import { showToast } from '@/components/Toast';
-import { generateStoreUrl, parseScannedQRText } from '@/lib/qr-code';
+import { generateStoreUrl, parseScannedQRText, publicStoreRef } from '@/lib/qr-code';
 import QRScannerPage from '@/components/qr/QRScannerPage';
 import { getPublicStorefront } from '@/lib/public-storefront';
 import type { StoreAccessState } from './useStoreAccess';
@@ -62,7 +62,7 @@ export default function AccessQrScanner({ s }: { s: StoreAccessState }) {
                   // QR scanning is a customer action. Open the public
                   // storefront and never cache its sanitized payload as a
                   // merchant store.
-                  window.location.assign(generateStoreUrl(remoteStore.storeId || remoteStore.accessCode));
+                  window.location.assign(generateStoreUrl(publicStoreRef(remoteStore)));
                   return;
                 }
 

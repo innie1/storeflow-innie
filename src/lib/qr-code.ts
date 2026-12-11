@@ -460,6 +460,15 @@ export function exportToSVG(text: string): string {
 
 export const CUSTOMER_PWA_BASE = 'https://storeflow-customer.vercel.app';
 
+/**
+ * What a shop is known by in public: its permanent Store ID (SF-XXXXXX), or
+ * its cloud id. Never the access code - that is the owner's key and must not
+ * end up in a link, a QR code or a receipt.
+ */
+export function publicStoreRef(store: { storeId?: string | null; id?: string | null } | null | undefined): string {
+  return String(store?.storeId || store?.id || '').trim();
+}
+
 /** The URL embedded in the Store QR code — opens the store in the Customer PWA without login */
 export function generateStoreUrl(storeId: string): string {
   return `${CUSTOMER_PWA_BASE}/s/${storeId}`;

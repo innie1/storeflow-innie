@@ -36,6 +36,23 @@ function decodeJpeg(jpeg: unknown): Uint8Array | null {
   } catch { return null; }
 }
 
+/** True when the request carries the sign-in of the shop's owner or a member the owner added. */
+async function signedInRunsShop(request: Request, accessCode: string): Promise<boolean> {
+  const jwt = (request.headers.get('authorization') || '').replace(/^Bearer\s+/i, '');
+  if (!jwt) return false;
+  const { data: auth, error } = await admin.auth.getUser(jwt);
+  if (error || !auth?.user) return false;
+  const { data: profile } = await admin.from('profiles').select('id').eq('auth_user_id', auth.user.id).maybeSingle();
+  if (!profile) return false;
+  const { data: store } = await admin.from('stores').select('id, owner_id')
+    .eq('access_code', accessCode.trim().toUpperCase()).maybeSingle();
+  if (!store) return false;
+  if (store.owner_id === profile.id) return true;
+  const { data: member } = await admin.from('store_members').select('id')
+    .eq('store_id', store.id).eq('profile_id', profile.id).maybeSingle();
+  return Boolean(member);
+}
+
 Deno.serve(async request => {
   if (request.method === 'OPTIONS') return new Response(null, { headers: cors });
   if (request.method !== 'POST') return reply({ ok: false, error: 'invalid_action' });
@@ -58,6 +75,12 @@ Deno.serve(async request => {
     const input: PhotoRequest = JSON.parse(raw + decoder.decode());
     if (typeof input?.clientRef !== 'string' || !input.clientRef || input.clientRef.length > 160) {
       return reply({ ok: false, error: 'invalid_order' });
+    }
+    // The access code alone is not enough: the counter must also be signed in
+    // as the shop's owner, or as a member the owner added. Workers use their
+    // pass instead, which the database checks itself.
+    if (!input.token && input.accessCode && !(await signedInRunsShop(request, input.accessCode))) {
+      return reply({ ok: false, error: 'not_allowed' });
     }
     const access = async (action: string) => {
       const { data, error } = await admin.rpc('laundry_photo_access', {

@@ -26,8 +26,8 @@ it('sends the Ready stage the old way when the cloud has no packing door yet', a
   rpc.mockImplementation((name: string) => {
     called.push(name);
     if (name === 'sync_laundry_packing_stage') return Promise.resolve({ data: null, error: { code: 'PGRST202', message: 'Could not find the function' } });
-    if (name === 'create_laundry_walkin_v2') return Promise.resolve({ data: { order_id: 'cloud-1' }, error: null });
-    if (name === 'update_laundry_walkin_stage') return Promise.resolve({ data: { order_id: 'cloud-1', workflow_stage: 'ready' }, error: null });
+    if (name === 'laundry_walkin_from_counter') return Promise.resolve({ data: { order_id: 'cloud-1' }, error: null });
+    if (name === 'laundry_stage_from_counter') return Promise.resolve({ data: { order_id: 'cloud-1', workflow_stage: 'ready' }, error: null });
     return Promise.resolve({ data: { ok: true }, error: null });
   });
   const record = createLocalLaundryRecord({
@@ -44,7 +44,7 @@ it('sends the Ready stage the old way when the cloud has no packing door yet', a
   await vi.waitFor(() => expect(getLocalLaundryRecord(code, record.clientRef)?.syncStatus).toBe('synced'));
 
   expect(called).toContain('sync_laundry_packing_stage');
-  expect(called).toContain('update_laundry_walkin_stage');
+  expect(called).toContain('laundry_stage_from_counter');
   const after = getLocalLaundryRecord(code, record.clientRef);
   expect(after?.syncStatus).toBe('synced');
   expect(after?.packing?.quantity).toBe(1);

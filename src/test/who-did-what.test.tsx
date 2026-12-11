@@ -101,7 +101,7 @@ describe('a laundry bundle keeps who moved it, step by step', () => {
     setCurrentActor({ id: 's2', name: 'Bisi', role: 'attendant' });
     setLocalLaundryStage(CODE, record.clientRef, 'washing');
     await syncPendingLaundryRecords(CODE);
-    const stage = rpc.mock.calls.find(call => call[0] === 'update_laundry_walkin_stage');
+    const stage = rpc.mock.calls.find(call => call[0] === 'laundry_stage_from_counter');
     expect(stage?.[1]).toMatchObject({ p_stage: 'washing', p_by_name: 'Bisi', p_by_role: 'attendant' });
   });
 

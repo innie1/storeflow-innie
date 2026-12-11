@@ -735,7 +735,8 @@ async function syncLaundryStage(accessCode: string, record: LocalLaundryRecord):
  */
 
 /** Answers about the shop, not the bundle. Every other bundle would get the same one. */
-const SHOP_REFUSALS = /^(store not found|this store is not a laundry business|store is not active|store access code is required|worker pass: .+)$/i;
+const OWNER_SIGN_IN = /^owner sign-in required$/i;
+const SHOP_REFUSALS = /^(store not found|this store is not a laundry business|store is not active|store access code is required|owner sign-in required|worker pass: .+)$/i;
 
 /*
  * Which door a bundle goes through.
@@ -766,7 +767,9 @@ async function laundryDoor(
     // Who moved it, from the shop's own phone. A worker's door takes the name
     // from the worker's pass instead, so nothing is sent from here for it.
     const who = (kind === 'stage' || kind === 'packing' || kind === 'pickup') && by?.name ? { p_by_name: by.name, p_by_role: by.role || null } : {};
-    const rpc = sharedRpc || (kind === 'walkin' ? 'create_laundry_walkin_v2' : 'update_laundry_walkin_stage');
+    // The access code alone no longer opens these doors: the cloud also checks
+    // that this phone is signed in as the owner (or a member the owner added).
+    const rpc = sharedRpc || (kind === 'walkin' ? 'laundry_walkin_from_counter' : 'laundry_stage_from_counter');
     return (supabase as any).rpc(rpc, { p_access_code: normalized, ...args, ...who });
   }
   const session = readWorkerSession();
@@ -822,10 +825,14 @@ function noteFailure(code: string, clientRef: string, sent: LocalLaundryRecord, 
     return 'set-aside';
   }
   const failures = (waits.get(code)?.failures || 0) + 1;
+  // "Owner sign-in required" is the cloud knowing the shop but not this phone's
+  // sign-in. It ends as soon as the owner signs in, so it waits like a network
+  // failure rather than the hour a shop the cloud has never heard of waits.
+  const unknownShop = answeredByCloud && !OWNER_SIGN_IN.test(message);
   waits.set(code, {
     failures,
-    unknownShop: answeredByCloud,
-    until: Date.now() + (answeredByCloud ? UNKNOWN_SHOP_WAIT_MS : RETRY_WAITS_MS[Math.min(failures, RETRY_WAITS_MS.length) - 1]),
+    unknownShop,
+    until: Date.now() + (unknownShop ? UNKNOWN_SHOP_WAIT_MS : RETRY_WAITS_MS[Math.min(failures, RETRY_WAITS_MS.length) - 1]),
   });
   noteSend(code, clientRef, { lastSyncError: message });
   return 'failed';
@@ -1078,7 +1085,7 @@ export async function changeLaundryService(
     if (!data?.ok) return { error: data?.error === 'not_allowed' ? 'Your role cannot change bundles.' : 'Sign in again with your PIN.' };
     order = data.order;
   } else {
-    const { data, error } = await (supabase as any).rpc('change_laundry_service', {
+    const { data, error } = await (supabase as any).rpc('laundry_service_from_counter', {
       p_access_code: code, ...args, p_by_name: actor.name || null, p_by_role: actor.role || null,
     });
     if (error) return { error: String(error.message || 'Could not change it. Try again.') };
@@ -1127,7 +1134,7 @@ export async function changeLaundryCustomer(
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { error: 'Connect to the internet to change this bundle.' };
 
   const actor = currentActor();
-  const { data, error } = await (supabase as any).rpc('change_laundry_customer', {
+  const { data, error } = await (supabase as any).rpc('laundry_customer_from_counter', {
     p_access_code: code,
     p_client_ref: clientRef,
     p_customer_name: name,
