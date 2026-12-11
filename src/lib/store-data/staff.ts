@@ -29,7 +29,7 @@ export function updateStaffMember(store: StoreData, id: string, updates: Partial
   };
   if (actorName) {
     let desc = `Updated staff account details for: ${staffName}`;
-    if (updates.pin) desc = `Reset PIN for staff account: ${staffName}`;
+    if (updates.pinHash) desc = `Reset PIN for staff account: ${staffName}`;
     updated = recordActivityLog(updated, actorName, actorRole, desc);
   }
   saveStore(updated);

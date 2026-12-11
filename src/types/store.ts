@@ -694,6 +694,8 @@ export interface StaffMember {
   id: string;
   name: string;
   pin: string;
+  /** Salted hash of the PIN; when set, `pin` is left empty. */
+  pinHash?: string;
   phone?: string;
   // 'attendant' is the shop-floor role: takes work in, moves it along, hands
   // it back. It exists because there was nothing between cashier, who cannot

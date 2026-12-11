@@ -24,6 +24,7 @@ import DeviceRequests, { type CloudState } from '@/components/staff/DeviceReques
 import CloudAuthModal from '@/components/CloudAuthModal';
 import { getPendingStoreSync, retryStoreSync } from '@/lib/store-cloud-sync';
 import { inviteLink, inviteMessage, roleWithArticle } from '@/lib/staff-join';
+import { staffPinHash } from '@/lib/staff-pin';
 
 interface StaffManagementProps {
   store: StoreData;
@@ -232,7 +233,7 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
   const [closingCash, setClosingCash] = useState('');
   const [activeShift, setActiveShift] = useState<Shift | null>(null);
 
-  const handleAddStaff = (e: React.FormEvent) => {
+  const handleAddStaff = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name.trim() || !pin.trim()) {
       showToast('Name and security credentials are required', 'error');
@@ -246,7 +247,8 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
 
     const nextStore = addStaffMember(store, {
       name: name.trim(),
-      pin: pin.trim(),
+      pin: '',
+      pinHash: await staffPinHash(store, pin),
       phone: phone.trim(),
       monthlySalary: hasMonthlySalary({ payType }) ? Math.max(0, Number(salary) || 0) : 0,
       payDay: hasMonthlySalary({ payType }) && Number(payDay) >= 1 && Number(payDay) <= 31 ? Number(payDay) : undefined,
@@ -273,18 +275,19 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
     else showToast('Employee account created!');
   };
 
-  const handleEditStaff = (e: React.FormEvent) => {
+  const handleEditStaff = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingStaff || !name.trim() || !pin.trim()) return;
+    // A blank PIN keeps the old one; a worker coming back needs a new one.
+    if (!editingStaff || !name.trim() || (bringingBack && !pin.trim())) return;
 
-    if (pin.length !== 4 || /[^0-9]/.test(pin)) {
+    if (pin && (pin.length !== 4 || /[^0-9]/.test(pin))) {
       showToast('Security PIN must be exactly a 4-digit numeric code', 'error');
       return;
     }
 
     const details = {
       name: name.trim(),
-      pin: pin.trim(),
+      ...(pin ? { pin: '', pinHash: await staffPinHash(store, pin) } : {}),
       phone: phone.trim(),
       monthlySalary: hasMonthlySalary({ payType }) ? Math.max(0, Number(salary) || 0) : 0,
       payDay: hasMonthlySalary({ payType }) && Number(payDay) >= 1 && Number(payDay) <= 31 ? Number(payDay) : undefined,
@@ -372,7 +375,7 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
     setBringingBack(false);
     setEditingStaff(s);
     setName(s.name);
-    setPin(s.pin);
+    setPin('');
     setPhone(s.phone || '');
     setSalary(s.monthlySalary ? String(s.monthlySalary) : '');
     setPayDay(s.payDay ? String(s.payDay) : '');
@@ -1056,7 +1059,7 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
                     maxLength={4}
                     value={pin} 
                     onChange={e => setPin(e.target.value.replace(/[^0-9]/g, ''))}
-                    placeholder="e.g. 1234"
+                    placeholder={editingStaff && !bringingBack ? "Leave blank to keep" : "e.g. 1234"}
                     className="w-full p-2.5 rounded-lg bg-surface-2 border border-border text-foreground text-sm focus:outline-none focus:border-yellow-500 font-mono text-center"
                   />
                 </div>
