@@ -8,15 +8,16 @@ drop policy if exists "Profiles INSERT own" on public.profiles;
 create policy "Profiles INSERT own" on public.profiles
   for insert to authenticated with check (auth_user_id = (select auth.uid()));
 
--- 2. What a product cost the shop, and its profit, are no longer readable by
---    every signed-in account. Visitors already could not read them.
+-- 2. What a product cost the shop is no longer readable by every signed-in
+--    account. Visitors already could not read it. total_profit stays readable:
+--    commit_store_snapshot runs as the owner and reads it when it saves a sale.
 revoke select on public.products from authenticated;
 do $$
 begin
   execute (
     select format('grant select (%s) on public.products to authenticated', string_agg(quote_ident(column_name), ', '))
     from information_schema.columns
-    where table_schema = 'public' and table_name = 'products' and column_name not in ('cost_price', 'total_profit')
+    where table_schema = 'public' and table_name = 'products' and column_name <> 'cost_price'
   );
 end $$;
 

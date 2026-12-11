@@ -50,7 +50,8 @@ describe('closing the open settings', () => {
 
   it('hides what a product cost the shop from signed-in accounts, and still shows its price', async () => {
     await expect(as(ME, 'select cost_price from public.products')).rejects.toThrow(/permission denied/);
-    await expect(as(ME, 'select total_profit from public.products')).rejects.toThrow(/permission denied/);
+    // The owner's sale sync (commit_store_snapshot) runs as them and reads total_profit.
+    await expect(as(ME, 'update public.products set total_profit = coalesce(null, total_profit)')).resolves.toBeTruthy();
     expect((await as(ME, 'select name, selling_price from public.products')).rows).toEqual([{ name: 'Soap', selling_price: '500' }]);
     expect((await as(null, 'select name, selling_price from public.products')).rows).toHaveLength(1);
   });
