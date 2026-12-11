@@ -38,13 +38,14 @@ describe("a laundry's Analysis page", () => {
   it('says the figures once, in Clothes and money', () => {
     render(<BusinessAnalytics store={shop()} />);
     expect(screen.getByRole('region', { name: 'Clothes and money' })).toBeTruthy();
-    for (const repeated of ['Jobs taken in', 'Handed back', 'Work taken in', 'Still owed', 'Customer journey', 'What this means']) {
+    for (const repeated of ['Jobs taken in', 'Work taken in', 'Still owed', 'Customer journey', 'What this means']) {
       expect(screen.queryByText(repeated)).toBeNull();
     }
-    // The graph's own legend, and no card beside it. The week below has its
-    // own, for one week against the one before.
+    // The selected-range cards show the collection and payment totals.
+    // The graph keeps its legend and the weekly report has its own selector.
+    expect(screen.getAllByText('Handed back')).toHaveLength(1);
     const week = screen.getByRole('region', { name: 'Week and month' });
-    expect(screen.getAllByText('Money received').filter(node => !week.contains(node))).toHaveLength(1);
+    expect(screen.getAllByText('Money received').filter(node => !week.contains(node))).toHaveLength(2);
   });
 
   it('keeps the figures Clothes and money does not give', () => {

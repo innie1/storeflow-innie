@@ -19,7 +19,7 @@ export interface IssueOrder {
   noticedAt: LaundryIssue['noticedAt'];
 }
 
-function IssueSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+export function IssueSheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   return (
     <div className="fixed inset-0 z-50 flex items-end justify-center bg-background/75 p-3 sm:items-center">
       <ScrollLock />
@@ -105,6 +105,8 @@ function IssueDetails({ issue, code, staff, canManage, pending }: {
   const [assignee, setAssignee] = useState('');
   const [date, setDate] = useState('');
   const [resolution, setResolution] = useState('');
+  const [rewashed, setRewashed] = useState('');
+  const [reironed, setReironed] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const followUp = [issue.assigneeName, issue.followUp].filter(Boolean).join(' · ');
@@ -115,7 +117,7 @@ function IssueDetails({ issue, code, staff, canManage, pending }: {
     setError('');
     try {
       const next = edit === 'resolve'
-        ? { ...issue, resolution: resolution.trim(), resolvedAt: new Date().toISOString(), resolvedBy: 'Owner' }
+        ? { ...issue, resolution: resolution.trim(), rewashed: Number(rewashed), reironed: Number(reironed), resolvedAt: new Date().toISOString(), resolvedBy: 'Owner' }
         : { ...issue, assigneeId: assignee || undefined, assigneeName: staff.find(worker => worker.id === assignee)?.name, followUp: date || undefined };
       await queueLaundryIssue(code, edit, next);
       setEdit(null);
@@ -138,10 +140,17 @@ function IssueDetails({ issue, code, staff, canManage, pending }: {
         {issue.resolvedAt && <p><b>Resolved</b> · {issue.resolution} · {issue.resolvedBy || 'Owner'} · {new Date(issue.resolvedAt).toLocaleString()}</p>}
         {canManage && !issue.resolvedAt && !edit && <div className="flex flex-wrap gap-2">
           <button type="button" className={button} onClick={() => { setAssignee(issue.assigneeId || ''); setDate(issue.followUp || ''); setEdit('assign'); }}>Follow up</button>
-          <button type="button" className={primary} onClick={() => { setResolution(''); setEdit('resolve'); }}>Resolve issue</button>
+          <button type="button" className={primary} onClick={() => { setResolution(''); setRewashed(''); setReironed(''); setEdit('resolve'); }}>Resolve issue</button>
         </div>}
         {edit && <form className="space-y-2" onSubmit={event => { event.preventDefault(); void save(); }}>
-          {edit === 'resolve' ? <label className="block">What resolved it?<textarea className={input} value={resolution} onChange={event => setResolution(event.target.value)} maxLength={1000} disabled={saving} /></label> : <>
+          {edit === 'resolve' ? <><label className="block">What resolved it?<textarea className={input} value={resolution} onChange={event => setResolution(event.target.value)} maxLength={1000} disabled={saving} /></label>
+            <fieldset disabled={saving} className="space-y-2">
+              <legend className="font-bold">Was any work repeated?</legend>
+              <div className="grid grid-cols-2 gap-2">
+                <label>Rewashed<input type="number" inputMode="numeric" min="0" max="999999" step="1" placeholder="0 pieces" className={input} value={rewashed} onChange={event => setRewashed(event.target.value)} /></label>
+                <label>Re-ironed<input type="number" inputMode="numeric" min="0" max="999999" step="1" placeholder="0 pieces" className={input} value={reironed} onChange={event => setReironed(event.target.value)} /></label>
+              </div>
+            </fieldset></> : <>
             <label className="block">Assigned to<select className={input} value={assignee} onChange={event => setAssignee(event.target.value)} disabled={saving}>
               <option value="">Unassigned</option>
               {staff.map(worker => <option key={worker.id} value={worker.id}>{worker.name}</option>)}

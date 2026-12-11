@@ -26,6 +26,8 @@ import { receivedBetween, receivedBySource, type MoneySources } from '@/lib/mone
 import { receivedByMethod, type ReceivedByMethod } from '@/lib/payment-method';
 import { dayKey } from '@/lib/day-records';
 
+import { mergeLaundryPickups, readLaundryPickups, type LaundryPickup } from '@/lib/laundry-pickup';
+
 export type PeriodUnit = 'week' | 'month';
 
 export interface PeriodBundle {
@@ -33,6 +35,7 @@ export interface PeriodBundle {
   createdAt: string;
   total?: number;
   pieceCount?: number;
+  pickups?: LaundryPickup[];
   workflowStage?: string;
   stageHistory?: { stage: string; at: string }[];
   stageUpdatedAt?: string;
@@ -162,6 +165,30 @@ export function collectionTime(bundle: Pick<PeriodBundle, 'workflowStage' | 'sta
   if (bundle.workflowStage !== 'collected') return NaN;
   const history = (bundle.stageHistory || []).filter(step => step.stage === 'collected').map(step => Date.parse(step.at)).filter(Number.isFinite);
   return history.length ? Math.max(...history) : Date.parse(bundle.stageUpdatedAt || '');
+}
+
+/** Partial visits have their own dates. The final stage accounts for the remaining pieces. */
+export function piecesHandedBack(bundles: PeriodBundle[], from: number, to: number) {
+  let pieces = 0;
+  let unknown = 0;
+  for (const bundle of bundles) {
+    const total = bundle.pieceCount;
+    const knownTotal = typeof total === 'number' && Number.isSafeInteger(total) && total > 0;
+    let visited = 0;
+    for (const pickup of mergeLaundryPickups(readLaundryPickups(bundle.pickups))) {
+      const at = Date.parse(pickup.at);
+      const quantity = pickup.lines.reduce((sum, line) => sum + line.quantity, 0);
+      const count = knownTotal ? Math.min(quantity, total - visited) : quantity;
+      visited += count;
+      if (at >= from && at < to) pieces += count;
+    }
+    const finalAt = collectionTime(bundle);
+    if (finalAt >= from && finalAt < to) {
+      if (knownTotal) pieces += total - visited;
+      else unknown += 1;
+    }
+  }
+  return { pieces, unknown };
 }
 
 function figures(store: StoreData, bundles: PeriodBundle[], from: number, to: number): PeriodFigures & { inside: PeriodBundle[] } {

@@ -25,7 +25,28 @@ export interface LaundryIssue {
   resolution?: string;
   resolvedAt?: string;
   resolvedBy?: string;
+  rewashed?: number;
+  reironed?: number;
 }
+export function periodIssueActivity(issues: LaundryIssue[], from: number, to: number) {
+  const inPeriod = (stamp: string) => Date.parse(stamp) >= from && Date.parse(stamp) < to;
+  const orders = new Map<string, LaundryIssue[]>();
+  let rewashed = 0;
+  let reironed = 0;
+  for (const issue of issues) {
+    if (inPeriod(issue.createdAt)) {
+      const entries = orders.get(issue.clientRef) || [];
+      entries.push(issue);
+      orders.set(issue.clientRef, entries);
+    }
+    if (issue.resolvedAt && inPeriod(issue.resolvedAt)) {
+      rewashed += issue.rewashed || 0;
+      reironed += issue.reironed || 0;
+    }
+  }
+  return { orders, rewashed, reironed };
+}
+
 type IssueAction = 'create' | 'assign' | 'resolve';
 interface Change {
   key: string;

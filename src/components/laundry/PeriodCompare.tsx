@@ -1,3 +1,4 @@
+import LaundryActivity from './LaundryActivity';
 import { useAnalysisClock } from '@/hooks/use-analysis-clock';
 import { useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, ChevronLeft, ChevronRight } from 'lucide-react';
@@ -292,6 +293,8 @@ export default function PeriodCompare({ store, now: at }: { store: StoreData; no
             </p>
           </div>
         )}
+
+        <LaundryActivity code={store.accessCode} bundles={bundles} from={start} to={Math.min(report.end, now + 1)} dates={report.dates} />
 
         <MoneySourcesBlock report={report} unit={unit} />
 

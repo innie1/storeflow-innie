@@ -27,7 +27,7 @@ it('counts only people who returned during the selected week, once each',()=>{
   records.push(order('a1','Ada','2026-12-02'),order('a2','Ada','2026-12-08'),order('a3','Ada','2026-12-09'),
     order('b1','Ben','2026-12-01'),order('b2','Ben','2026-12-03'),order('b3','Ben','2026-12-10T18:00:00'));
   render(<BusinessAnalytics store={shop()} />);
-  fireEvent.click(screen.getByRole('button',{name:'This week',exact:true}));
+  fireEvent.click(screen.getByRole('button',{name:'This week'}));
   expect(screen.getByText('Came back again').previousElementSibling?.textContent).toBe('1');
   expect(screen.getByText('Handed back').previousElementSibling?.textContent).toBe('0');
   expect(screen.getAllByText('Money received').find(el=>el.previousElementSibling?.textContent==='₦1,000')?.previousElementSibling?.textContent).toBe('₦1,000');

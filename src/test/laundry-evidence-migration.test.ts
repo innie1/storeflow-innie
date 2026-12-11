@@ -27,6 +27,7 @@ it('checks shop access, keeps a private issue history, and prevents a deleted ph
       create function staff_works_laundry(worker jsonb) returns boolean language sql as $$ select worker->>'role' = 'attendant' $$;
     `);
     await db.exec(readSource('supabase/migrations/20261210172320_laundry_order_evidence.sql'));
+    await db.exec(readSource('supabase/migrations/20261211180045_laundry_issue_repeat_work.sql'));
     const run = async (fn: 'laundry_issues_rpc' | 'laundry_photo_access', action: string, payload: object, code?: string, pass?: string, device = 'good-phone') =>
       (await db.query<{ result: object }>(
         'select public.' + fn + '($1,$2::jsonb,$3,$4,$5) as result', [action, JSON.stringify(payload), code || null, pass || null, device],
@@ -46,8 +47,14 @@ it('checks shop access, keeps a private issue history, and prevents a deleted ph
     expect(await issue('list', {}, 'SHOP2')).toEqual({ ok: true, rows: [] });
     expect(await issue('assign', { id: info.id, assigneeId: 'w1', followUp: '2026-12-11' }, 'SHOP1')).toMatchObject({ issue: { assigneeName: 'Destiny', followUp: '2026-12-11' } });
     expect(await issue('resolve', { id: info.id, resolution: 'Repair arranged' }, undefined, 'good-pass')).toEqual({ ok: false, error: 'not_allowed' });
-    expect(await issue('resolve', { id: info.id, resolution: 'Repair arranged' }, 'SHOP1')).toMatchObject({ issue: { resolution: 'Repair arranged', resolvedBy: 'Owner' } });
-    expect(await issue('list', {}, 'SHOP1')).toMatchObject({ rows: [{ id: 'test-issue', resolution: 'Repair arranged' }] });
+    for (const rewashed of [-1, 1.5, '2']) {
+      expect(await issue('resolve', { id: info.id, resolution: 'Done', rewashed }, 'SHOP1'))
+        .toEqual({ ok: false, error: 'invalid_issue' });
+    }
+    const resolution = { id: info.id, resolution: 'Repair arranged', rewashed: 2, reironed: 1 };
+    expect(await issue('resolve', resolution, 'SHOP1')).toMatchObject({ issue: { rewashed: 2, reironed: 1, resolvedBy: 'Owner' } });
+    expect(await issue('resolve', { ...resolution, rewashed: 9 }, 'SHOP1')).toMatchObject({ issue: { rewashed: 2 } });
+    expect(await issue('list', {}, 'SHOP1')).toMatchObject({ rows: [{ id: 'test-issue', resolution: 'Repair arranged', rewashed: 2, reironed: 1 }] });
 
     await db.exec('set role service_role');
     expect(await photo('reserve', image, 'SHOP2')).toEqual({ ok: false, error: 'order_waiting' });

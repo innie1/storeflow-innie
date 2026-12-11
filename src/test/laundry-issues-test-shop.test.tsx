@@ -58,10 +58,13 @@ it('keeps a worker issue offline, then shows it in the owner’s resolved histor
   fireEvent.click(screen.getByText('Damage · Blue shirt'));
   fireEvent.click(screen.getByRole('button', { name: 'Resolve issue' }));
   fireEvent.change(screen.getByLabelText('What resolved it?'), { target: { value: 'Customer collected after repair.' } });
+  fireEvent.change(screen.getByLabelText('Rewashed'), { target: { value: '2' } });
+  fireEvent.change(screen.getByLabelText('Re-ironed'), { target: { value: '1' } });
   fireEvent.click(screen.getByRole('button', { name: 'Save resolution' }));
   await waitFor(() => expect(readLaundryIssueCache(owner).issues[0]).toMatchObject({ resolution: 'Customer collected after repair.' }));
   await syncLaundryIssues(owner);
   expect(readLaundryIssueCache(owner).pending).toHaveLength(0);
+  expect(saved!).toMatchObject({ rewashed: 2, reironed: 1 });
 });
 
 it('retries an interrupted photo upload with the same ID and retrieves a private backup for the owner', async () => {
