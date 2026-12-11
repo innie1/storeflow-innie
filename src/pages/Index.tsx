@@ -30,7 +30,7 @@ import { Screens, preloadScreens } from './screens';
 import ScreenLoading from '@/components/ScreenLoading';
 
 const {
-  Academy, Achievements, CashDrawer, CommunicationCenter, Customers, Dashboard, Diary, Documents, Expenses, GamesAnalytics, GamesDashboard, GamesHistory, GamesSettings, Goals, Inventory, LaundryPricingSetup, LaundryWorkspace, Manager, Marketplace, MyPieceWork, Orders, PendingPayments, QRHub, ROITracker, ReceiptScanner, Sales, SalesHistory, Settings, SimpleModeHome, StaffManagement, Suppliers, Wishlist,
+  Academy, Achievements, CashDrawer, CommunicationCenter, Customers, Dashboard, Diary, Documents, Expenses, GamesAnalytics, GamesDashboard, GamesHistory, GamesSettings, Goals, Inventory, LaundryPricingSetup, LaundryWorkspace, Manager, Marketplace, MyPieceWork, Orders, PendingPayments, QRHub, ROITracker, ReceiptScanner, Sales, SalesHistory, Settings, ShopAudit, SimpleModeHome, StaffManagement, Suppliers, Wishlist,
 } = Screens;
 
 /*
@@ -199,6 +199,8 @@ export default function Index() {
         return <StaffManagement store={store} onUpdate={setStore} currentUser={currentUser} orders={orders} />;
       case 'cash-drawer':
         return <CashDrawer store={store} onUpdate={setStore} />;
+      case 'shop-audit':
+        return <ShopAudit store={store} onUpdate={setStore} currentUser={currentUser} />;
       case 'communication-center':
         return <CommunicationCenter store={store} onUpdate={setStore} currentUser={currentUser} />;
       case 'qr-hub':

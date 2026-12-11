@@ -788,6 +788,42 @@ export interface CashSession {
   notes?: string;
 }
 
+/**
+ * A shop audit: what the app said should be in the shop beside what was
+ * really counted, signed by the people present. Done when a worker or manager
+ * leaves (a handover) or as a spot check. Once signed it is kept as it is:
+ * nothing in the app edits a signed audit.
+ */
+export type ShopAuditReason = 'worker_leaving' | 'manager_leaving' | 'spot_check';
+export interface ShopAuditPerson { name: string; role: string; staffId?: string }
+export interface ShopAuditSignature extends ShopAuditPerson {
+  /** Signed with their own code, or recorded as not there to sign. */
+  signed: boolean;
+  at: string;
+  /** Why they did not sign, when they did not. */
+  note?: string;
+}
+export interface ShopAudit {
+  id: string;
+  reason: ShopAuditReason;
+  startedAt: string;
+  signedAt?: string;
+  /** Who started it. */
+  by: ShopAuditPerson;
+  leaving?: ShopAuditPerson;
+  takingOver?: ShopAuditPerson;
+  /** expected is null when the app has nothing to compare the count with. */
+  cash: { expected: number | null; counted?: number; note?: string };
+  clothes: { ref: string; tag: string; customer: string; pieces: number; shelf?: string; found?: boolean; note?: string }[];
+  stock: { id: string; kind: 'product' | 'supply'; name: string; unit?: string; expected: number | null; counted?: number; note?: string }[];
+  owedToUs: { id: string; customer: string; balance: number; queried?: boolean; note?: string }[];
+  weOwe: { id: string; label: string; amount: number }[];
+  equipment: { id: string; name: string; here?: boolean; note?: string }[];
+  signatures: ShopAuditSignature[];
+  /** Whether the counts were made the shop's new cash and stock figures. */
+  countsApplied?: boolean;
+}
+
 export interface LostSale {
   id: string;
   productName: string;
@@ -1210,6 +1246,8 @@ export interface StoreData {
   wishlist?: WishlistItem[];
   documents?: VaultDocument[];
   challenges?: BusinessChallenge[];
+  /** Signed shop audits, newest first. See ShopAudit. */
+  shopAudits?: ShopAudit[];
   stockCountAudits?: { id: string; date: string; expected: number; actual: number; variance: number; product: string }[];
   // Set when the merchant taps "I understand" on a shrinkage notification.
   // It travels with the store because the push sender runs on the server and
@@ -1286,7 +1324,7 @@ export type TabId =
   | 'dashboard' | 'inventory' | 'sales' | 'history' | 'expenses' | 'settings' | 'roi' | 'manager' | 'pending' | 'marketplace' | 'orders'
   | 'games-dashboard' | 'games-history' | 'games-analytics' | 'games-settings' | 'qr-hub'
   | 'customers' | 'suppliers' | 'goals' | 'diary' | 'documents' | 'academy' | 'achievements' | 'wishlist' | 'staff' | 'cash-drawer' | 'activity-log' | 'communication-center'
-  | 'finance' | 'reports' | 'profile' | 'more'
+  | 'finance' | 'reports' | 'profile' | 'more' | 'shop-audit'
   // The laundry intake screen. It was reached by casting a string through
   // `as TabId`, so it was never in this union and never in RENDERABLE_TABS —
   // which meant the Intake tab drew "That screen isn't available" underneath

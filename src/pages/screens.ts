@@ -30,13 +30,14 @@ export type ScreenName =
   | 'Goals' | 'Inventory' | 'LaundryPricingSetup' | 'LaundryWorkspace'
   | 'Manager' | 'Marketplace' | 'MyPieceWork' | 'Orders' | 'PendingPayments'
   | 'QRHub' | 'ROITracker' | 'ReceiptScanner' | 'Sales' | 'SalesHistory'
-  | 'Settings' | 'SimpleModeHome' | 'StaffManagement' | 'Suppliers' | 'Wishlist';
+  | 'Settings' | 'ShopAudit' | 'SimpleModeHome' | 'StaffManagement' | 'Suppliers' | 'Wishlist';
 
 export const SCREEN_LOADERS: Record<ScreenName, Loader> = {
   Academy: () => import('@/components/Academy'),
   Achievements: () => import('@/components/Achievements'),
   BarcodeScanner: () => import('@/components/BarcodeScanner'),
   CashDrawer: () => import('@/components/CashDrawer'),
+  ShopAudit: () => import('@/components/ShopAudit'),
   CommunicationCenter: () => import('@/components/CommunicationCenter'),
   Customers: () => import('@/components/Customers'),
   Dashboard: () => import('@/components/Dashboard'),
@@ -120,6 +121,7 @@ export function screensForTab(tab: TabId, shape: ScreenShape = {}): ScreenName[]
     case 'wishlist': return ['Wishlist'];
     case 'staff': return ['StaffManagement'];
     case 'cash-drawer': return ['CashDrawer'];
+    case 'shop-audit': return ['ShopAudit'];
     case 'communication-center': return ['CommunicationCenter'];
     case 'qr-hub': return ['QRHub'];
     case 'games-dashboard': return shape.games ? ['GamesDashboard'] : [];

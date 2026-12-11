@@ -166,6 +166,13 @@ export default function ManagerDashboard({ store, onNavigate }: ManagerDashboard
               <span className="text-lg">🏬</span>
               <span>Suppliers Portal</span>
             </button>
+            <button
+              onClick={() => onNavigate('shop-audit')}
+              className="p-4 rounded-xl bg-surface-2 hover:bg-surface-3 border border-border/60 transition-colors text-center text-xs font-display font-bold text-foreground cursor-pointer flex flex-col items-center gap-1.5"
+            >
+              <span className="text-lg">📋</span>
+              <span>Shop Audit</span>
+            </button>
           </div>
         </div>
       </div>

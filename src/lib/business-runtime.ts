@@ -82,6 +82,8 @@ export const TAB_POLICY: Record<TabId, TabPolicy> = {
   history: ['reports'],
   reports: ['reports'],
   'cash-drawer': ['sales'],
+  // Every shop has cash, keys and people who leave.
+  'shop-audit': 'always',
 
   'laundry-records': 'laundry',
   'games-dashboard': 'games',

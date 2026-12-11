@@ -27,6 +27,7 @@ import {
   QrCode,
   Wallet,
   Wrench,
+  ClipboardCheck,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -121,6 +122,12 @@ export const MORE_CATEGORIES: MoreCategory[] = [
     label: 'Staff Accounts',
     Icon: Users,
     subItems: []
+  },
+  {
+    id: 'shop_audit',
+    label: 'Shop Audit',
+    Icon: ClipboardCheck,
+    subItems: []
   }
 ];
 
@@ -134,6 +141,7 @@ export const FLAT_CATEGORY_TABS: Record<string, TabId | undefined> = {
   communication: 'communication-center',
   goals: 'goals',
   staff_accounts: 'staff',
+  shop_audit: 'shop-audit',
 };
 
 export const GAMES_MAIN_TABS: { id: TabId; label: string; icon: string }[] = [
@@ -209,6 +217,8 @@ export const renderTabIcon = (id: TabId, isActive: boolean, className = "w-5 h-5
       return <QrCode className={className} />;
     case 'cash-drawer':
       return <Coins className={className} />;
+    case 'shop-audit':
+      return <ClipboardCheck className={className} />;
     case 'communication-center':
       return <MessageSquare className={className} />;
     default:
@@ -251,6 +261,7 @@ export const RENDERABLE_TABS = new Set<string>([
   'roi',
   'sales',
   'settings',
+  'shop-audit',
   'staff',
   'suppliers',
   'wishlist',
