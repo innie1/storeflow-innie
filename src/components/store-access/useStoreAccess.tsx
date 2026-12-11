@@ -858,12 +858,10 @@ export function useStoreAccess(props: StoreAccessProps) {
     setAccessMood('thinking');
 
     try {
-      console.log("Detail Log: Initiating supabase.auth.signUp with email =", authEmail.trim());
       const result = await supabase.auth.signUp({
         email: authEmail.trim(),
         password: authPassword,
       });
-      console.log("Detail Log: Complete supabase.auth.signUp response:", JSON.stringify(result, null, 2));
 
       const { data: authData, error: signUpError } = result;
 
