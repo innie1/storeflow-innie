@@ -8,7 +8,7 @@ import { staffPinHash, staffPinMatches } from '@/lib/staff-pin';
 const SHOP = '00000000-0000-0000-0000-000000000001';
 let db: PGlite;
 
-const staff = async () => (await db.query<{ s: Array<Record<string, string>> }>(`select data->'staffMembers' as s from public.stores where id = '${SHOP}'`)).rows[0].s;
+const staff = async () => (await db.query<{ s: Array<{ id: string; pin: string; pinHash?: string }> }>(`select data->'staffMembers' as s from public.stores where id = '${SHOP}'`)).rows[0].s;
 const matches = async (pin: string) => (await db.query<{ staff_id: string }>(`select staff_id from public.staff_join_matches((select s from public.stores s where id = '${SHOP}'), $1)`, [pin])).rows.map(r => r.staff_id);
 const fromIp = (ip: string) => db.exec(`select set_config('request.headers', '{"x-forwarded-for":"${ip}, 10.0.0.1"}', false)`);
 const paused = async (device: string) => (await db.query<{ p: boolean }>(`select public.staff_join_paused('${SHOP}', '${device}') as p`)).rows[0].p;
