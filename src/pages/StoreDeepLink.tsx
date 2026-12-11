@@ -6,6 +6,7 @@ import { StoreData } from '@/types/store';
 import { Loader2, QrCode, AlertCircle } from 'lucide-react';
 import BusinessStorefront from '@/components/business/BusinessStorefront';
 import { getPublicStorefront } from '@/lib/public-storefront';
+import { publicStoreRef } from '@/lib/qr-code';
 
 function shouldLogStorefrontScan(storeKey: string): boolean {
   try {
@@ -84,7 +85,7 @@ export default function StoreDeepLink() {
   const activateStore = (nextStore: StoreData) => {
     setStore(nextStore);
     setStatus('found');
-    if (shouldLogStorefrontScan(nextStore.accessCode)) {
+    if (shouldLogStorefrontScan(publicStoreRef(nextStore))) {
       logScanEvent(nextStore, { kind: 'qr', purpose: 'storefront_visit', matched: true });
     }
   };

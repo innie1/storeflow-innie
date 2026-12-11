@@ -9,17 +9,20 @@ export interface PublicStorefrontClient {
 export function publicStorefrontRowToStoreData(row: any): StoreData | null {
   if (!row || !row.data || typeof row.data !== 'object') return null;
 
-  const data = row.data as StoreData;
+  // The public answer no longer carries the shop's access code - that is the
+  // owner's key. A storefront is known by its id and its public Store ID.
+  const { accessCode: _ownerKey, ...data } = row.data as StoreData;
   const legacyBusinessType = (data as any).businessType;
-  const accessCode = data.accessCode || row.access_code;
-  if (!accessCode) return null;
+  const id = row.id || data.id;
+  const storeId = row.store_id || data.storeId;
+  if (!id && !storeId) return null;
 
   return {
     ...data,
-    id: row.id || data.id,
-    storeId: row.store_id || data.storeId,
+    id,
+    storeId,
     storeName: data.storeName || row.business_name || 'Store',
-    accessCode,
+    accessCode: '',
     products: Array.isArray(data.products) ? data.products : [],
     storeType: (data.storeType || legacyBusinessType || 'other') as any,
     businessType: (legacyBusinessType || data.storeType || 'other') as any,

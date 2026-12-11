@@ -1,6 +1,7 @@
 import { getPendingStoreSync, markStoreInCloud } from '@/lib/store-cloud-sync';
 import { useState, useEffect, useMemo } from 'react';
 import { createStore, loadStore, saveStore, getStoreIndex } from '@/lib/store-data';
+import { generatePermanentStoreId } from '@/lib/store-data/ids';
 import { getBusinessTemplate } from '@/lib/business-runtime';
 import { applyBusinessTemplate, businessCategoryFor, listBusinessTypes } from '@/lib/business-templates';
 import { StoreData, StoreCategory, StoreType } from '@/types/store';
@@ -8,7 +9,7 @@ import { showToast } from '@/components/Toast';
 import { MascotMood } from '@/components/Mascot';
 import { LOGO_STYLES } from '@/components/StoreLogo';
 import { supabase } from '@/integrations/supabase/client';
-import { generateStoreUrl } from '@/lib/qr-code';
+import { generateStoreUrl, publicStoreRef } from '@/lib/qr-code';
 import { clearInvite, normaliseStoreRef, pendingInvite, readJoin } from '@/lib/staff-join';
 import {
   connectOwnerAccount,
@@ -377,7 +378,7 @@ export function useStoreAccess(props: StoreAccessProps) {
 
     // Fire-and-forget — never blocks store creation. Sends recovery & storefront details to
     // the configured recovery email via Resend in our Supabase Edge Function.
-    const storeIdForUrl = updatedStore.storeId || updatedStore.accessCode;
+    const storeIdForUrl = publicStoreRef(updatedStore);
     supabase.functions.invoke('send-account-recovery-email', {
       body: {
         to: recoveryEmail.trim(),
@@ -1012,7 +1013,8 @@ export function useStoreAccess(props: StoreAccessProps) {
         templatedStore.managerSettings.ownerPassword = ownerPassword.trim() || store.managerSettings.ownerPassword || 'owner';
       }
 
-      const storeId = templatedStore.storeId || templatedStore.accessCode;
+      if (!templatedStore.storeId) templatedStore.storeId = generatePermanentStoreId();
+      const storeId = templatedStore.storeId;
       const storeUrl = generateStoreUrl(storeId);
 
       const { data: dbStore, error: storeError } = await supabase

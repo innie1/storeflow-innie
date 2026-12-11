@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Camera, QrCode, Sparkles, ShoppingCart, Users, Tag, CreditCard, Receipt, Database, LayoutGrid } from 'lucide-react';
 import { StoreData } from '@/types/store';
-import { encodeQRData, decodeQRData, QRData, parseScannedQRText } from '@/lib/qr-code';
+import { encodeQRData, decodeQRData, QRData, parseScannedQRText, publicStoreRef } from '@/lib/qr-code';
 import { logScanEvent } from '@/lib/store-data';
 import QRDisplayCard from './QRDisplayCard';
 import QRScannerPage from './QRScannerPage';
@@ -49,7 +49,7 @@ export default function QRHub({ store, onUpdate, currentUser: _currentUser, orde
       case 'inventory': label = 'Inventory Audit'; payloadData = { auditDate: new Date().toISOString() }; break;
       case 'promotion': if (!promoCode.trim()) return showToast('Enter promo code', 'error'); label = `${promoCode} (-${promoDiscount}%)`; payloadData = { code: promoCode.trim().toUpperCase(), discount: Number(promoDiscount) }; break;
     }
-    const tokenPayload = encodeQRData({ version: 1, storeId: store.accessCode, timestamp: Date.now(), type: qrType, payload: payloadData });
+    const tokenPayload = encodeQRData({ version: 1, storeId: publicStoreRef(store), timestamp: Date.now(), type: qrType, payload: payloadData });
     setDisplayLabel(label);
     setGeneratedPayload(tokenPayload);
     showToast(`Secure QR Code generated for ${qrType}!`, 'success');
@@ -111,7 +111,7 @@ export default function QRHub({ store, onUpdate, currentUser: _currentUser, orde
               <button type="submit" className="w-full py-3 rounded-xl bg-primary text-primary-foreground font-display font-bold text-sm">Generate QR</button>
             </form>
           </div>
-          {generatedPayload && <QRDisplayCard encodedData={generatedPayload} storeName={store.storeName} storeId={store.storeId || store.accessCode} type={qrType} payloadLabel={displayLabel} />}
+          {generatedPayload && <QRDisplayCard encodedData={generatedPayload} storeName={store.storeName} storeId={publicStoreRef(store)} type={qrType} payloadLabel={displayLabel} />}
         </div>
       ) : activeMode === 'scan' ? (
         <div className="bg-card border border-border rounded-2xl p-8 text-center space-y-4">

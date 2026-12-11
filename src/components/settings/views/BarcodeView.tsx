@@ -1,4 +1,4 @@
-import { generateStoreUrl } from '@/lib/qr-code';
+import { generateStoreUrl, publicStoreRef } from '@/lib/qr-code';
 import { showToast } from '@/components/Toast';
 import StoreLogo from '@/components/StoreLogo';
 import BarcodeScanner from '@/components/BarcodeScanner';
@@ -27,7 +27,7 @@ export default function BarcodeView({ s }: { s: SettingsState }) {
     scannedProduct, setScannedProduct, scannerOpen, setScannerOpen, storeExistsInCloud,
     checkingCloudStatus, cloudStatusError, cachedQR, setView,
   } = s;
-  const storeId = store.storeId || store.accessCode;
+  const storeId = publicStoreRef(store);
   const keepsStock = hasBusinessModule(store, 'inventory');
   const storeUrl = generateStoreUrl(storeId);
   const handlePrint = () => {
@@ -410,7 +410,7 @@ export default function BarcodeView({ s }: { s: SettingsState }) {
                 <div className="mt-3.5 w-full flex flex-col items-center gap-1 select-all">
                   <span className="text-[8px] font-display font-black uppercase tracking-widest text-neutral-400">Store ID</span>
                   <span className="font-mono text-sm font-black text-primary-foreground bg-neutral-100 px-3 py-0.5 rounded border border-neutral-200 tracking-wider">
-                    {store.storeId || store.accessCode}
+                    {publicStoreRef(store)}
                   </span>
                 </div>
               </div>

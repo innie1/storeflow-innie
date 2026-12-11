@@ -60,7 +60,7 @@ describe('a bundle taken in on a worker’s phone', () => {
     expect(sent[0]).toMatchObject({ p_token: 'the-pass', p_customer_name: 'Ada' });
     expect(String(sent[0].p_device_key)).toMatch(/^[0-9a-f]{64}$/);
     for (const [, args] of rpc.mock.calls) expect(args).not.toHaveProperty('p_access_code');
-    expect(calledWith('create_laundry_walkin_v2')).toHaveLength(0);
+    expect(calledWith('laundry_walkin_from_counter')).toHaveLength(0);
     expect(getLocalLaundryRecords(WORKER)[0].syncStatus).toBe('synced');
   });
 
@@ -161,7 +161,7 @@ describe('the counter is unchanged', () => {
     rpc.mockResolvedValue({ data: { order_id: 'o2' }, error: null });
     bundle(COUNTER);
     await syncPendingLaundryRecords(COUNTER);
-    expect(calledWith('create_laundry_walkin_v2')[0]).toMatchObject({ p_access_code: COUNTER });
+    expect(calledWith('laundry_walkin_from_counter')[0]).toMatchObject({ p_access_code: COUNTER });
     expect(calledWith('staff_laundry_walkin')).toHaveLength(0);
   });
 });
@@ -173,7 +173,7 @@ describe('moving a bundle another phone took in', () => {
     const moved = await updateLaundryOrderStage(WORKER, { client_ref: 'from-the-counter' }, 'washing');
     expect(moved).toBe(true);
     expect(calledWith('staff_laundry_stage')[0]).toMatchObject({ p_token: 'the-pass', p_client_ref: 'from-the-counter', p_stage: 'washing' });
-    expect(calledWith('update_laundry_walkin_stage')).toHaveLength(0);
+    expect(calledWith('laundry_stage_from_counter')).toHaveLength(0);
   });
 });
 

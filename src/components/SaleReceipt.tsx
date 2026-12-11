@@ -6,7 +6,7 @@ import { recordedByLabel } from '@/lib/recorded-by';
 import { receiptTradeLine } from '@/lib/business-runtime';
 import { showToast } from '@/components/Toast';
 import StoreLogo from '@/components/StoreLogo';
-import { drawQRCode, encodeQRData } from '@/lib/qr-code';
+import { drawQRCode, encodeQRData, publicStoreRef } from '@/lib/qr-code';
 import { useBodyScrollLock } from '@/hooks/use-body-scroll-lock';
 import { downscaleImageToDataUrl } from '@/lib/downscale-image';
 import { Bluetooth, MessageCircle, Printer, Share2, Wifi, X } from 'lucide-react';
@@ -206,7 +206,7 @@ export default function SaleReceipt({ store, sale, onClose, onUpdateStore }: Sal
       const tmpCanvas = document.createElement('canvas');
       const encoded = encodeQRData({
         version: 1,
-        storeId: store.accessCode,
+        storeId: publicStoreRef(store),
         timestamp: Date.now(),
         type: 'store',
         payload: { name: store.storeName, uniqueCode: store.profile?.uniqueCode }

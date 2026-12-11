@@ -10,7 +10,7 @@ import {
   RentInfo,
 } from '@/types/store';
 import { supabase } from '@/integrations/supabase/client';
-import { drawQRCode, drawBarcode, generateStoreUrl } from '@/lib/qr-code';
+import { drawQRCode, drawBarcode, generateStoreUrl, publicStoreRef } from '@/lib/qr-code';
 import { saveStore, getTrash, getStoreIndex, STORE_PREFIX } from '@/lib/store-data';
 import { showToast } from '@/components/Toast';
 import { THEMES, ThemeId, getTheme, applyTheme } from '@/lib/theme';
@@ -276,7 +276,7 @@ export function useSettings(props: SettingsProps) {
         console.warn("Cloud sync: error querying existing store:", fetchError);
       }
 
-      const storeId = store.storeId || store.accessCode;
+      const storeId = publicStoreRef(store);
       const storeUrl = generateStoreUrl(storeId);
 
       const payload: any = {
@@ -471,7 +471,7 @@ export function useSettings(props: SettingsProps) {
   useEffect(() => {
     if (view !== 'barcode') return;
 
-    const storeId = store.storeId || store.accessCode;
+    const storeId = publicStoreRef(store);
     const storeUrl = generateStoreUrl(storeId);
 
     // Initial check: if no cache exists, set cloud validation state to show spinner
@@ -560,7 +560,7 @@ export function useSettings(props: SettingsProps) {
   // 2. Draw Barcode (Separate Hook)
   useEffect(() => {
     if (view !== 'barcode') return;
-    const storeId = store.storeId || store.accessCode;
+    const storeId = publicStoreRef(store);
 
     if (storeBarcodeCanvasRef.current) {
       drawBarcode(storeId, storeBarcodeCanvasRef.current, {
@@ -647,7 +647,7 @@ export function useSettings(props: SettingsProps) {
   }, [view, store.accessCode]);
   // 4. Manual QR Refresh Handler
   const handleManualQRRefresh = () => {
-    const storeId = store.storeId || store.accessCode;
+    const storeId = publicStoreRef(store);
     const storeUrl = generateStoreUrl(storeId);
     showToast("Refreshing QR Code...", "info");
 
@@ -695,7 +695,7 @@ export function useSettings(props: SettingsProps) {
       return;
     }
 
-    const storeId = store.storeId || store.accessCode;
+    const storeId = publicStoreRef(store);
     const storeUrl = generateStoreUrl(storeId);
 
     // Generate a fresh QR onto a temp canvas, export as PNG

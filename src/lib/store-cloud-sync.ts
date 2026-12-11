@@ -224,10 +224,11 @@ export async function retryStoreSync(code: string, options: { settleOlderCloud?:
       } else {
         const { data: profile, error: profileError } = await supabase.from('profiles').select('id').eq('auth_user_id', session.user.id).single();
         if (profileError || !profile) throw profileError || new Error('Owner profile is missing.');
-        const storeId = held.next.storeId || code;
+        // Never the access code: this goes into the public store_id and QR link.
+        const storeId = held.next.storeId || null;
         const { data, error } = await supabase.from('stores').insert({ owner_id: profile.id, access_code: code, store_id: storeId,
           business_name: held.next.storeName, business_type: held.next.storeType || held.next.category || 'retail',
-          data: next as any, qr_code: generateStoreUrl(storeId), barcode: storeId,
+          data: next as any, qr_code: storeId ? generateStoreUrl(storeId) : null, barcode: storeId,
         }).select('data').single();
         if (error) throw error;
         remote = data.data as Record<string, any>;
