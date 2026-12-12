@@ -114,7 +114,7 @@ export interface ServiceSpeed {
   lateNow: { clientRef: string; customerName: string; hoursLate: number }[];
 }
 
-function speedWindow(bundles: ServiceBundle[], from: number, to: number): SpeedWindow {
+export function speedWindow(bundles: ServiceBundle[], from: number, to: number): SpeedWindow {
   let promised = 0, onTime = 0;
   const toReady: number[] = [];
   const onShelf: number[] = [];

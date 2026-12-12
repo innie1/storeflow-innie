@@ -1151,14 +1151,7 @@ export function useIndexScreen() {
         let next = prev;
 
         // 1. Savings deduction
-        if (prev.savingsGoal?.autoSaveEnabled) {
-          const before = prev.savingsGoal.lastDeductionTime;
-          const clone: StoreData = { ...prev, savingsGoal: { ...prev.savingsGoal } };
-          const updated = runScheduledSavingsDeduction(clone);
-          if (updated.savingsGoal?.lastDeductionTime !== before) {
-            next = updated;
-          }
-        }
+        next = runScheduledSavingsDeduction(prev);
 
         // 2. Debt & Recurring Bill Reminders
         const withReminders = checkDebtExpenseReminders(next);

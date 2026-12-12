@@ -1,3 +1,4 @@
+import { nextSavingsDate } from '@/lib/savings-book';
 import { useState } from 'react';
 import { StoreData, SavingsGoal, SavingsFrequency } from '@/types/store';
 import Mascot from '@/components/Mascot';
@@ -104,7 +105,7 @@ export default function SavingsModal({ initial, onClose, onSave, animate = true,
           </div>
         </div>
 
-        {g.frequency !== 'daily' && (
+        {g.frequency === 'weekly' && (
           <div>
             <label className="text-xs text-muted-foreground">Deduction Day</label>
             <select
@@ -124,6 +125,8 @@ export default function SavingsModal({ initial, onClose, onSave, animate = true,
         )}
 
         <div>
+          <div>{g.frequency === 'monthly' && <label>Day of month<select className={inp} value={g.dayOfMonth || 1} onChange={e => setG({ ...g, dayOfMonth: Number(e.target.value) })}>
+            {Array.from({ length: 31 }, (_, i) => <option key={i} value={i + 1}>{i + 1}</option>)}</select></label>}</div>
           <label className="text-xs text-muted-foreground">Deduction Time</label>
           <input
             type="time"
@@ -134,7 +137,7 @@ export default function SavingsModal({ initial, onClose, onSave, animate = true,
         </div>
 
         <div className="p-3 rounded-lg bg-primary/10 border border-primary/30 text-xs text-primary">
-          ✨ Auto-deductions occur on login/save. Capped to available Business Balance to prevent negative balances.
+          {g.autoSaveEnabled ? 'Next scheduled deposit · ' + nextSavingsDate(g).toLocaleString() + '. Limited to available funds.' : 'Record each deposit when you set money aside.'}
         </div>
 
         <button onClick={() => onSave(g)} className="w-full p-3 rounded-lg bg-primary text-primary-foreground font-display font-bold hover:opacity-90 cursor-pointer">Save Plan</button>

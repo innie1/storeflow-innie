@@ -1,3 +1,4 @@
+import { totalSavings } from '@/lib/savings-book';
 import { StoreData, Expense, ExpensePaidFrom, BalanceAdjustment } from '@/types/store';
 import { generateId } from './ids';
 
@@ -83,7 +84,7 @@ export function getAvailableBalance(store: StoreData): number {
     .reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0);
 
   const withdrawn = (store.withdrawals || []).reduce((sum, w) => sum + (Number(w.amount) || 0), 0);
-  const saved = Number(store.savingsGoal?.saved) || 0;
+  const saved = totalSavings(store);
 
   // A merchant who counted their money and said the figure was wrong is a
   // better authority than the records. Their corrections carry forward.

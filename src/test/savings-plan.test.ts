@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { runScheduledSavingsDeduction } from '@/lib/store-data';
+import { mergeSavingsPlans, nextSavingsDate, postSavings, totalSavings } from '@/lib/savings-book';
+import { getAvailableBalance, recalculateSavings, runScheduledSavingsDeduction } from '@/lib/store-data';
 import type { SavingsGoal, StoreData } from '@/types/store';
 
 /**
@@ -136,4 +137,30 @@ describe('a target still caps the balance', () => {
     const store = storeWith({ autoSaveAmount: 5000, amount: 12_000, lastDeductionTime: daysAgo(10) });
     expect(goalOf(runScheduledSavingsDeduction(store)).saved).toBeLessThanOrEqual(12_000);
   });
+});
+
+it('reserves actual money once across two due plans and skips an empty till', () => {
+  const s = storeWith({ autoSaveAmount: 5000, lastDeductionTime: daysAgo(1) });
+  s.sales = [];
+  expect(goalOf(runScheduledSavingsDeduction(s)).saved).toBe(0);
+  s.balanceAdjustments = [{ difference: 6000 } as any];
+  s.savingsGoals!.push({ ...goalOf(s), id: 'second' });
+  const updated = runScheduledSavingsDeduction(s);
+  expect(updated.savingsGoals?.map(g => g.saved)).toEqual([5000,1000]);
+  expect(totalSavings(updated)).toBe(6000);
+  expect(getAvailableBalance(updated)).toBe(0);
+  expect(totalSavings(runScheduledSavingsDeduction(updated))).toBe(6000);
+});
+it('preserves a manual opening balance through sales, backup retries and archiving', () => {
+  const s = storeWith({ autoSaveEnabled: false, percentage: 10, saved: 900 });
+  expect(goalOf(recalculateSavings(s)).saved).toBe(900);
+  const g = postSavings(goalOf(s), { id: 'one', at: daysAgo(1), kind:'manual', amount: 200 });
+  const archived = { ...s, savingsGoals: [{...g, archivedAt: daysAgo(0)}] };
+  const restored = { ...s, ...mergeSavingsPlans(s, archived) };
+  expect(totalSavings(restored)).toBe(1100);
+  expect(totalSavings({...restored,...mergeSavingsPlans(restored,archived)})).toBe(1100);
+  expect(restored.savingsGoal).toBeUndefined();
+});
+it('shows the next monthly deposit on the last day of a shorter month', () => {
+  expect(nextSavingsDate({...goalOf(storeWith({})),frequency:'monthly',dayOfMonth:31},new Date(2027,1,1)).getDate()).toBe(28);
 });

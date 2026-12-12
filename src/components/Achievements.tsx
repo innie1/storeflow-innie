@@ -1,3 +1,4 @@
+import { savingsPlans } from '@/lib/savings-book';
 import { StoreData } from '@/types/store';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { isServiceFirstBusiness } from '@/lib/business-runtime';
@@ -58,7 +59,7 @@ const BADGES: Badge[] = [
     requirement: 'Define savings goal parameters.',
     icon: '💰',
     category: 'Finance',
-    check: (s) => !!s.savingsGoal && s.savingsGoal.amount > 0
+    check: (s) => savingsPlans(s).some(g => g.amount > 0)
   },
   {
     id: 'savings-master',
@@ -67,7 +68,7 @@ const BADGES: Badge[] = [
     requirement: 'Fully complete a savings target.',
     icon: '👑',
     category: 'Finance',
-    check: (s) => !!s.savingsGoal && s.savingsGoal.saved >= s.savingsGoal.amount && s.savingsGoal.amount > 0
+    check: (s) => savingsPlans(s).some(g => g.amount > 0 && g.saved >= g.amount)
   },
   {
     id: 'debt-recovered',

@@ -1,3 +1,4 @@
+import { totalSavings } from '@/lib/savings-book';
 import { showToast } from '@/components/Toast';
 import { THEMES } from '@/lib/theme';
 import RecentlyDeleted from '@/components/RecentlyDeleted';
@@ -134,11 +135,8 @@ export default function HomeView({ s }: { s: SettingsState }) {
           {keepsStock && <SettingTile icon={<Star className="w-5 h-5" />} color="#FFD700" title="Wishlist" desc="Track products you want to add or stock." right={<><p className="text-[10px] text-muted-foreground">Wishlist</p><p className="text-base font-display font-bold text-yellow-500">{(store.wishlist || []).length} Items</p></>} onClick={() => setView('wishlist')} />}
           <SettingTile icon={<PiggyBank className="w-5 h-5" />} color="#9B6BFB" title="Savings Plan" desc="Set goals and automation rules." onClick={() => setView('savings')}
             right={<div className="text-right space-y-1">
-              <p className="text-[10px] text-muted-foreground">Goal</p>
-              <p className="text-sm font-display font-bold" style={{ color: '#9B6BFB' }}>₦{savings.amount.toLocaleString()}</p>
-              <div className="w-20 h-1.5 rounded-full bg-surface-2 overflow-hidden ml-auto">
-                <div className="h-full rounded-full" style={{ width: `${savingsPct}%`, background: '#9B6BFB' }} />
-              </div>
+              <p className="text-[10px] text-muted-foreground">Saved across plans</p>
+              <p className="text-sm font-bold">₦{totalSavings(store).toLocaleString()}</p>
               <p className="text-[10px] text-muted-foreground">{Math.round(savingsPct)}%</p>
             </div>} />
 

@@ -6,8 +6,9 @@ import { shopLaundryRecords } from '@/lib/shop-laundry';
 
 import { isServiceFirstBusiness } from '@/lib/business-runtime';
 import { ArrowLeft, BarChart3, CheckCircle2, ChevronRight, Clock, Eye, Globe2, RefreshCw, ShoppingBag, UserPlus, UserRound, Users, X, XCircle, type LucideIcon } from 'lucide-react';
-import { customerWeeks, serviceSpeed, type ServiceBundle } from '@/lib/manager-intel';
-import { CustomersCard, ServiceSpeedCard, TopCustomersCard } from '@/components/manager/ServiceFiguresCards';
+import HandoverList from '@/components/laundry/HandoverList';
+import { speedWindow, customerOf, type ServiceBundle } from '@/lib/manager-intel';
+import { CustomersCard, TopCustomersCard } from '@/components/manager/ServiceFiguresCards';
 import { receivedBetween, receivedByChannel, waitingToCollect } from '@/lib/money-figures';
 import { dayKey, describeDay, getDayHistory, recordDays, type DayRecord } from '@/lib/day-records';
 import type { StoreData } from '@/types/store';
@@ -260,8 +261,18 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
     if (!isLaundry) return null;
     let bundles: ServiceBundle[] = [];
     try { bundles = shopLaundryRecords(String(store.accessCode || '')) as ServiceBundle[]; } catch { /* none readable */ }
-    return { speed: serviceSpeed(bundles, 30), customers: customerWeeks(bundles, 8) };
-  }, [store, isLaundry, laundryVersion]);
+    const from = rangeStart(range, now);
+    const customers = new Map<string, { name: string; first: number; last: number }>();
+    for (const bundle of bundles) {
+      const at = new Date(bundle.createdAt).getTime();
+      if (!Number.isFinite(at) || at > now) continue;
+      const key = customerOf(bundle);
+      const previous = customers.get(key);
+      customers.set(key, { name: bundle.customerName || 'Customer', first: Math.min(previous?.first ?? at, at), last: Math.max(previous?.last ?? at, at) });
+    }
+    const active = [...customers.values()].filter(c => c.last >= from);
+    return { speed: speedWindow(bundles, from, now + 1), fresh: active.filter(c => c.first >= from), returning: active.filter(c => c.first < from) };
+  }, [store, isLaundry, laundryVersion, range, now]);
 
   const isService = isServiceFirstBusiness(store);
   // Said on every figure measured over time, so no number is read as a different stretch.
@@ -297,17 +308,17 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
     ...(service ? [
       {
         label: 'Ready on time',
-        value: service.speed.now.onTimeShare !== null ? `${service.speed.now.onTimeShare}%` : '—',
+        value: service.speed.onTimeShare !== null ? `${service.speed.onTimeShare}%` : '—',
         icon: Clock,
-        period: service.speed.now.promised > 0 ? `Last 30 days · ${service.speed.now.onTime} of ${service.speed.now.promised}` : 'Last 30 days · no ready times set',
+        period: service.speed.promised > 0 ? `${period} · ${service.speed.onTime} of ${service.speed.promised}` : period + ' · no measured deadlines',
         onOpen: () => setSheet('speed'),
         openLabel: 'See how fast',
       },
       {
         label: 'New customers',
-        value: service.customers.soFar.newCustomers,
+        value: service.fresh.length,
         icon: UserPlus,
-        period: `This week so far · ${service.customers.sameDaysLastWeek.newCustomers} on the same days last week`,
+        period,
         onOpen: () => setSheet('customers'),
         openLabel: 'See new and returning',
       },
@@ -432,13 +443,12 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
             <div className="flex justify-end -mb-3">
               <button type="button" onClick={() => setSheet(null)} aria-label="Close" className="p-1.5 text-muted-foreground"><X className="w-5 h-5" /></button>
             </div>
-            {sheet === 'speed' && <ServiceSpeedCard store={store} bare />}
-            {sheet === 'customers' && (
-              <>
-                <CustomersCard store={store} bare />
-                <TopCustomersCard store={store} bare />
-              </>
-            )}
+            {service && (sheet === 'speed' ? <section><h3>Ready on time · {period}</h3>
+              <p>{service.speed.onTime} on time · {service.speed.late} late</p><p>{service.speed.finished - service.speed.promised} finished without a recorded deadline</p>
+              {service.speed.hoursToReady !== null && <p>Median time to ready · {Math.round(service.speed.hoursToReady)} hours</p>}</section> :
+              <section><h3>Customers · {period}</h3><p>{service.fresh.length} new · {service.returning.length} returning</p>
+                {service.fresh.map((c,i) => <p key={i}>{c.name} · First visit {new Date(c.first).toLocaleDateString()}</p>)}</section>)}
+
           </div>
         </div>
       )}
@@ -502,7 +512,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
             ) : (
               <div className="divide-y divide-border">
                 {shown.map(day => (
-                  <div key={day.key} className="p-4 flex items-center gap-3">
+                  <div key={day.key}><div className="p-4 flex items-center gap-3">
                     <div className="min-w-0 flex-1">
                       <p className="font-bold text-sm">{describeDay(day.key)}{day.key === today ? ' · so far' : ''}</p>
                       <p className="text-xs text-muted-foreground">
@@ -516,6 +526,8 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
                         received{day.owedOnDay > 0 ? ` · ${naira(day.owedOnDay)} not paid` : ''}
                       </p>
                     </div>
+                  </div>
+                    {!!day.handovers?.length && <details className="px-4 pb-3"><summary className="cursor-pointer text-sm font-semibold">{day.handovers.reduce((n,v) => n + (v.count ?? 0), 0)} pieces handed back{day.handovers.some(v => v.count === null) ? ' · some quantities unknown' : ''}</summary><HandoverList visits={day.handovers} /></details>}
                   </div>
                 ))}
                 {pickedDay && (

@@ -4,6 +4,7 @@ import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { resolveBusinessType } from '@/lib/business-runtime';
 import { StoreData, DEFAULT_MANAGER_SETTINGS } from '@/types/store';
 import { busyTimes, busyWindow, hourLabel, nearestBusySlot, ActivityRange } from '@/lib/manager-intel';
+import { useAnalysisClock } from '@/hooks/use-analysis-clock';
 import { Clock, X } from 'lucide-react';
 import { fmtPlusInterval } from './ui';
 
@@ -47,10 +48,11 @@ export default function MostActivePeriodsCard({ store }: { store: StoreData }) {
   const isLaundry = resolveBusinessType(store) === 'laundry';
   const laundryVersion = useShopLaundryVersion();
 
+  const now = useAnalysisClock();
   const data = useMemo(() => {
     if (!isLaundry) {
       const sales = (store.sales || []).map(sale => ({ at: sale.date, paid: Number(sale.total) || 0, unpaid: 0 }));
-      return busyTimes(sales, range, interval);
+      return busyTimes(sales, range, interval, now);
     }
     let bundles: ReturnType<typeof shopLaundryRecords> = [];
     try { bundles = shopLaundryRecords(String(store.accessCode || '')); } catch { /* nothing readable: an empty graph */ }
@@ -59,17 +61,28 @@ export default function MostActivePeriodsCard({ store }: { store: StoreData }) {
     const debts = new Map((store.pendingPayments || []).map(entry => [entry.id, entry]));
     const items = bundles.map(bundle => {
       const total = Math.max(0, Number(bundle.total) || 0);
-      const paid = Math.min(total, Math.max(0, Number(debts.get(`laundry-${bundle.clientRef}`)?.paid) || 0));
-      return { at: String(bundle.createdAt || ''), paid, unpaid: total - paid };
+      const invoice = debts.get('laundry-' + bundle.clientRef);
+      const known = invoice?.balance != null && Number.isFinite(Number(invoice.balance));
+      const unpaid = known ? Math.max(0, Math.min(total, Number(invoice.balance))) : 0;
+      const paid = known ? Math.min(total - unpaid, Math.max(0, Number(invoice.paid) || 0)) : 0;
+      const waived = known ? Math.min(total - paid - unpaid, Math.max(0, Number(invoice.writtenOffAmount) || 0)) : 0;
+      return { at: bundle.createdAt, paid, unpaid, waived, unknown: total - paid - unpaid - waived };
+
     });
-    return busyTimes(items, range, interval);
-  }, [store, range, interval, isLaundry, laundryVersion]);
+    return busyTimes(items, range, interval, now);
+  }, [store, range, interval, isLaundry, laundryVersion, now]);
 
   const shown = useMemo(() => busyWindow(data.slots, interval), [data, interval]);
-  const top = Math.max(1, ...data.slots.map(slot => slot.paid + slot.unpaid));
+  const peak = data.slots.reduce((best, slot) => slot.count > best.count ? slot : best, data.slots[0]);
+  const peakWindow = isLaundry && peak.count ? {startLabel: peak.label, endLabel: fmtPlusInterval(peak.minute, interval)} : data.peakWindow;
+  const peakCount = isLaundry ? peak.count : data.total;
+  const top = Math.max(1, ...data.slots.map(slot => isLaundry ? slot.count : slot.paid + slot.unpaid));
+  const axis = (value: number) => isLaundry ? String(Math.round(value)) : short(value);
+  const unknownTotal = data.slots.reduce((n,s) => n + (s.unknown || 0), 0);
+  const waivedTotal = data.slots.reduce((n,s) => n + (s.waived || 0), 0);
   const noun = (count: number) => (isLaundry ? (count === 1 ? 'bundle' : 'bundles') : (count === 1 ? 'sale' : 'sales'));
-  const selected = data.slots.find(slot => slot.minute === selectedMinute && slot.paid + slot.unpaid > 0) || null;
-  const selectedWorth = selected ? selected.paid + selected.unpaid : 0;
+  const selected = data.slots.find(slot => slot.minute === selectedMinute && slot.count > 0) || null;
+  const selectedWorth = selected ? selected.paid + selected.unpaid + (selected.unknown || 0) + (selected.waived || 0) : 0;
 
   const pickNearest = (event: MouseEvent<HTMLDivElement>) => {
     const box = event.currentTarget.getBoundingClientRect();
@@ -99,9 +112,9 @@ export default function MostActivePeriodsCard({ store }: { store: StoreData }) {
         <>
           <div className="mt-4 flex">
             <div className="w-9 flex flex-col justify-between text-[9px] text-muted-foreground pr-1 h-36 text-right">
-              <span>{short(top)}</span>
-              <span>{short(top / 2)}</span>
-              <span>₦0</span>
+              <span>{axis(top)}</span>
+              <span>{isLaundry && top < 2 ? '' : axis(top / 2)}</span>
+              <span>{isLaundry ? '0' : '₦0'}</span>
             </div>
             <div className="flex-1 relative cursor-pointer" onClick={pickNearest} data-busy-chart>
               <div className="absolute inset-0 flex flex-col justify-between pointer-events-none">
@@ -109,21 +122,22 @@ export default function MostActivePeriodsCard({ store }: { store: StoreData }) {
               </div>
               <div className={`relative flex items-end h-36 ${shown.length > 60 ? 'gap-px' : 'gap-[2px]'}`}>
                 {shown.map(slot => {
-                  const worth = slot.paid + slot.unpaid;
+                  const worth = slot.paid + slot.unpaid + (slot.waived || 0) + (slot.unknown || 0);
                   const isSelected = selected?.minute === slot.minute;
                   return (
                     <div key={slot.minute} className="flex-1 h-full flex flex-col justify-end min-w-[2px]">
-                      {worth > 0 && (
+                      {(isLaundry ? slot.count : worth) > 0 && (
                         <button
                           type="button"
                           onClick={event => { event.stopPropagation(); setSelectedMinute(slot.minute); }}
                           aria-pressed={isSelected}
-                          aria-label={`${slot.label}: ${slot.count} ${noun(slot.count)}, ${naira(slot.paid)} paid${isLaundry ? `, ${naira(slot.unpaid)} not paid` : ''}`}
-                          className={`relative block w-full min-h-[3px] overflow-hidden rounded-t-[3px] transition-opacity ${slot.paid > 0 ? 'bg-success' : 'bg-orange-500'} ${selected && !isSelected ? 'opacity-35' : ''}`}
-                          style={{ height: `${(worth / top) * 100}%` }}
+                          aria-label={`${slot.label}: ${slot.count} ${noun(slot.count)}, ${naira(slot.paid)} paid${isLaundry ? `, ${naira(slot.unpaid)} not paid` : ''}${slot.unknown ? `, ${naira(slot.unknown)} payment unknown` : ''}${slot.waived ? `, ${naira(slot.waived)} written off` : ''}`}
+                          className={`relative block w-full min-h-[3px] overflow-hidden rounded-t-[3px] shadow-[inset_0_1px_0_rgba(255,255,255,.24)] transition-opacity ${slot.paid > 0 ? 'bg-success' : slot.unpaid > 0 ? 'bg-orange-500' : 'bg-muted-foreground'} ${selected && !isSelected ? 'opacity-35' : ''}`}
+                          style={{ height: `${((isLaundry ? slot.count : worth) / top) * 100}%` }}
                         >
                           {/* Not paid is laid over the top of the one green bar: one shape, no seam.
                               Pinned to the top, because a button centres whatever is inside it. */}
+                          {(slot.unknown || slot.waived) && worth > 0 ? <span className="absolute inset-x-0 bottom-0 bg-muted-foreground" style={{ height: (((slot.unknown || 0) + (slot.waived || 0)) / worth * 100) + '%' }} /> : null}
                           {slot.paid > 0 && slot.unpaid > 0 && (
                             <span className="absolute inset-x-0 top-0 bg-orange-500" style={{ height: `${(slot.unpaid / worth) * 100}%` }} />
                           )}
@@ -148,6 +162,8 @@ export default function MostActivePeriodsCard({ store }: { store: StoreData }) {
 
           <div className="flex flex-wrap gap-x-4 gap-y-1 mt-3 text-[11px] text-muted-foreground">
             <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-success" />Paid · <b className="text-foreground">{naira(data.paid)}</b></span>
+            {unknownTotal > 0 && <span>Payment unknown · <b>{naira(unknownTotal)}</b></span>}
+            {waivedTotal > 0 && <span>Written off · <b>{naira(waivedTotal)}</b></span>}
             {isLaundry && (
               <span className="flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm bg-orange-500" />Not paid · <b className="text-foreground">{naira(data.unpaid)}</b></span>
             )}
@@ -166,7 +182,7 @@ export default function MostActivePeriodsCard({ store }: { store: StoreData }) {
                   <X className="w-4 h-4" />
                 </button>
               </div>
-              {isLaundry && (
+              {isLaundry && selectedWorth > 0 && !selected.unknown && !selected.waived && (
                 <div className={`h-2 rounded-full overflow-hidden ${selected.paid > 0 ? 'bg-success' : 'bg-orange-500'}`}>
                   {selected.paid > 0 && selected.unpaid > 0 && (
                     <div className="h-full bg-orange-500 ml-auto" style={{ width: `${(selected.unpaid / selectedWorth) * 100}%` }} />
@@ -178,7 +194,7 @@ export default function MostActivePeriodsCard({ store }: { store: StoreData }) {
                   <p className="text-[10px] text-muted-foreground flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm bg-success" />Paid</p>
                   <p className="font-display font-bold text-sm">
                     {naira(selected.paid)}
-                    {isLaundry && <span className="text-[11px] font-normal text-muted-foreground"> · {Math.round((selected.paid / selectedWorth) * 100)}%</span>}
+                    {isLaundry && selectedWorth > 0 && <span className="text-[11px] font-normal text-muted-foreground"> · {Math.round((selected.paid / selectedWorth) * 100)}%</span>}
                   </p>
                 </div>
                 {isLaundry && (
@@ -186,25 +202,27 @@ export default function MostActivePeriodsCard({ store }: { store: StoreData }) {
                     <p className="text-[10px] text-muted-foreground flex items-center gap-1.5"><span className="w-2 h-2 rounded-sm bg-orange-500" />Not paid</p>
                     <p className="font-display font-bold text-sm">
                       {naira(selected.unpaid)}
-                      <span className="text-[11px] font-normal text-muted-foreground"> · {Math.round((selected.unpaid / selectedWorth) * 100)}%</span>
+                      <span className="text-[11px] font-normal text-muted-foreground"> · {selectedWorth ? Math.round((selected.unpaid / selectedWorth) * 100) : 0}%</span>
                     </p>
                   </div>
                 )}
+                {!!selected.unknown && <p>Payment unknown · {naira(selected.unknown)}</p>}
+                {!!selected.waived && <p>Written off · {naira(selected.waived)}</p>}
               </div>
             </div>
           ) : (
             <>
-              {data.peakWindow && (
+              {peakWindow && (
                 <div className="mt-3 p-3 rounded-xl bg-surface-2 flex items-center gap-2.5">
                   <Clock className="w-4 h-4 text-primary shrink-0" />
                   <p className="text-xs">
-                    Busiest <b className="font-display text-foreground">{data.peakWindow.startLabel} – {data.peakWindow.endLabel}</b>
-                    <span className="text-muted-foreground"> · {data.total} {noun(data.total)}</span>
+                    Busiest <b className="font-display text-foreground">{peakWindow.startLabel} – {peakWindow.endLabel}</b>
+                    <span className="text-muted-foreground"> · {peakCount} {noun(peakCount)}</span>
                   </p>
                 </div>
               )}
               <p className="mt-2 text-[11px] text-muted-foreground">
-                Tap the chart to see {isLaundry ? 'what was paid and not paid' : 'what was sold'} at that time.
+                Tap the chart to see {isLaundry ? 'the bundles dropped off and their payment details' : 'what was sold'} at that time.
               </p>
             </>
           )}

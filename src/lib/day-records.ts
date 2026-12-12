@@ -1,3 +1,4 @@
+import { handoverVisits, type HandoverVisit } from './laundry-handover-report';
 import type { StoreData } from '@/types/store';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { type LocalLaundryRecord } from '@/lib/laundry-offline';
@@ -47,6 +48,7 @@ export const KEEP_DAYS = 400;
 export interface DayRecord {
   /** "2026-09-14", the date the day is filed under. */
   key: string;
+  handovers?: HandoverVisit[];
   bundlesIn: number;
   piecesIn: number;
   /** What the work taken in that day is priced at, paid or not. */
@@ -127,11 +129,11 @@ export function measureDay(
   };
 }
 
-const worked = (day: Pick<DayRecord, 'bundlesIn' | 'received'>) => day.bundlesIn > 0 || day.received > 0;
+const worked = (day: Pick<DayRecord, 'bundlesIn' | 'received' | 'handovers'>) => day.bundlesIn > 0 || day.received > 0 || Boolean(day.handovers?.length);
 
 const sameFigures = (a: DayRecord, b: DayRecord) =>
   a.bundlesIn === b.bundlesIn && a.piecesIn === b.piecesIn && a.workTakenIn === b.workTakenIn
-  && a.received === b.received && a.owedOnDay === b.owedOnDay && a.final === b.final;
+  && a.received === b.received && a.owedOnDay === b.owedOnDay && a.final === b.final && JSON.stringify(a.handovers) === JSON.stringify(b.handovers);
 
 export function getDayHistory(accessCode: string): DayRecord[] {
   try {
@@ -155,6 +157,13 @@ export function recordDays(store: StoreData, now: number = Date.now()): DayRecor
   const byKey = new Map(history.map(day => [day.key, day]));
   const records = localRecords(accessCode);
   const today = startOfDay(now);
+  const visits = new Map<string, HandoverVisit[]>();
+  for (const visit of handoverVisits(records, 0, now + 1)) {
+    const key = dayKey(visit.at);
+    const group = visits.get(key) || [];
+    group.push(visit);
+    visits.set(key, group);
+  }
 
   /*
    * Every past day, worked out again from the shop's records.
@@ -171,7 +180,7 @@ export function recordDays(store: StoreData, now: number = Date.now()): DayRecor
    * are no longer anywhere this phone can read.
    */
   const byDay = new Map<number, typeof records>();
-  let earliest = today;
+  let earliest = Math.min(today, ...Array.from(visits.keys(), startOfKey));
   for (const record of records) {
     const at = time(record.createdAt);
     if (!Number.isFinite(at)) continue;
@@ -190,6 +199,7 @@ export function recordDays(store: StoreData, now: number = Date.now()): DayRecor
     const key = dayKey(start);
     const existing = byKey.get(key);
     const measured = measureDay(store, byDay.get(start) || [], start, now);
+    measured.handovers = visits.get(key);
     // Counted while it was going: keep what was owed as last seen that day.
     const settled: DayRecord = { ...measured, owedOnDay: existing ? existing.owedOnDay : measured.owedOnDay, final: true };
     if (worked(settled)) byKey.set(key, existing && sameFigures(existing, settled) ? existing : settled);
@@ -197,6 +207,7 @@ export function recordDays(store: StoreData, now: number = Date.now()): DayRecor
   }
 
   const live = measureDay(store, records, today, now);
+  live.handovers = visits.get(live.key);
   const previous = byKey.get(live.key);
   if (!worked(live)) byKey.delete(live.key);
   else if (!previous || !sameFigures(previous, live)) byKey.set(live.key, live);

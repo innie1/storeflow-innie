@@ -126,15 +126,15 @@ describe('the Flow page', () => {
     localStorage.setItem(key, JSON.stringify([record('a', 4000, 0), record('b', 500, 0)].map(item => ({ ...item, createdAt: now }))));
     const view = render(page(noMoney()));
     open('Analysis');
-    expect(screen.getByRole('button', { name: /2 bundles, ₦0 paid, ₦4,500 not paid/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /2 bundles, ₦0 paid, ₦0 not paid, ₦4,500 payment unknown/ })).toBeTruthy();
 
     localStorage.setItem(key, JSON.stringify(['a', 'b', 'c'].map(ref => ({ ...record(ref, 1500, 0), createdAt: now }))));
     view.rerender(page(noMoney()));
-    expect(screen.getByRole('button', { name: /3 bundles, ₦0 paid, ₦4,500 not paid/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /3 bundles, ₦0 paid, ₦0 not paid, ₦4,500 payment unknown/ })).toBeTruthy();
 
     // A payment on one of them turns its share green.
     const paid = { id: 'laundry-a', customerName: 'A', items: [], total: 1500, paid: 1500, balance: 0, createdAt: now, status: 'paid', events: [], saleIds: [] };
     view.rerender(page(noMoney({ pendingPayments: [paid] })));
-    expect(screen.getByRole('button', { name: /3 bundles, ₦1,500 paid, ₦3,000 not paid/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /3 bundles, ₦1,500 paid, ₦0 not paid, ₦3,000 payment unknown/ })).toBeTruthy();
   });
 });

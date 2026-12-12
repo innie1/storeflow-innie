@@ -69,7 +69,7 @@ export interface SlotActivity {
   /** Jobs or sales that came in during this slot. */
   count: number;
   /** What was paid on them, and what was not. */
-  paid: number; unpaid: number;
+  paid: number; unpaid: number; unknown?: number; waived?: number;
 }
 
 export interface BusyTimes {
@@ -89,7 +89,7 @@ export interface BusyTimes {
  * answers both at once: how busy it was, and how much of it is money in hand.
  */
 export function busyTimes(
-  items: { at: string; paid: number; unpaid: number }[],
+  items: { at: string; paid: number; unpaid: number; unknown?: number; waived?: number }[],
   range: ActivityRange = 'today',
   interval: number = 30,
   now: number = Date.now(),
@@ -122,6 +122,8 @@ export function busyTimes(
     if (!slot) continue;
     const p = Math.max(0, Number(item.paid) || 0);
     const u = Math.max(0, Number(item.unpaid) || 0);
+    if (item.waived) slot.waived = (slot.waived || 0) + item.waived;
+    if (item.unknown) slot.unknown = (slot.unknown || 0) + item.unknown;
     slot.count += 1; slot.paid += p; slot.unpaid += u;
     total += 1; paid += p; unpaid += u;
   }
@@ -153,7 +155,7 @@ export const MIN_HOURS_SHOWN = 8;
  * last, on whole hours, and at least MIN_HOURS_SHOWN wide.
  */
 export function busyWindow(slots: SlotActivity[], interval: number = 30): SlotActivity[] {
-  const busy = slots.map((slot, index) => (slot.paid + slot.unpaid > 0 ? index : -1)).filter(index => index >= 0);
+  const busy = slots.map((slot, index) => (slot.count > 0 ? index : -1)).filter(index => index >= 0);
   if (!busy.length) return slots;
   const perHour = Math.max(1, Math.round(60 / interval));
   const hours = Math.ceil(slots.length / perHour);
@@ -191,7 +193,7 @@ export function nearestBusySlot(slots: SlotActivity[], across: number): SlotActi
   let best: SlotActivity | null = null;
   let bestGap = Infinity;
   slots.forEach((slot, index) => {
-    if (slot.paid + slot.unpaid <= 0) return;
+    if (!slot.count) return;
     const gap = Math.abs(index - at);
     if (gap < bestGap) { best = slot; bestGap = gap; }
   });

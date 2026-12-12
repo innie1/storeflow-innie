@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import BusinessAnalytics from '@/components/analytics/BusinessAnalytics';
+import MostActivePeriodsCard from '@/components/manager/MostActivePeriodsCard';
 import PeriodCompare from '@/components/laundry/PeriodCompare';
 import { periodReport, periodStart } from '@/lib/period-report';
 import type { StoreData } from '@/types/store';
@@ -45,4 +46,34 @@ it('advances the current week at midnight and keeps a selected historical week o
   vi.setSystemTime(new Date('2026-12-21T12:00:00'));
   fireEvent.focus(window);
   expect(select.selectedOptions[0].textContent).toBe(chosen);
+});
+
+it('ranks six afternoon drop-offs above one expensive morning drop-off, including unknown payments', () => {
+  records.push(order('early','Ada','2026-12-08T08:05:00'), ...Array.from({ length:6 },(_,i) => order('late'+i,'Customer '+i,'2026-12-08T16:10:00')));
+  records[0].total=20000;
+  const store=shop();
+  store.pendingPayments=[{id:'laundry-late0', paid:400,balance:600} as any];
+  render(<MostActivePeriodsCard store={store}/>);
+  expect(screen.getByText('Busiest').textContent).toMatch(/4:00 PM.*6 bundles/);
+  expect(document.querySelector('[data-slot-detail]')).toBeNull();
+  fireEvent.click(screen.getByRole('button',{name:/4:00 PM: 6 bundles/}));
+  expect(document.querySelector('[data-slot-detail]')?.textContent).toContain('Payment unknown · ₦5,000');
+  expect(document.querySelector('[data-slot-detail]')?.textContent).toContain('₦600');
+  fireEvent.click(screen.getByRole('button',{name:/8:00 AM: 1 bundle/}));
+  expect(document.querySelector('[data-slot-detail]')?.textContent).toContain('Payment unknown · ₦20,000');
+  fireEvent.click(screen.getByRole('button',{name:'Close'}));
+  expect(document.querySelector('[data-slot-detail]')).toBeNull();
+});
+it('uses the selected calendar period for deadlines, first visits and the detail sheet', () => {
+  records.push(...['2026-12-02','2026-12-08'].map((d,i) => ({...order('order'+i,'Customer '+i,d+'T09:00:00'),
+    workflowStage:'ready', stageUpdatedAt:d+'T15:00:00',promisedFor:d+(i ? 'T14:00:00':'T16:00:00')})));
+  render(<BusinessAnalytics store={shop()}/>);
+  fireEvent.click(screen.getByRole('button',{name:'This month'}));
+  expect(screen.getByText('Ready on time').previousElementSibling?.textContent).toBe('50%');
+  expect(screen.getByText('New customers').previousElementSibling?.textContent).toBe('2');
+  fireEvent.click(screen.getByRole('button',{name:'This week'}));
+  expect(screen.getByText('Ready on time').previousElementSibling?.textContent).toBe('0%');
+  expect(screen.getByText('New customers').previousElementSibling?.textContent).toBe('1');
+  fireEvent.click(screen.getByText('Ready on time'));
+  expect(screen.getByText('0 on time · 1 late')).toBeTruthy();
 });

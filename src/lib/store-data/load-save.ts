@@ -8,29 +8,14 @@ import { TRASH_RETENTION_MS, STORE_PREFIX } from './keys';
 import { syncProductPerformance } from './inventory-movements';
 import { generateId, generateStoreUniqueCode, ensureStoreId } from './ids';
 import { upsertStoreIndex } from './store-index';
-import { sumOperatingExpenses } from './money';
+import { postSavings, savingsPlans } from '@/lib/savings-book';
+import { getAvailableBalance, sumOperatingExpenses } from './money';
 import { shopStorage } from '@/lib/shop-storage';
 
 export function recalculateSavings(store: StoreData): StoreData {
   const goals = getSavingsGoals(store);
   if (goals.length === 0) return store;
-  const totalRevenue = store.sales.reduce((sum, s) => sum + s.total, 0);
-  const totalProfit = store.sales.reduce((sum, s) => sum + s.profit, 0);
-
-  const updatedGoals = goals.map(g => {
-    if (g.autoSaveEnabled) return g; // auto-save goals track `saved` via runScheduledSavingsDeduction instead
-    let saved = g.saved || 0;
-    if (g.autoSaveAmount && g.autoSaveAmount > 0) {
-      // Fixed Cash mode, no schedule: `saved` is tracked manually/elsewhere — just enforce the cap below, don't overwrite it from revenue.
-    } else {
-      const base = (g.source || 'profit') === 'profit' ? totalProfit : totalRevenue;
-      saved = Math.round(((g.percentage || 0) / 100) * base * 100) / 100;
-    }
-    if (g.amount && g.amount > 0) saved = Math.min(saved, g.amount);
-    return { ...g, saved };
-  });
-
-  return withSyncedGoals(store, updatedGoals);
+  return withSyncedGoals(store, goals);
 }
 
 export function syncStoreData(store: StoreData): StoreData {
@@ -101,13 +86,11 @@ export function syncStoreData(store: StoreData): StoreData {
 // single `savingsGoal` field into a one-item array so old stores keep
 // working exactly as before until they add a second plan.
 export function getSavingsGoals(store: StoreData): SavingsGoal[] {
-  if (store.savingsGoals && store.savingsGoals.length > 0) return store.savingsGoals;
-  if (store.savingsGoal && store.savingsGoal.amount > 0) return [{ ...store.savingsGoal, id: store.savingsGoal.id || 'legacy' }];
-  return [];
+  return savingsPlans(store);
 }
 
 export function withSyncedGoals(store: StoreData, goals: SavingsGoal[]): StoreData {
-  return { ...store, savingsGoals: goals, savingsGoal: goals[0] };
+  return { ...store, savingsGoals: goals, savingsGoal: goals.find(goal => !goal.archivedAt) };
 }
 
 export function addSavingsGoal(store: StoreData, goal: Omit<SavingsGoal, 'id'>): StoreData {
@@ -118,13 +101,26 @@ export function addSavingsGoal(store: StoreData, goal: Omit<SavingsGoal, 'id'>):
 }
 
 export function updateSavingsGoalById(store: StoreData, id: string, patch: Partial<SavingsGoal>): StoreData {
-  const updated = withSyncedGoals(store, getSavingsGoals(store).map(g => g.id === id ? { ...g, ...patch } : g));
+  const updated = withSyncedGoals(store, getSavingsGoals(store).map(g => g.id === id ? { ...g, ...patch, saved: g.saved, entries: g.entries, openingSaved: g.openingSaved,
+    lastDeductionTime: patch.autoSaveEnabled && !g.autoSaveEnabled ? new Date().toISOString() : g.lastDeductionTime } : g));
   saveStore(updated);
   return updated;
 }
 
 export function deleteSavingsGoalById(store: StoreData, id: string): StoreData {
-  const updated = withSyncedGoals(store, getSavingsGoals(store).filter(g => g.id !== id));
+  const updated = withSyncedGoals(store, getSavingsGoals(store).map(g => g.id === id ? { ...g, archivedAt: new Date().toISOString(), autoSaveEnabled: false } : g));
+  saveStore(updated);
+  return updated;
+}
+
+export function recordSavingsEntry(store: StoreData, id: string, amount: number, release = false): StoreData {
+  const goals = getSavingsGoals(store);
+  const goal = goals.find(g => g.id === id);
+  if (!goal || !Number.isFinite(amount) || amount <= 0 || Math.round(amount * 100) / 100 !== amount) throw new Error('Enter a positive amount with up to two decimal places.');
+  const limit = release ? goal.saved : Math.min(getAvailableBalance(store), goal.amount > 0 ? goal.amount - goal.saved : Infinity);
+  if (amount > limit || (!release && goal.archivedAt)) throw new Error('The amount exceeds the available balance or remaining goal.');
+  const next = postSavings(goal, { id: generateId(), at: new Date().toISOString(), amount: release ? -amount : amount, kind: release ? 'release' : 'manual' });
+  const updated = withSyncedGoals(store, goals.map(g => g.id === id ? next : g));
   saveStore(updated);
   return updated;
 }
@@ -148,16 +144,8 @@ export function runScheduledSavingsDeduction(store: StoreData): StoreData {
   // first run back-filled every scheduled date since createdAt: switching on
   // "save daily" in a shop open 100 days made 100 deposits at once, with 100
   // notifications behind them.
-  const unstarted = goals.filter(g => g.autoSaveEnabled && !g.lastDeductionTime);
-  if (unstarted.length > 0) {
-    const started = goals.map(g =>
-      g.autoSaveEnabled && !g.lastDeductionTime
-        ? { ...g, lastDeductionTime: nowTime.toISOString() }
-        : g,
-    );
-    // Nothing is due yet by definition, so record the start and stop here.
-    return withSyncedGoals(store, started);
-  }
+  let available = Math.max(0, getAvailableBalance(store));
+  let changed = false;
   let flowNotifications = store.flowNotifications || [];
   let memoryTimeline = store.memoryTimeline || [];
   const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
@@ -165,6 +153,10 @@ export function runScheduledSavingsDeduction(store: StoreData): StoreData {
   const updatedGoals = goals.map(goal => {
     if (!goal.autoSaveEnabled) return goal;
 
+    if (!goal.lastDeductionTime) {
+      changed = true;
+      return { ...goal, lastDeductionTime: nowTime.toISOString() };
+    }
     const lastTime = goal.lastDeductionTime ? new Date(goal.lastDeductionTime) : new Date(store.createdAt || nowTime.toISOString());
     if (lastTime.getTime() >= nowTime.getTime()) return goal;
 
@@ -199,6 +191,8 @@ export function runScheduledSavingsDeduction(store: StoreData): StoreData {
 
     if (occurrences.length === 0) return goal;
 
+    changed = true;
+    let recorded = goal;
     let currentSaved = goal.saved || 0;
     // Each deposit covers the stretch since the one before it, starting at the
     // last recorded deduction.
@@ -246,7 +240,11 @@ export function runScheduledSavingsDeduction(store: StoreData): StoreData {
         // don't overshoot the target on the final deposit
         deductionAmount = Math.min(deductionAmount, goal.amount - currentSaved);
       }
+      if (deductionAmount > available) recorded = { ...recorded, lastSkippedAt: occurrence.toISOString() };
+      deductionAmount = Math.min(deductionAmount, available);
       if (deductionAmount > 0) {
+        recorded = postSavings(recorded, { id: 'auto-' + occurrence.toISOString(), at: occurrence.toISOString(), amount: deductionAmount, kind: 'scheduled' });
+        available = Math.round((available - deductionAmount) * 100) / 100;
         currentSaved += deductionAmount;
         depositedThisRun += deductionAmount;
         depositsThisRun++;
@@ -303,9 +301,10 @@ export function runScheduledSavingsDeduction(store: StoreData): StoreData {
       }, ...memoryTimeline];
     }
 
-    return { ...goal, saved: currentSaved, lastDeductionTime: occurrences[occurrences.length - 1].toISOString() };
+    return { ...recorded, saved: currentSaved, lastDeductionTime: occurrences[occurrences.length - 1].toISOString() };
   });
 
+  if (!changed) return store;
   const updated = withSyncedGoals(store, updatedGoals);
   updated.flowNotifications = flowNotifications;
   updated.memoryTimeline = memoryTimeline;

@@ -338,16 +338,18 @@ Deno.serve(async (req: Request) => {
           let target = 0;
 
           for (const goal of goals) {
-            if (!goal?.autoSaveEnabled || !goal.lastDeductionTime) continue;
-            const at = new Date(goal.lastDeductionTime).getTime();
-            if (!at || at <= lastTold) continue;
-            if (at > newest) {
-              newest = at;
-              goalLabel = goal.label || "Savings";
-              saved = Number(goal.saved) || 0;
-              target = Number(goal.amount) || 0;
+            for (const entry of goal.entries || []) {
+              if (entry.kind !== 'scheduled' || !(entry.amount > 0)) continue;
+              const at = Date.parse(entry.at);
+              if (!at || at <= lastTold) continue;
+              deposited += Number(entry.amount);
+              if (at > newest) {
+                newest = at;
+                goalLabel = goal.label || "Savings";
+                saved = Number(goal.saved) || 0;
+                target = Number(goal.amount) || 0;
+              }
             }
-            deposited += Number(goal.saved) || 0;
           }
           if (!newest) continue;
 
@@ -360,7 +362,7 @@ Deno.serve(async (req: Request) => {
           targeted.push({
             storeId: row.id,
             title: "\ud83c\udfe6 Money set aside",
-            body: `Your ${goalLabel} auto-save ran.${progress}`,
+            body: `${money(deposited)} set aside. ${goalLabel}: ${progress}`,
             tag: `savings-${row.id}`,
             url: "/?tab=dashboard",
             mark: { lastSavingsPushAt: new Date(newest).toISOString() },

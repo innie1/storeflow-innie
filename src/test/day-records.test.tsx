@@ -202,3 +202,15 @@ describe('reading the days back in Analysis', () => {
     expect(screen.queryByRole('button', { name: 'Day by day' })).toBeNull();
   });
 });
+
+it('keeps both pickup-only dates for one prepaid pair of duvets, including a repeated sync', () => {
+  const row = bundle('duvets', at(4), 2);
+  const pickup = { id: 'pickup-1', at: at(2), lines: [{ garment: 'Duvet', quantity: 1 }] };
+  keep({ ...row, garments: [{ garmentType: 'Duvet', quantity: 2 }], pickups: [pickup,pickup],
+    workflowStage: 'collected', stageUpdatedAt: at(0) });
+  const days = recordDays(laundry(), NOW);
+  const first = days.find(d => d.key === dayKey(Date.parse(at(2))))!;
+  const last = days.find(d => d.key === dayKey(NOW))!;
+  expect(first).toMatchObject({ received: 0, bundlesIn: 0, handovers: [{ order: 'DUVETS', count: 1, remaining: 1, items: '1 × Duvet' }] });
+  expect(last.handovers).toMatchObject([{ count: 1, remaining: 0, items: '1 × Duvet' }]);
+});

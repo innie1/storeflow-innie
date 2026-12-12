@@ -1,3 +1,4 @@
+import { totalSavings } from '@/lib/savings-book';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { Product, SimilarProductReview } from '@/types/store';
 import {
@@ -679,7 +680,7 @@ export function useInventory(props: InventoryProps) {
     // Calculate Net Income budget to allocate
     const totalRevenue = store.sales.reduce((sum, s) => sum + s.total, 0);
     const totalExpenses = sumOperatingExpenses(store);
-    const savingsSaved = store.savingsGoal?.saved || 0;
+    const savingsSaved = totalSavings(store);
     const netIncome = totalRevenue - totalExpenses - savingsSaved;
     const availableBudget = Math.max(25000, netIncome); // Baseline minimum budget of 25k to suggest items
 
@@ -723,7 +724,7 @@ export function useInventory(props: InventoryProps) {
     }
 
     return suggestions;
-  }, [store.products, store.sales, store.expenses, store.savingsGoal, store.managerSettings, lowThreshold, shoppingList]);
+  }, [store.products, store.sales, store.expenses, store.savingsGoals, store.savingsGoal, store.managerSettings, lowThreshold, shoppingList]);
   const handleAdd = () => {
     if (!newProduct.name || !newProduct.costPrice || !newProduct.sellingPrice || !newProduct.quantity) {
       return showToast('Fill all required fields', 'error');

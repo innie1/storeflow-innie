@@ -2,7 +2,9 @@ import { useEffect, useMemo, useState } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { IssueSheet } from './LaundryIssues';
 import { LAUNDRY_ISSUES_CHANGED, periodIssueActivity, readLaundryIssueCache, syncLaundryIssues } from '@/lib/laundry-issues';
-import { piecesHandedBack, type PeriodBundle } from '@/lib/period-report';
+import HandoverList from './HandoverList';
+import { handoverVisits } from '@/lib/laundry-handover-report';
+import { type PeriodBundle } from '@/lib/period-report';
 
 export default function LaundryActivity({ code, bundles, from, to, dates }: {
   code: string; bundles: PeriodBundle[]; from: number; to: number; dates: string;
@@ -28,11 +30,12 @@ export default function LaundryActivity({ code, bundles, from, to, dates }: {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   const issues = useMemo(() => readLaundryIssueCache(code).issues, [code, version]);
   const { orders, rewashed, reironed } = useMemo(() => periodIssueActivity(issues, from, to), [issues, from, to]);
-  const pickup = useMemo(() => piecesHandedBack(bundles, from, to), [bundles, from, to]);
+  const visits = useMemo(() => handoverVisits(bundles, from, to), [bundles, from, to]);
+  const pickup = { pieces: visits.reduce((n,v) => n + (v.count ?? 0), 0), unknown: visits.filter(v => v.count === null).length };
   const row = 'flex min-h-11 w-full items-center justify-between gap-3 py-2 text-sm';
   return (
     <section aria-label="Laundry activity" className="divide-y divide-border rounded-xl border border-border px-3">
-      <div className={row}><span>Pieces handed back</span><strong>{pickup.pieces}{pickup.unknown > 0 && ' confirmed'}</strong></div>
+      <details><summary className={row + " cursor-pointer"}><span>Pieces handed back</span><strong>{pickup.pieces}{pickup.unknown > 0 && ' confirmed'} ›</strong></summary>{visits.length ? <HandoverList visits={visits} /> : <p>No pickups recorded.</p>}</details>
       {pickup.unknown > 0 && <p className="py-1 text-xs text-muted-foreground">Piece count missing on {pickup.unknown} collected {pickup.unknown === 1 ? 'order' : 'orders'}.</p>}
       <button type="button" className={row} onClick={() => setShowIssues(true)}>
         Orders with issues <strong className="flex items-center gap-1 text-primary">{orders.size}<ChevronRight size={16} aria-hidden /></strong>

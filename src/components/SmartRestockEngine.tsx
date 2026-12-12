@@ -1,3 +1,4 @@
+import { totalSavings } from '@/lib/savings-book';
 import { useState, useMemo, useEffect, useRef } from 'react';
 import { StoreData, Product, CustomerRequest, PlannedRestock } from '@/types/store';
 import { receiveStock, addPurchaseOrder, sumOperatingExpenses } from '@/lib/store-data';
@@ -51,7 +52,7 @@ export default function SmartRestockEngine({ store, onUpdate, onClose }: SmartRe
   // Available budget = Net Income (exact dashboard stats)
   const totalRevenue = store.sales.reduce((sum, s) => sum + s.total, 0);
   const totalExpenses = sumOperatingExpenses(store);
-  const savingsSaved = store.savingsGoal?.saved || 0;
+  const savingsSaved = totalSavings(store);
   const netIncome = totalRevenue - totalExpenses - savingsSaved;
   const availableBudget = Math.max(0, netIncome);
 

@@ -1,3 +1,4 @@
+import { savingsPlans, totalSavings } from '@/lib/savings-book';
 import { isServiceFirstBusiness, runsATill } from '@/lib/business-runtime';
 import { DEFAULT_MANAGER_SETTINGS } from '@/types/store';
 import {
@@ -281,7 +282,7 @@ export default function OverviewTab({ s }: { s: ManagerState }) {
         // Calculate Net Income budget
         const totalRevenue = store.sales.reduce((sum, s) => sum + s.total, 0);
         const totalExpenses = (store.expenses || []).reduce((sum, e) => sum + e.amount, 0);
-        const savingsSaved = store.savingsGoal?.saved || 0;
+        const savingsSaved = totalSavings(store);
         const netIncome = totalRevenue - totalExpenses - savingsSaved;
 
         const suggestions: typeof needy = [];
@@ -366,25 +367,10 @@ export default function OverviewTab({ s }: { s: ManagerState }) {
         );
       })()}
 
-      {settings.savingsPlanner && savings && (
-        <div className="p-4 rounded-2xl bg-card shadow-card">
-          <h3 className="font-display font-bold text-sm mb-3 flex items-center gap-1.5"><PiggyBank className="w-4 h-4" /> Savings Plan</h3>
-          <div className="flex items-center gap-4">
-            <div className="relative flex-shrink-0">
-              <Ring value={(savings.saved / Math.max(1, savings.amount)) * 100} size={84} tone="success" />
-              <div className="absolute inset-0 flex items-center justify-center">
-                <span className="font-display font-bold text-sm">{Math.round((savings.saved / Math.max(1, savings.amount)) * 100)}%</span>
-              </div>
-            </div>
-            <div className="flex-1 min-w-0">
-              <p className="text-xs text-muted-foreground truncate">Goal: {savings.label || 'Savings Goal'}</p>
-              <p className="font-display font-bold text-lg text-foreground">₦{savings.amount.toLocaleString()}</p>
-              <p className="text-xs text-success">Saved: ₦{savings.saved.toLocaleString()}</p>
-              <p className="text-[10px] text-muted-foreground">{savings.frequency ? `${savings.frequency} target` : `${savings.percentage}% of ${savings.source}`}</p>
-            </div>
-          </div>
-        </div>
-      )}
+      {settings.savingsPlanner && savingsPlans(store).length > 0 && <section className="p-4 rounded-2xl bg-card shadow-card">
+        <h3 className="font-display font-bold">Savings</h3><p>Saved across plans · ₦{totalSavings(store).toLocaleString()}</p>
+        {savingsPlans(store).filter(goal => !goal.archivedAt).map(goal => <p className="text-xs" key={goal.id}>{goal.label || 'Savings goal'} · ₦{goal.saved.toLocaleString()} of ₦{goal.amount.toLocaleString()}</p>)}
+      </section>}
 
       {/* Memory Timeline */}
       {(() => {

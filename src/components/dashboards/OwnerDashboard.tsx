@@ -1,3 +1,4 @@
+import { savingsPlans } from '@/lib/savings-book';
 import DateField from '@/components/DateField';
 import MessageIcon from '@/components/MessageIcon';
 import { countDebtors } from '@/lib/customer-key';
@@ -452,7 +453,7 @@ export default function OwnerDashboard({ store, orders = [], onNavigate }: Owner
     const hasLowStock = activeProducts.some(p => p.quantity <= 3);
     const hasDebt = (store.pendingPayments || []).some(p => p.status === 'pending');
     const isGoalAchieved =
-      store.savingsGoal && store.savingsGoal.saved >= store.savingsGoal.amount && store.savingsGoal.amount > 0;
+      savingsPlans(store).some(g => !g.archivedAt && g.amount > 0 && g.saved >= g.amount);
 
     if (isGoalAchieved) return 'celebrating';
 

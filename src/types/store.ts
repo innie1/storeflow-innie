@@ -573,6 +573,10 @@ export interface SavingsGoal {
   dayOfMonth?: number;
   timeOfDay?: string;
   lastDeductionTime?: string;
+  openingSaved?: number;
+  archivedAt?: string;
+  lastSkippedAt?: string;
+  entries?: { id: string; at: string; amount: number; kind: 'scheduled' | 'manual' | 'release' }[];
   autoSaveEnabled?: boolean;
   autoSaveAmount?: number;
 }

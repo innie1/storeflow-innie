@@ -1,3 +1,4 @@
+import { mergeSavingsPlans } from '@/lib/savings-book';
 import { StoreData, Product, Sale, Expense, PendingPayment, DEFAULT_MANAGER_SETTINGS } from '@/types/store';
 import { saveLocalBackup, getLocalBackups, deleteLocalBackup } from './backup-db';
 import { shopStorage } from '@/lib/shop-storage';
@@ -396,7 +397,7 @@ export function restoreBackupPayload(payload: BackupPayload): {
         flowNotifications: mergedNotifications,
         staffExpenseRequests: mergedStaffExpenses,
         coins: Math.max(localStore.coins || 0, backupStore.coins || 0),
-        savingsGoal: localStore.savingsGoal || backupStore.savingsGoal,
+        ...mergeSavingsPlans(localStore, backupStore),
         /*
          * Merged onto a base, not onto nothing.
          *

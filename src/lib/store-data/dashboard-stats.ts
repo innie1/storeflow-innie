@@ -1,3 +1,4 @@
+import { totalSavings } from '@/lib/savings-book';
 import { historicalUnits } from '@/lib/inventory-sale-math';
 import { StoreData } from '@/types/store';
 import { getLowStockThreshold } from '@/lib/settings';
@@ -25,7 +26,7 @@ export function getDashboardStats(store: StoreData) {
   const inventoryValue = store.products.reduce((sum, p) => sum + p.costPrice * p.quantity, 0);
   const totalExpenses = sumOperatingExpenses(store);
   const stockPurchases = sumStockPurchases(store);
-  const savingsSaved = store.savingsGoal?.saved || 0;
+  const savingsSaved = totalSavings(store);
   const netIncome = totalRevenue - totalExpenses - savingsSaved;
   return { totalRevenue, totalProfit, totalProducts, lowStockProducts, totalSales, inventoryValue, totalExpenses, stockPurchases, netIncome };
 }

@@ -1,12 +1,14 @@
+import { useState } from 'react';
+import { nextSavingsDate, totalSavings } from '@/lib/savings-book';
 import { SavingsGoal } from '@/types/store';
 import {
-  getSavingsGoals,
+  getSavingsGoals, getAvailableBalance, recordSavingsEntry, sumOperatingExpenses,
   addSavingsGoal,
   updateSavingsGoalById,
   deleteSavingsGoalById,
 } from '@/lib/store-data';
 import { showToast } from '@/components/Toast';
-import { card, ProgressRing, SubPage, Stat } from '../ui';
+import { card, SubPage } from '../ui';
 import SavingsModal from '../SavingsModal';
 import type { SettingsState } from '../useSettings';
 
@@ -15,71 +17,52 @@ export default function SavingsView({ s }: { s: SettingsState }) {
     store, onUpdate, setView, showSavingsModal, setShowSavingsModal, editingGoalId,
     setEditingGoalId, deleteConfirmGoalId, setDeleteConfirmGoalId, mgr,
   } = s;
-    const goals = getSavingsGoals(store);
-    const editingGoal = goals.find(g => g.id === editingGoalId);
-    return (
-    <SubPage title="Savings Plans" onBack={() => setView('home')}>
-      {goals.length === 0 && (
-        <div className={`${card} p-5 text-center space-y-2`}>
-          <p className="text-sm text-muted-foreground">No savings plans yet.</p>
-          <p className="text-[11px] text-muted-foreground">Set one up to automatically put money aside as you sell.</p>
-        </div>
-      )}
-      {goals.map(g => {
-        const pct = g.amount > 0 ? Math.min(100, (g.saved / g.amount) * 100) : 0;
-        return (
-          <div key={g.id} className={`${card} p-5 space-y-4`}>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-4">
-                <ProgressRing pct={pct} size={64} color="hsl(var(--primary))" />
-                <div className="flex-1">
-                  <p className="text-xs text-muted-foreground">{g.label || 'Savings Goal'}</p>
-                  <p className="font-display font-bold text-lg text-primary">₦{g.amount.toLocaleString()}</p>
-                  <p className="text-[11px] text-muted-foreground">Saved ₦{g.saved.toLocaleString()}</p>
-                </div>
-              </div>
-              <span className="flex-shrink-0 flex items-center gap-1 text-[10px] font-display font-bold px-2 py-1 rounded-full bg-success/10 text-success border border-success/30">
-                <span className="w-1.5 h-1.5 rounded-full bg-success animate-pulse" /> Active
-              </span>
-            </div>
-            <div className="grid grid-cols-2 gap-3 text-xs">
-              <Stat label="Source" value={`${g.percentage}% of ${g.source}`} />
-              <Stat label="Frequency" value={g.frequency || 'weekly'} />
-              <Stat label="Destination" value={g.bankName || '—'} />
-              <Stat label="Progress" value={`${Math.round(pct)}%`} />
-            </div>
-            <div className="flex gap-2">
-              <button
-                onClick={() => { setEditingGoalId(g.id || null); setShowSavingsModal(true); }}
-                className="flex-1 p-3 rounded-xl bg-primary text-primary-foreground font-display font-bold text-sm"
-              >
-                Edit
-              </button>
-              <button
-                onClick={() => setDeleteConfirmGoalId(g.id || null)}
-                className="px-4 rounded-xl bg-destructive/10 text-destructive border border-destructive/30 font-display font-bold text-sm"
-              >
-                Delete
-              </button>
-            </div>
-            {deleteConfirmGoalId === g.id && (
-              <div className="p-3 rounded-xl bg-destructive/5 border border-destructive/30 space-y-2">
-                <p className="text-xs text-muted-foreground">Delete "{g.label || 'this plan'}"? Money already saved isn't removed from anywhere — this just stops tracking it as a plan.</p>
-                <div className="flex gap-2">
-                  <button onClick={() => setDeleteConfirmGoalId(null)} className="flex-1 py-2 rounded-lg text-xs font-display font-bold border border-border text-muted-foreground">Cancel</button>
-                  <button
-                    onClick={() => { onUpdate(deleteSavingsGoalById(store, g.id!)); setDeleteConfirmGoalId(null); showToast('Savings plan removed'); }}
-                    className="flex-1 py-2 rounded-lg text-xs font-display font-bold bg-destructive text-white"
-                  >
-                    Delete Plan
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
-        );
-      })}
-
+  const goals = getSavingsGoals(store);
+  const editingGoal = goals.find(g => g.id === editingGoalId);
+  const [history, setHistory] = useState(false);
+  const [manage, setManage] = useState(false);
+  const [entry, setEntry] = useState<{id: string; release: boolean} | null>(null);
+  const [amount, setAmount] = useState('');
+  const available = Math.max(0, getAvailableBalance(store));
+  const money = (n: number) => '₦' + n.toLocaleString();
+  function suggested(g: SavingsGoal) {
+    const start = new Date();
+    start.setHours(0, 0, 0, 0);
+    if (g.frequency === 'monthly') start.setDate(1);
+    if (g.frequency === 'weekly') start.setDate(start.getDate() - (start.getDay() + 6) % 7);
+    const now = Date.now();
+    const within = (d: string) => Date.parse(d) >= +start && Date.parse(d) <= now;
+    const base = store.sales.filter(s => within(s.date)).reduce((n,s) => n + (g.source === 'profit' ? s.profit : s.total), 0)
+      - (g.source === 'profit' ? sumOperatingExpenses(store, within) : 0);
+    const proposed = g.autoSaveAmount || base * g.percentage / 100;
+    const logged = (g.entries || []).filter(e => e.amount > 0 && within(e.at)).reduce((n,e) => n + e.amount, 0);
+    return Math.max(0, Math.min(available, g.amount > 0 ? g.amount - g.saved : Infinity, Math.round((proposed - logged) * 100) / 100));
+  }
+  const action = 'rounded-lg border border-border px-3 py-2 text-xs font-bold';
+  return (
+    <SubPage title="Savings" onBack={() => setView('home')}>
+      <div className={card + ' p-4 space-y-2'}><p>Available to save <b>{money(available)}</b></p><p>Saved across plans <b>{money(totalSavings(store))}</b></p></div>
+      {goals.filter(g => !g.archivedAt || manage).map(g => <section key={g.id} className={card + ' p-4 space-y-2'}>
+        <h3 className="flex justify-between font-bold">{g.label || 'Savings goal'} <span>{money(g.saved)}</span></h3>
+        <p className="text-xs">{g.archivedAt ? 'Archived' : g.autoSaveEnabled
+          ? (g.autoSaveAmount ? money(g.autoSaveAmount) : g.percentage + '% of ' + g.source) + ' · ' + g.frequency + ' · Next ' + nextSavingsDate(g).toLocaleDateString()
+          : 'Manual · Suggested ' + money(suggested(g))}</p>
+        {g.amount > 0 && <p className="text-xs">Goal {money(g.amount)} · {Math.round(g.saved / g.amount * 100)}%</p>}
+        {g.bankName && <p className="text-xs">{g.bankName}</p>}
+        {g.lastSkippedAt && <p className="text-xs">Available funds limited the deposit on {new Date(g.lastSkippedAt).toLocaleDateString()}.</p>}
+        {!g.archivedAt && !g.autoSaveEnabled && <button className={action + ' bg-primary text-primary-foreground'} onClick={() => {setEntry({id:g.id!, release:false});setAmount(String(suggested(g) || ''));}}>Record deposit</button>}
+        {manage && <div className="flex gap-2">{!g.archivedAt && <><button className={action} onClick={() => {setEditingGoalId(g.id!);setShowSavingsModal(true);}}>Edit</button>
+          <button className={action} onClick={() => setDeleteConfirmGoalId(g.id!)}>Archive</button></>}
+          {g.saved > 0 && <button className={action} onClick={() => {setEntry({id:g.id!,release:true});setAmount('');}}>Return to business</button>}</div>}
+        {deleteConfirmGoalId === g.id && <p>Archive this plan and keep its savings? <button className={action} onClick={() => {onUpdate(deleteSavingsGoalById(store,g.id!));setDeleteConfirmGoalId(null);}}>Archive plan</button> <button onClick={() => setDeleteConfirmGoalId(null)}>Cancel</button></p>}
+        {entry?.id === g.id && entry && <form onSubmit={e => {e.preventDefault();try {onUpdate(recordSavingsEntry(store,entry.id,Number(amount),entry.release));setEntry(null);} catch(err){showToast(String((err as Error).message));}}}>
+          <label>Amount (₦)<input required type="number" step="0.01" min="0.01" className={action} value={amount} onChange={e => setAmount(e.target.value)} /></label>
+          <button className={action}>Confirm {entry.release ? 'return' : 'deposit'}</button> <button type="button" onClick={() => setEntry(null)}>Cancel</button></form>}
+      </section>)}
+      <div className="flex gap-2"><button className={action} onClick={() => setHistory(!history)}>History</button><button className={action} onClick={() => setManage(!manage)}>Manage plans</button></div>
+      {history && <section className={card + ' p-4 space-y-2'}><h3>History</h3>{goals.map(g => <div key={g.id}><b>{g.label || 'Savings goal'}</b>
+        <p>Opening balance · {money(g.openingSaved ?? g.saved)}</p>
+        {[...(g.entries || [])].reverse().map(e => <p key={e.id}>{new Date(e.at).toLocaleDateString()} · {e.kind} · {money(e.amount)}</p>)}</div>)}</section>}
       <button
         onClick={() => { setEditingGoalId(null); setShowSavingsModal(true); }}
         className="w-full p-3 rounded-xl bg-primary/10 text-primary border border-primary/30 font-display font-bold"

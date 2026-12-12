@@ -11,7 +11,7 @@ import {
 } from '@/types/store';
 import { supabase } from '@/integrations/supabase/client';
 import { drawQRCode, drawBarcode, generateStoreUrl, publicStoreRef } from '@/lib/qr-code';
-import { saveStore, getTrash, getStoreIndex, STORE_PREFIX } from '@/lib/store-data';
+import { updateSavingsGoalById, addSavingsGoal, saveStore, getTrash, getStoreIndex, STORE_PREFIX } from '@/lib/store-data';
 import { showToast } from '@/components/Toast';
 import { THEMES, ThemeId, getTheme, applyTheme } from '@/lib/theme';
 import {
@@ -930,7 +930,7 @@ export function useSettings(props: SettingsProps) {
   }, [view, mgr.defaultPurchaseQty, mgr.defaultRestockQty, mgr.minStockThreshold]);
   const updateSavings = (patch: Partial<SavingsGoal>) => {
     const next = { ...savings, ...patch };
-    setSavings(next); persist({ savingsGoal: next });
+    setSavings(next); onUpdate(store.savingsGoal ? updateSavingsGoalById(store, store.savingsGoal.id || 'legacy', next) : addSavingsGoal(store, next));
   };
   const persistProfile = (nextProfile: StoreProfile, nextPayment = payment, nextRent = rent) => {
     const merged: StoreProfile = { ...nextProfile, payment: nextPayment, rent: nextRent };
@@ -1032,7 +1032,7 @@ export function useSettings(props: SettingsProps) {
   };
   const toggleSavings = (next: boolean) => {
     updateMgr({ savingsPlanner: next });
-    if (next && !store.savingsGoal) setShowSavingsModal(true);
+    if (next && !store.savingsGoal) { setView('savings'); setEditingGoalId(null); setShowSavingsModal(true); }
   };
 
   return {

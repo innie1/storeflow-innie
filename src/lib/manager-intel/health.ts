@@ -1,3 +1,4 @@
+import { savingsPlans } from '@/lib/savings-book';
 import { StoreData } from '@/types/store';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { receivedBetween, runningCostsBetween } from '@/lib/money-figures';
@@ -171,7 +172,8 @@ export function healthScore(store: StoreData, now = Date.now(), money = weeklyMo
 
   // 10%: Savings Progress
   let savingsScore = 50;
-  const sg = store.savingsGoal;
+  const plans = savingsPlans(store).filter(g => !g.archivedAt && g.amount > 0);
+  const sg = plans.length ? { amount: plans.reduce((n,g) => n + g.amount, 0), saved: plans.reduce((n,g) => n + Math.min(g.saved,g.amount), 0) } : undefined;
   if (sg && sg.amount > 0) { savingsScore = Math.min(100, Math.round((sg.saved / sg.amount) * 100)); }
   const savDetail = sg ? `₦${sg.saved.toLocaleString()} / ₦${sg.amount.toLocaleString()} saved` : 'No savings goal set';
 
