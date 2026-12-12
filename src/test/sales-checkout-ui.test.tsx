@@ -5,7 +5,7 @@ import PendingPayments from '@/components/PendingPayments';
 import { createStore, recordCheckout } from '@/lib/store-data';
 import { printReceipt } from '@/lib/print-engine';
 import type { StoreData } from '@/types/store';
-vi.mock('@/lib/print-engine', () => ({ printReceipt: vi.fn().mockResolvedValue({}) }));
+vi.mock('@/lib/print-engine', () => ({ printReceipt: vi.fn().mockResolvedValue({}), receiptTerms: () => '' }));
 vi.mock('@/lib/sound-effects', () => ({ playSoldSound: vi.fn(), playQuickAddSound: vi.fn() }));
 vi.mock('@/lib/milestones', () => ({ checkNewMilestone: () => null, markMilestoneReached: (s: StoreData) => s }));
 vi.mock('@/components/SaleReceipt', () => ({ default: () => null }));

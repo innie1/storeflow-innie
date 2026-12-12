@@ -1,4 +1,5 @@
 import type { StoreData } from '@/types/store';
+import { receiptTerms } from '@/lib/print-engine';
 import { cloudBundleBalance } from '@/lib/laundry-money';
 import { parseLaundryRecordMetadata } from '@/lib/laundry-workspace';
 
@@ -240,7 +241,9 @@ export function buildLaundryWhatsAppPayload(store: StoreData, order: any): Laund
     );
   }
 
-  lines.push('', ...shopSignature(store));
+  // The shop's terms go on the receipt it sends when the clothes come in.
+  const terms = kind === 'received' ? receiptTerms(store.managerSettings) : '';
+  lines.push(...(terms ? ['', terms] : []), '', ...shopSignature(store));
   const message = lines.filter((line, index, all) => !(line === '' && all[index - 1] === '')).join('\n');
   return {
     phone,

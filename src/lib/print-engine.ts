@@ -21,6 +21,8 @@ export interface PrintReceiptData {
   balance: number;
   paymentMethod: string;
   footerMessage?: string;
+  /** The shop's terms, printed under the footer. */
+  terms?: string;
   receiptWidth?: '58mm' | '80mm' | 'standard';
   receiptCurrency?: string;
   // Partial payments specific
@@ -28,6 +30,14 @@ export interface PrintReceiptData {
   previousBalance?: number;
   isDebtPayment?: boolean;
 }
+
+/** The shop's terms for a receipt: at most 3 short lines, and only when the owner ticked Show on receipt. */
+export function receiptTerms(settings?: { receiptTerms?: string; showReceiptTerms?: boolean }): string {
+  if (!settings?.showReceiptTerms) return '';
+  return String(settings.receiptTerms || '').split('\n').map(line => line.trim()).filter(Boolean).slice(0, 3).join('\n').slice(0, 240);
+}
+
+const escapeHtml = (text: string) => text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 
 // ─── ESC/POS Binary Encoder ──────────────────────────────────────────────────
 export class EscPosEncoder {
@@ -193,6 +203,7 @@ export function generateEscPosBytes(data: PrintReceiptData, paperWidth: '58mm' |
   } else {
     encoder.line('Thank you for your patronage! 🙏');
   }
+  for (const line of (data.terms || '').split('\n').filter(Boolean)) encoder.line(line);
 
   encoder.feed(4);
   encoder.cut();
@@ -265,6 +276,7 @@ export function generatePlainTextReceipt(data: PrintReceiptData, paperWidth: '58
   out += `Payment: ${data.paymentMethod.toUpperCase()}\n`;
   out += '='.repeat(maxChars) + '\n';
   out += center(data.footerMessage || 'Thank you for your patronage! 🙏');
+  if (data.terms) out += data.terms + '\n';
 
   return out;
 }
@@ -544,6 +556,7 @@ export function printSystem(data: PrintReceiptData, paperWidth: '58mm' | '80mm' 
             <div style="text-align: center; margin-top: 8px; font-style: italic;">
               ${data.footerMessage || 'Thank you for your patronage! 🙏'}
             </div>
+            ${data.terms ? `<div style="text-align: center; margin-top: 6px; font-size: 10px; white-space: pre-line;">${escapeHtml(data.terms)}</div>` : ''}
           </body>
         </html>
       `;

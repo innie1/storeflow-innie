@@ -1,7 +1,7 @@
 import { useState, useRef } from 'react';
 import ContactPickButton from '@/components/ContactPickButton';
 import { StoreData, Sale, ManagerSettings } from '@/types/store';
-import { printReceipt } from '@/lib/print-engine';
+import { printReceipt, receiptTerms } from '@/lib/print-engine';
 import { recordedByLabel } from '@/lib/recorded-by';
 import { receiptTradeLine } from '@/lib/business-runtime';
 import { showToast } from '@/components/Toast';
@@ -160,6 +160,7 @@ export default function SaleReceipt({ store, sale, onClose, onUpdateStore }: Sal
       balance: laundry && laundry.total > 0 ? laundry.owedAfter : balance,
       paymentMethod: salesList[0]?.paymentMethod || 'transfer',
       footerMessage: settings.receiptFooterMessage || 'Thank you for your patronage! 🙏',
+      terms: receiptTerms(settings),
       receiptCurrency: settings.receiptCurrency || '₦',
     };
     printReceipt(receiptData, settings.receiptWidth || '58mm', settings.printMethod || 'system')
