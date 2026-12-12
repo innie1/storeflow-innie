@@ -774,6 +774,7 @@ export function useStoreAccess(props: StoreAccessProps) {
         body: {
           to: target,
           storeName: loadedStore.storeName,
+          storeId: publicStoreRef(loadedStore),
           type: 'verification_code',
           code,
         },
