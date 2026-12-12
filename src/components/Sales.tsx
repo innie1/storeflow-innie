@@ -14,7 +14,7 @@ import ContactPickButton from '@/components/ContactPickButton';
 import { playSoldSound, playQuickAddSound } from '@/lib/sound-effects';
 import SaleReceipt from '@/components/SaleReceipt';
 import BarcodeScanner from '@/components/BarcodeScanner';
-import { printReceipt } from '@/lib/print-engine';
+import { printReceipt, receiptTerms } from '@/lib/print-engine';
 import { getSmartDiscounts } from '@/lib/manager-intel';
 import { receiptTradeLine } from '@/lib/business-runtime';
 import {
@@ -519,6 +519,7 @@ export default function Sales({ store, onUpdate, managerSettings, isActive = tru
           paymentMethod: method,
           cashierName: result.sales[0]?.recordedByName || undefined,
           footerMessage: managerSettings.receiptFooterMessage || 'Thank you for your patronage! 🙏',
+          terms: receiptTerms(managerSettings),
           receiptCurrency: managerSettings.receiptCurrency || '₦',
         };
         printReceipt(receiptData, managerSettings.receiptWidth || '58mm', managerSettings.printMethod || 'system').catch(err => {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import ContactPickButton from '@/components/ContactPickButton';
 import { StoreData, ManagerSettings } from '@/types/store';
-import { printReceipt } from '@/lib/print-engine';
+import { printReceipt, receiptTerms } from '@/lib/print-engine';
 import { orderServedBy } from '@/lib/inventory-orders';
 import { receiptTradeLine } from '@/lib/business-runtime';
 import { showToast } from '@/components/Toast';
@@ -135,6 +135,7 @@ export default function OrderReceipt({ store, order, onClose }: OrderReceiptProp
       footerMessage: isCancelled
         ? `CANCELLED BY CUSTOMER${meta?.customer_cancel_reason ? ' — ' + meta.customer_cancel_reason : ''}`
         : (settings.receiptFooterMessage || 'Thank you for your patronage! 🙏'),
+      terms: receiptTerms(settings),
       receiptCurrency: settings.receiptCurrency || '₦',
     };
     printReceipt(receiptData, settings.receiptWidth || '58mm', settings.printMethod || 'system')

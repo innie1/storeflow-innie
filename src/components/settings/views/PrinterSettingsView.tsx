@@ -6,8 +6,14 @@ import { SubPage } from '../ui';
 import type { SettingsState } from '../useSettings';
 
 export default function PrinterSettingsView({ s }: { s: SettingsState }) {
-  const { store, onUpdate, setView } = s;
+  const { store, onUpdate, setView, currentUser } = s;
   const settings = store.managerSettings || DEFAULT_MANAGER_SETTINGS;
+  const isOwner = !currentUser || currentUser.role === 'owner';
+  const save = (changes: Partial<typeof settings>) => {
+    const updated = { ...store, managerSettings: { ...settings, ...changes } };
+    onUpdate(updated);
+    saveStore(updated);
+  };
   const printMethod = settings.printMethod || 'system';
   const setPrintMethod = (method: 'system' | 'bluetooth') => {
     const updated = { ...store, managerSettings: { ...settings, printMethod: method } };
@@ -87,6 +93,25 @@ export default function PrinterSettingsView({ s }: { s: SettingsState }) {
             </button>
           </div>
         )}
+
+        <div className="p-4 rounded-xl bg-card border border-border space-y-3">
+          <h3 className="font-display font-bold text-sm">Receipt Terms</h3>
+          <textarea
+            aria-label="Receipt terms"
+            rows={3}
+            maxLength={240}
+            value={settings.receiptTerms || ''}
+            disabled={!isOwner}
+            onChange={e => save({ receiptTerms: e.target.value.split('\n').slice(0, 3).join('\n') })}
+            placeholder="e.g. Items not collected in 30 days may be given away."
+            className="w-full p-2.5 rounded-lg bg-surface-2 border border-border text-foreground text-sm focus:outline-none focus:border-primary disabled:opacity-60"
+          />
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={!!settings.showReceiptTerms} disabled={!isOwner} onChange={e => save({ showReceiptTerms: e.target.checked })} />
+            Show on receipt
+          </label>
+          <p className="text-[11px] text-muted-foreground leading-normal">Up to 3 short lines, printed at the bottom of every receipt.{isOwner ? '' : ' Only the owner can change these.'}</p>
+        </div>
 
         <div className="p-4 rounded-xl bg-card border border-border space-y-3">
           <h3 className="font-display font-bold text-sm">Paper Size</h3>

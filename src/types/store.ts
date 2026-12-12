@@ -987,6 +987,9 @@ export interface ManagerSettings {
   receiptPhone?: string;
   receiptAddress?: string;
   receiptFooterMessage?: string;
+  /** Up to 3 short lines the owner writes; printed only while showReceiptTerms is on. */
+  receiptTerms?: string;
+  showReceiptTerms?: boolean;
   receiptWidth?: '58mm' | '80mm' | 'standard';
   receiptCurrency?: string;
   receiptWebsite?: string;
