@@ -77,12 +77,12 @@ export function generateAdvice(store: StoreData, orders: any[] = []): AdviceCard
   // Not on a worker's phone, which only holds the money it took itself.
   if (resolveBusinessType(store) === 'laundry' && !store.staffDevice) {
     const flow = laundryFlow(store, flowBundles(store), '30d');
-    if (flow.bundles >= 3 && flow.paidShare < 50) {
+    if (flow.recommendCollection) {
       advice.push({
         id: 'laundry-clothes-not-paid',
         icon: '🧺',
         title: `Only ${flow.paidShare}% of the clothes brought in have been paid for`,
-        detail: `In the last 30 days, ${flow.bundles} bundles worth ₦${Math.round(flow.broughtIn).toLocaleString()} came in, and ₦${Math.round(flow.owedOnThese).toLocaleString()} of that has not been paid yet. ${flow.customersBrought - flow.customersPaid} of the ${flow.customersBrought} customers have not paid anything yet.`,
+        detail: `In the last 30 days, ${flow.bundles} bundles worth ₦${Math.round(flow.charges.total).toLocaleString()} came in, and ₦${Math.round(flow.owedOnThese).toLocaleString()} of that has not been paid yet. ${flow.customersBrought - flow.customersPaid} of the ${flow.customersBrought} customers have not paid anything yet.`,
         priority: 'high',
         action: 'Remind customers whose clothes are ready, and take a deposit at drop-off.',
         goTo: 'laundry-records',

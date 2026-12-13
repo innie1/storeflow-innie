@@ -127,11 +127,12 @@ export function healthScore(store: StoreData, now = Date.now(), money = weeklyMo
     const records = serviceRecords(store);
     let onTime = 0;
     for (const record of records) {
+      if (record.runStatus === 'awaiting_pickup') continue;
       if (record.workflowStage === 'ready') waiting++;
       const due = Date.parse(record.promisedFor || '');
       if (!(due >= money.from && due <= now)) continue;
-      const ready = (record.stageHistory || []).find(step => step.stage === 'ready');
-      const readyAt = Date.parse(ready?.at || (record.workflowStage === 'ready' ? record.stageUpdatedAt || '' : ''));
+      const ready = (record.stageHistory || []).filter(step => step.stage === 'ready').slice(-1)[0];
+      const readyAt = Date.parse(ready?.at || (!record.stageTimeFromOrderEdit && record.workflowStage === 'ready' ? record.stageUpdatedAt || '' : ''));
       if (!Number.isFinite(readyAt) && (record.workflowStage === 'ready' || record.workflowStage === 'collected')) continue;
       scoredJobs++;
       if (readyAt <= due) onTime++;

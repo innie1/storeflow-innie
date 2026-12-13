@@ -28,3 +28,16 @@ export function sumCharges(orders: LaundryCharge[]) {
   }
   return sums;
 }
+
+/** Payments cover the whole invoice, including any run fee. Older invoices may have only one field. */
+export function invoiceAmounts(total: number, invoice?: { paid?: number; balance?: number; writtenOffAmount?: number }) {
+  const valid = (n: unknown) => n != null && Number.isFinite(n) && Number(n) >= 0;
+  const waived = valid(invoice?.writtenOffAmount) ? Math.min(total, Number(invoice?.writtenOffAmount)) : 0;
+  const available = total - waived;
+  const hasPaid = valid(invoice?.paid), hasBalance = valid(invoice?.balance);
+  const unpaid = hasBalance ? Math.min(available, Number(invoice?.balance))
+    : hasPaid ? Math.max(0, available - Number(invoice?.paid)) : 0;
+  const paid = hasPaid ? Math.min(available - unpaid, Number(invoice?.paid))
+    : hasBalance ? available - unpaid : 0;
+  return { paid, unpaid, waived, unknown: Math.max(0, available - unpaid - paid) };
+}

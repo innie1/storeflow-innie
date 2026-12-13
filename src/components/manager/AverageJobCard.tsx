@@ -1,3 +1,4 @@
+import { laundryCharges } from '@/lib/laundry-charges';
 import { useMemo, useState } from 'react';
 import { useShopLaundryVersion } from '@/hooks/use-shop-laundry';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
@@ -32,7 +33,7 @@ export default function AverageJobCard({ store, acceptedJobs, startWith = 'month
     try { bundles = shopLaundryRecords(String(store.accessCode || '')); } catch { /* none readable */ }
     const jobs = acceptedJobs ?? bundles.map(bundle => ({
       at: String(bundle.createdAt || ''),
-      value: Number(bundle.total) || 0,
+      value: laundryCharges(bundle).laundry,
       pieces: Number(bundle.pieceCount) || 0,
     }));
     return withAverageChanges(unit === 'week' ? averageJobByWeek(jobs) : averageJobByMonth(jobs));

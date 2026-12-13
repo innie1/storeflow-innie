@@ -98,10 +98,26 @@ export default function LaundryFlowCard({ store, range, now }: { store: StoreDat
               {PERIOD_WORDS[flow.range]} · {flow.bundles} {flow.bundles === 1 ? 'bundle' : 'bundles'} · {flow.pieces} {flow.pieces === 1 ? 'piece' : 'pieces'}
             </p>
             <div className="grid grid-cols-3 gap-2">
-              <FlowBox label="Brought in" value={naira(flow.broughtIn)} />
-              <FlowBox label={`Paid · ${flow.paidShare}%`} value={naira(flow.paidOnThese)} tone="text-success" />
-              <FlowBox label="Not paid" value={naira(flow.owedOnThese)} tone={flow.owedOnThese > 0 ? 'text-destructive' : undefined} />
+              {flow.unknownBundles || flow.charges.total > flow.broughtIn ? <>
+                <FlowBox label="Laundry work" value={naira(flow.broughtIn)} />
+                <FlowBox label="Paid on verified orders" value={naira(flow.paidOnThese)} tone="text-success" />
+                <FlowBox label="Confirmed unpaid" value={naira(flow.owedOnThese)} />
+              </> : <>
+                <FlowBox label="Brought in" value={naira(flow.broughtIn)} />
+                <FlowBox label={`Paid · ${flow.paidShare}%`} value={naira(flow.paidOnThese)} tone="text-success" />
+                <FlowBox label="Not paid" value={naira(flow.owedOnThese)} tone={flow.owedOnThese > 0 ? 'text-destructive' : undefined} />
+              </>}
             </div>
+            {flow.charges.total > flow.broughtIn && <p className="text-xs">
+              {flow.charges.pickup > 0 && <>Pickup fees {naira(flow.charges.pickup)} · </>}
+              {flow.charges.delivery > 0 && <>Delivery fees {naira(flow.charges.delivery)} · </>}
+              {flow.charges.other > 0 && <>Other fees {naira(flow.charges.other)} · </>}
+              Total charged {naira(flow.charges.total)}
+            </p>}
+            {flow.waived > 0 && <p className="text-xs">Written off · {naira(flow.waived)}</p>}
+            {flow.unknownBundles > 0 && <p className="text-xs text-warning">
+              Payment unknown · {flow.unknownBundles} {flow.unknownBundles === 1 ? 'order' : 'orders'} · {naira(flow.unknownAmount)}
+            </p>}
           </>
         ) : (
           flow.story.slice(0, 1).map(line => <p key={line} className="text-sm text-foreground leading-snug">{line}</p>)

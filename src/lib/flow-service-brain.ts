@@ -173,7 +173,7 @@ export function clothesAndMoney(store: StoreData, range: FlowRange = '30d'): str
   const lines = [...flow.story];
   if (flow.moneyIn > flow.paidOnThese) lines.push(`Money received in that time, older work included: ${money(flow.moneyIn)}.`);
   if (store.staffDevice) lines.push("This phone only knows the money it took itself. The owner's phone has the whole shop's money.");
-  else if (flow.bundles >= 3 && flow.paidShare < 50) lines.push('Getting paid is the thing to work on: remind whoever has clothes ready, and ask for a deposit at drop-off.');
+  else if (flow.recommendCollection) lines.push('Getting paid is the thing to work on: remind whoever has clothes ready, and ask for a deposit at drop-off.');
   return lines.join('\n');
 }
 
@@ -181,7 +181,7 @@ export function clothesAndMoney(store: StoreData, range: FlowRange = '30d'): str
 export function clothesRecommendation(store: StoreData): string | null {
   if (resolveBusinessType(store) !== 'laundry' || store.staffDevice || !store.accessCode) return null;
   const flow = laundryFlow(store, shopLaundryRecords(String(store.accessCode)) as unknown as FlowBundle[], '30d');
-  if (flow.bundles < 3 || flow.paidShare >= 50) return null;
+  if (!flow.recommendCollection) return null;
   return `Get paid for the work you have done: only **${flow.paidShare}%** of the clothes brought in have been paid for, and **${money(flow.owedOnThese)}** is not paid yet. Remind whoever has clothes ready, and ask for a deposit at drop-off.`;
 }
 

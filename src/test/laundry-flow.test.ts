@@ -77,8 +77,8 @@ describe('the two questions stay apart', () => {
 });
 
 describe('what it will not assume', () => {
-  it('reads a bundle with no record of money as not paid', () => {
-    expect(laundryFlow({ sales: [], pendingPayments: [] } as unknown as StoreData, [bundle('x', at(9, 30), 500)], '7d', NOW)).toMatchObject({ nothingPaid: 1, paidShare: 0 });
+  it('keeps missing payment records separate from confirmed unpaid orders', () => {
+    expect(laundryFlow({ sales: [], pendingPayments: [] } as unknown as StoreData, [bundle('x', at(9, 30), 500)], '7d', NOW)).toMatchObject({ nothingPaid: 0, paidShare: 0, unknownAmount: 500, unknownBundles: 1, owedOnThese: 0 });
   });
 
   it('counts a person once, however many bundles they brought', () => {
@@ -124,8 +124,8 @@ describe('where it shows', () => {
     expect(manager).not.toContain('LaundryFlowCard');
     // One chart, two colours, instead of a Clothes in / Money in switch.
     expect(manager).not.toContain("'Clothes in'");
-    expect(manager).toContain('debts.get(`laundry-${bundle.clientRef}`)?.paid');
+    expect(readSource('src/components/manager/MostActivePeriodsCard.tsx')).toContain('invoiceAmounts(total, invoice)');
     expect(readSource('src/components/analytics/BusinessAnalytics.tsx')).toContain('{isLaundry && <LaundryFlowCard store={store} range={range} now={now} />}');
-    expect(readSource('src/lib/manager-intel.ts')).toContain("id: 'laundry-clothes-not-paid'");
+    expect(readSource('src/lib/manager-intel/advice.ts')).toContain("id: 'laundry-clothes-not-paid'");
   });
 });

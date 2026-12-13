@@ -1,4 +1,4 @@
-import { sumCharges } from './laundry-charges';
+import { sumCharges, invoiceAmounts } from './laundry-charges';
 /**
  * A laundry's week, or its month, against the one before.
  *
@@ -245,14 +245,10 @@ export function periodReport(
   const people = new Set<string>();
   for (const bundle of these.inside) {
     const total = Math.max(0, Number(bundle.total) || 0);
-    const balance = invoices.get(`laundry-${bundle.clientRef}`)?.balance;
-    if (balance != null && Number.isFinite(Number(balance))) {
-      const due = Math.min(total, Math.max(0, Number(balance)));
-      owed += due;
-      paid += total - due;
-    } else if (total > 0) {
-      unknownPaymentBundles += 1;
-    }
+    const amounts = invoiceAmounts(total, invoices.get(`laundry-${bundle.clientRef}`));
+    paid += amounts.paid;
+    owed += amounts.unpaid;
+    if (amounts.unknown > 0) unknownPaymentBundles++;
 
     people.add(String(bundle.customerId || bundle.customerPhone || bundle.customerName || bundle.clientRef).trim().toLowerCase());
   }

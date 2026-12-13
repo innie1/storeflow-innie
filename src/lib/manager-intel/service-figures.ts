@@ -1,3 +1,4 @@
+import { invoiceAmounts, laundryCharges } from '../laundry-charges';
 /**
  * Four questions a laundry's money figures cannot answer on their own:
  *
@@ -27,6 +28,9 @@ export interface ServiceBundle {
   clientRef: string;
   createdAt: string | number;
   total?: number;
+  deliveryFee?: number;
+  runStatus?: string;
+  stageTimeFromOrderEdit?: boolean;
   pieceCount?: number;
   promisedFor?: string;
   workflowStage?: string;
@@ -47,11 +51,12 @@ function lastStep(bundle: ServiceBundle, stage: string): number {
   const moves = (bundle.stageHistory || []).filter(step => step?.stage === stage).map(step => timeOf(step.at)).filter(at => at > 0);
   if (moves.length) return Math.max(...moves);
   // A bundle from before moves were kept: its last change, if it is at that stage now.
-  return bundle.workflowStage === stage ? timeOf(bundle.stageUpdatedAt) : 0;
+  return !bundle.stageTimeFromOrderEdit && bundle.workflowStage === stage ? timeOf(bundle.stageUpdatedAt) : 0;
 }
 
 /** When the bundle was finished: moved to Ready, or straight to Collected. */
 export function finishedAt(bundle: ServiceBundle): number {
+  if (bundle.runStatus === 'awaiting_pickup') return 0;
   const ready = lastStep(bundle, 'ready');
   if (ready) return ready;
   return lastStep(bundle, 'collected');
@@ -153,7 +158,7 @@ export function serviceSpeed(bundles: ServiceBundle[], days: number = 30, now: n
   const lateNow = bundles
     .filter(bundle => {
       const due = timeOf(bundle.promisedFor);
-      return due && due < now && !finishedAt(bundle) && bundle.workflowStage !== 'collected';
+      return due && due < now && !finishedAt(bundle) && bundle.runStatus !== 'awaiting_pickup' && !['ready','collected'].includes(bundle.workflowStage || '');
     })
     .map(bundle => ({
       clientRef: bundle.clientRef,
@@ -314,7 +319,7 @@ export function busiestDays(bundles: ServiceBundle[], weeks: number = 8, now: nu
     if (at < start.getTime() || at >= today.getTime()) continue;
     const row = rows[slot(at)];
     row.bundles += 1;
-    row.value += Math.max(0, Number(bundle.total) || 0);
+    row.value += laundryCharges(bundle).laundry;
   }
   for (const row of rows) {
     row.averageBundles = row.days ? row.bundles / row.days : 0;
@@ -377,8 +382,8 @@ export function topCustomers(
   for (const bundle of bundles) {
     const at = timeOf(bundle.createdAt);
     if (!at || at < from || at > now) continue;
-    const value = Math.max(0, Number(bundle.total) || 0);
-    const paid = Math.min(value, Math.max(0, Number(debts.get(`laundry-${bundle.clientRef}`)?.paid) || 0));
+    const value = laundryCharges(bundle).laundry;
+    const { paid, unpaid } = invoiceAmounts(laundryCharges(bundle).total, debts.get('laundry-' + bundle.clientRef));
     const key = customerOf(bundle);
     const row = people.get(key) || {
       key, name: String(bundle.customerName || 'A customer').trim() || 'A customer', phone: String(bundle.customerPhone || ''),
@@ -387,7 +392,7 @@ export function topCustomers(
     row.visits += 1;
     row.value += value;
     row.paid += paid;
-    row.owed += value - paid;
+    row.owed += unpaid;
     if (at > row.lastAt) {
       row.lastAt = at;
       if (bundle.customerName) row.name = String(bundle.customerName).trim();

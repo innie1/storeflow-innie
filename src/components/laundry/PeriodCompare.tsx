@@ -308,10 +308,10 @@ export default function PeriodCompare({ store, now: at }: { store: StoreData; no
           <summary className="cursor-pointer py-3 font-bold">Order value <span className="float-right">{naira(charges.total)} ›</span></summary>
           <dl className="grid grid-cols-[1fr_auto] gap-2 pb-3 [&>dd]:text-right [&>dd]:tabular-nums">
             <dt>Laundry work</dt><dd>{charges.invalid ? 'Check fees' : naira(charges.laundry)}</dd>
-            <dt>Pickup fees</dt><dd>{naira(charges.pickup)}</dd>
-            <dt>Delivery fees</dt><dd>{naira(charges.delivery)}</dd>
+            {charges.pickup > 0 && <><dt>Pickup fees</dt><dd>{naira(charges.pickup)}</dd></>}
+            {charges.delivery > 0 && <><dt>Delivery fees</dt><dd>{naira(charges.delivery)}</dd></>}
             {charges.other > 0 && <><dt>Fee type unknown</dt><dd>{naira(charges.other)}</dd></>}
-            <dt className="font-bold">Total charged</dt><dd>{naira(charges.total)}</dd>
+            {charges.total > charges.laundry && <><dt className="font-bold">Total charged</dt><dd>{naira(charges.total)}</dd></>}
           </dl>
         </details>}
         <LaundryActivity store={store} code={store.accessCode} bundles={bundles} from={start} to={Math.min(report.end, now + 1)} dates={report.dates} />

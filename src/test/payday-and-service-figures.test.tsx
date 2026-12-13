@@ -233,7 +233,7 @@ describe('top customers', () => {
       90, 2, now,
     );
     expect(data.list.map(row => row.name)).toEqual(['Ada', 'Musa']);
-    expect(data.list[0]).toMatchObject({ visits: 2, value: 10_000, paid: 1_000, owed: 9_000, share: 50 });
+    expect(data.list[0]).toMatchObject({ visits: 2, value: 10_000, paid: 1_000, owed: 3_000, share: 50 });
     expect(data.topShare).toBe(75);
     expect(data.everyone).toBe(3);
   });

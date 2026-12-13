@@ -1,3 +1,4 @@
+import { laundryCharges } from '@/lib/laundry-charges';
 import { debtAges, lateOrders, monthlyPieceProfit, workInProgress } from '@/lib/laundry-analysis-details';
 import { DebtDetails, LateDetails, ProfitDetails, StageDetails } from './LaundryDetails';
 import { useAnalysisClock } from '@/hooks/use-analysis-clock';
@@ -90,7 +91,7 @@ function walkInOrders(store: StoreData): AnyRecord[] {
     // The customer's own id first: one customer, one id, however many
     // numbers or spellings their bundles carry.
     customer_id: record.customerId || record.customerPhone || record.customerName,
-    total: Number(record.total) || 0,
+    total: laundryCharges(record).laundry,
     // A bundle handed back is this trade's completed order.
     status: record.workflowStage === 'collected' ? 'collected' : String(record.workflowStage || 'received'),
     created_at: record.createdAt,

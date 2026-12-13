@@ -22,7 +22,9 @@ const shop = (extra: object = {}) => ({
   accessCode: CODE, storeName: 'Washlie', storeType: 'laundry', businessType: 'laundry', products: [], customers: [], expenses: [], restocks: [],
   simpleOnboarding: { complete: true }, createdAt: hoursAgo(24 * 90), managerSettings: {},
   sales: [{ id: 's1', date: hoursAgo(2), total: 4000, profit: 4000, productId: 'x', productName: 'x', quantity: 1, unitPrice: 4000 }],
-  pendingPayments: [{ id: 'laundry-a', paid: 4000, balance: 0, total: 4000, status: 'paid', items: [], customerName: 'C a', createdAt: hoursAgo(30) }],
+  pendingPayments: [{ id: 'laundry-a', paid: 4000, balance: 0, total: 4000, status: 'paid', items: [], customerName: 'C a', createdAt: hoursAgo(30) },
+    ...['b','c','d','e','f'].map((ref,i) => ({id:'laundry-'+ref,paid:0,balance:[4500,5000,4000,1200,3000][i],
+      total:[4500,5000,4000,1200,3000][i],status:'pending',items:[],customerName:'C '+ref,createdAt:hoursAgo(30)}))],
   ...extra,
 }) as unknown as StoreData;
 const workerPhone = { staffDevice: { requestId: 'r', storeRef: 'S', staffId: 's' } };
@@ -92,6 +94,8 @@ describe('what Flow has learned', () => {
     const many = Array.from({ length: 12 }, (_, i) => record(`m${i}`, 1000, 30 + i));
     localStorage.setItem(laundryLocalStorageKey(CODE), JSON.stringify(many));
     const paid = { pendingPayments: [{ id: 'laundry-m0', paid: 3000, balance: 0, total: 3000, status: 'paid', items: [], customerName: 'x', createdAt: hoursAgo(30) }] };
+    paid.pendingPayments.push(...many.slice(1).map(r => ({...paid.pendingPayments[0],id:'laundry-'+r.clientRef,
+      total:1000,paid:0,balance:1000,status:'pending'})));
     const facts = shopProfile(shop(paid)).facts.map(fact => fact.text).join(' ');
     expect(facts).toContain('Customers have paid 8% of the work brought in');
     expect(shopProfile(shop({ ...paid, ...workerPhone })).facts.map(fact => fact.text).join(' ')).not.toContain('Customers have paid');
@@ -146,4 +150,12 @@ describe('what Flow tells the owner', () => {
     localStorage.clear();
     expect(note(shop())).toBeUndefined();
   });
+});
+
+it('does not advise chasing money when payment records are missing',()=>{
+  const store=shop({pendingPayments:[]});
+  expect(generateAdvice(store).some(item=>item.id==='laundry-clothes-not-paid')).toBe(false);
+  expect(clothesAndMoney(store)).toContain('Payment unknown ₦21,700');
+  expect(clothesAndMoney(store)).not.toContain('Getting paid is the thing');
+  expect(generateNotifications(store).find(item=>item.id.startsWith('laundry-flow-'))?.tone).toBe('info');
 });

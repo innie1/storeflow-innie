@@ -138,3 +138,17 @@ describe('the Flow page', () => {
     expect(screen.getByRole('button', { name: /3 bundles, ₦1,500 paid, ₦0 not paid, ₦3,000 payment unknown/ })).toBeTruthy();
   });
 });
+
+it('shows unknown payments separately and hides fees until a charge is recorded',()=>{
+  const page=render(<LaundryFlowCard store={shop()} range="all"/>);
+  expect(screen.getByText(/Payment unknown · 2 orders · ₦9,500/)).toBeTruthy();
+  expect(screen.getByText('Confirmed unpaid').parentElement?.textContent).toContain('₦0');
+  expect(screen.queryByText(/Delivery fees|Pickup fees|Total charged/)).toBeNull();
+  page.unmount();
+  localStorage.setItem(laundryLocalStorageKey(CODE),JSON.stringify([
+    {...record('a',4000,1),fulfillment:'delivery',deliveryFee:500}]));
+  render(<LaundryFlowCard store={shop()} range="all"/>);
+  expect(screen.getByText(/Delivery fees ₦500/).textContent).toContain('Total charged ₦4,000');
+  expect(screen.queryByText(/Pickup fees/)).toBeNull();
+  expect(screen.getByText('Laundry work').parentElement?.textContent).toContain('₦3,500');
+});

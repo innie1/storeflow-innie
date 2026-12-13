@@ -1,10 +1,10 @@
 import type { PeriodBundle } from './period-report';
 import { mergeLaundryPickups, readLaundryPickups, pickupPieces } from './laundry-pickup';
 
-export function collectionTime(bundle: Pick<PeriodBundle, 'workflowStage' | 'stageHistory' | 'stageUpdatedAt'>): number {
+export function collectionTime(bundle: Pick<PeriodBundle, 'workflowStage' | 'stageHistory' | 'stageUpdatedAt' | 'stageTimeFromOrderEdit'>): number {
   if (bundle.workflowStage !== 'collected') return NaN;
   const history = (bundle.stageHistory || []).filter(step => step.stage === 'collected').map(step => Date.parse(step.at)).filter(Number.isFinite);
-  return history.length ? Math.max(...history) : Date.parse(bundle.stageUpdatedAt || '');
+  return history.length ? Math.max(...history) : bundle.stageTimeFromOrderEdit ? NaN : Date.parse(bundle.stageUpdatedAt || '');
 }
 
 export interface HandoverVisit {

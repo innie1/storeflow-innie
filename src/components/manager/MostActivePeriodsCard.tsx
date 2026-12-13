@@ -1,3 +1,4 @@
+import { invoiceAmounts } from '@/lib/laundry-charges';
 import { useState, useMemo, type MouseEvent } from 'react';
 import { useShopLaundryVersion } from '@/hooks/use-shop-laundry';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
@@ -56,18 +57,11 @@ export default function MostActivePeriodsCard({ store }: { store: StoreData }) {
     }
     let bundles: ReturnType<typeof shopLaundryRecords> = [];
     try { bundles = shopLaundryRecords(String(store.accessCode || '')); } catch { /* nothing readable: an empty graph */ }
-    // The same rule as Clothes and money: paid is what the bundle's own
-    // payment record says, and no record means nothing paid.
     const debts = new Map((store.pendingPayments || []).map(entry => [entry.id, entry]));
     const items = bundles.map(bundle => {
       const total = Math.max(0, Number(bundle.total) || 0);
       const invoice = debts.get('laundry-' + bundle.clientRef);
-      const known = invoice?.balance != null && Number.isFinite(Number(invoice.balance));
-      const unpaid = known ? Math.max(0, Math.min(total, Number(invoice.balance))) : 0;
-      const paid = known ? Math.min(total - unpaid, Math.max(0, Number(invoice.paid) || 0)) : 0;
-      const waived = known ? Math.min(total - paid - unpaid, Math.max(0, Number(invoice.writtenOffAmount) || 0)) : 0;
-      return { at: bundle.createdAt, paid, unpaid, waived, unknown: total - paid - unpaid - waived };
-
+      return { at: bundle.createdAt, ...invoiceAmounts(total, invoice) };
     });
     return busyTimes(items, range, interval, now);
   }, [store, range, interval, isLaundry, laundryVersion, now]);

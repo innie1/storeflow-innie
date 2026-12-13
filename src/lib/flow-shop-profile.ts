@@ -1,3 +1,6 @@
+import { laundryCharges } from './laundry-charges';
+import { collectionTime } from './laundry-handover-report';
+import { finishedAt } from './manager-intel/service-figures';
 import type { StoreData } from '@/types/store';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { laundryFlow, type FlowBundle } from '@/lib/laundry-flow';
@@ -91,7 +94,7 @@ export function shopProfile(store: StoreData): ShopProfile {
   }
 
   // ── What a job is usually worth ──────────────────────────────────────
-  const totals = records.map(record => Number(record.total) || 0).filter(total => total > 0);
+  const totals = records.map(record => laundryCharges(record).laundry).filter(total => total > 0);
   if (totals.length >= MIN_EVIDENCE) {
     facts.push({
       text: `A typical job here is ${money(median(totals))}.`,
@@ -103,9 +106,9 @@ export function shopProfile(store: StoreData): ShopProfile {
   // Not on a worker's phone, which only holds the money it took itself.
   if (!store.staffDevice) {
     const flow = laundryFlow(store, records as unknown as FlowBundle[], 'all');
-    if (flow.broughtIn > 0) {
+    if (flow.broughtIn > 0 && !flow.unknownBundles && !flow.waived) {
       facts.push({
-        text: `Customers have paid ${flow.paidShare}% of the work brought in: ${money(flow.paidOnThese)} of ${money(flow.broughtIn)}. ${flow.customersPaid} of ${flow.customersBrought} customers have paid something.`,
+        text: `Customers have paid ${flow.paidShare}% of the work brought in: ${money(flow.paidOnThese)} of ${money(flow.charges.total)}. ${flow.customersPaid} of ${flow.customersBrought} customers have paid something.`,
         evidence: flow.bundles,
       });
     }
@@ -113,10 +116,10 @@ export function shopProfile(store: StoreData): ShopProfile {
 
   // ── How long work actually takes ─────────────────────────────────────
   const turnarounds = records
-    .filter(record => record.workflowStage === 'collected' && record.stageUpdatedAt)
+    .filter(record => Number.isFinite(collectionTime(record)))
     .map(record => {
       const inAt = new Date(record.createdAt).getTime();
-      const outAt = new Date(record.stageUpdatedAt as string).getTime();
+      const outAt = collectionTime(record);
       return Number.isFinite(inAt) && Number.isFinite(outAt) ? (outAt - inAt) / 86_400_000 : NaN;
     })
     .filter(days => Number.isFinite(days) && days >= 0);
@@ -160,16 +163,13 @@ export function shopProfile(store: StoreData): ShopProfile {
   }
 
   // ── Whether promises are kept ────────────────────────────────────────
-  const promised = records.filter(record => record.promisedFor);
+  const promised = records.filter(record => {
+    if (record.runStatus === 'awaiting_pickup' || !Number.isFinite(Date.parse(record.promisedFor || ''))) return false;
+    if (finishedAt(record)) return true;
+    return record.workflowStage !== 'collected' && record.workflowStage !== 'ready' && Date.parse(record.promisedFor!) < Date.now();
+  });
   if (promised.length >= MIN_EVIDENCE) {
-    const late = promised.filter(record => {
-      const due = new Date(record.promisedFor as string).getTime();
-      if (!Number.isFinite(due)) return false;
-      const handedBack = record.workflowStage === 'collected' && record.stageUpdatedAt
-        ? new Date(record.stageUpdatedAt).getTime()
-        : Date.now();
-      return handedBack > due;
-    }).length;
+    const late = promised.filter(record => (finishedAt(record) || Date.now()) > Date.parse(record.promisedFor!)).length;
     const share = Math.round((late / promised.length) * 100);
     facts.push({
       text: late === 0

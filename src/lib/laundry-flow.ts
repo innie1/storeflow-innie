@@ -1,3 +1,4 @@
+import { invoiceAmounts, laundryCharges, sumCharges } from './laundry-charges';
 import type { StoreData } from '@/types/store';
 import { dayKey } from '@/lib/day-records';
 
@@ -22,6 +23,8 @@ import { dayKey } from '@/lib/day-records';
 export type FlowRange = '7d' | '30d' | 'week' | 'month' | 'all';
 
 export interface FlowBundle {
+  fulfillment?: string;
+  deliveryFee?: number;
   clientRef: string;
   createdAt: string;
   total: number;
@@ -55,8 +58,13 @@ export interface LaundryFlow {
   /** Paid so far on the bundles brought in during this stretch. */
   paidOnThese: number;
   owedOnThese: number;
+  unknownAmount: number;
+  unknownBundles: number;
+  waived: number;
+  charges: ReturnType<typeof sumCharges>;
   /** Of what these bundles are priced at, how much is paid, 0-100. */
   paidShare: number;
+  recommendCollection: boolean;
   paidInFull: number;
   partPaid: number;
   nothingPaid: number;
@@ -126,6 +134,17 @@ function tellStory(flow: Omit<LaundryFlow, 'story'>): string[] {
       : `None of that has been paid yet, so ${naira(flow.owedOnThese)} is waiting to be paid.`,
     `${flow.customersPaid} of the ${plural(flow.customersBrought, 'customer')} who brought clothes ${flow.customersPaid === 1 ? 'has' : 'have'} paid something.`,
   ];
+  if (flow.unknownBundles || flow.waived || flow.charges.total > flow.broughtIn) {
+    const lines = [];
+    if (flow.charges.pickup) lines.push('Pickup fees ' + naira(flow.charges.pickup));
+    if (flow.charges.delivery) lines.push('Delivery fees ' + naira(flow.charges.delivery));
+    if (flow.charges.other) lines.push('Other fees ' + naira(flow.charges.other));
+    if (lines.length) lines.push('Total charged ' + naira(flow.charges.total));
+    lines.push('Confirmed paid ' + naira(flow.paidOnThese), 'Confirmed unpaid ' + naira(flow.owedOnThese));
+    if (flow.waived) lines.push('Written off ' + naira(flow.waived));
+    if (flow.unknownBundles) lines.push('Payment unknown ' + naira(flow.unknownAmount));
+    story[1] = lines.join(' · ');
+  }
   if (flow.busiestWeekday) story.push(`Clothes come in most on ${flow.busiestWeekday.name}: ${plural(flow.busiestWeekday.bundles, 'bundle')}.`);
   return story;
 }
@@ -183,26 +202,33 @@ export function laundryFlow(
     return at >= from && at <= now && at < until;
   });
 
+  const charges = sumCharges(inRange);
+  let unknownAmount = 0, unknownBundles = 0, owedOnThese = 0, waived = 0;
   let pieces = 0, broughtIn = 0, paidOnThese = 0, paidInFull = 0, partPaid = 0, nothingPaid = 0, collected = 0;
   const brought = new Set<string>();
   const paying = new Set<string>();
   for (const bundle of inRange) {
     const total = Math.max(0, Number(bundle.total) || 0);
     const count = Number(bundle.pieceCount) || 0;
-    // No record of a debt means no record of any money: never assumed paid.
-    const paid = Math.min(total, Math.max(0, Number(debts.get(`laundry-${bundle.clientRef}`)?.paid) || 0));
+    const { laundry } = laundryCharges(bundle);
+    const payment = invoiceAmounts(total, debts.get('laundry-' + bundle.clientRef));
+    const { paid, unpaid, unknown } = payment;
     pieces += count;
-    broughtIn += total;
+    broughtIn += laundry;
     paidOnThese += paid;
-    if (paid <= 0) nothingPaid += 1;
-    else if (paid >= total) paidInFull += 1;
-    else partPaid += 1;
+    owedOnThese += unpaid;
+    unknownAmount += unknown;
+    waived += payment.waived;
+    if (unknown > 0) unknownBundles += 1;
+    else if (paid <= 0 && unpaid > 0) nothingPaid += 1;
+    else if (paid >= total && total > 0) paidInFull += 1;
+    else if (paid > 0) partPaid += 1;
     if (bundle.workflowStage === 'collected') collected += 1;
     brought.add(customerOf(bundle));
     if (paid > 0) paying.add(customerOf(bundle));
     const point = pointAt(timeOf(bundle.createdAt));
     if (point) {
-      point.broughtIn += total;
+      point.broughtIn += laundry;
       point.bundles += 1;
       point.pieces += count;
     }
@@ -217,8 +243,9 @@ export function laundryFlow(
     broughtIn,
     moneyIn,
     paidOnThese,
-    owedOnThese: Math.max(0, broughtIn - paidOnThese),
-    paidShare: percent(paidOnThese, broughtIn),
+    owedOnThese, unknownAmount, unknownBundles, waived, charges,
+    paidShare: percent(paidOnThese, paidOnThese + owedOnThese),
+    recommendCollection: inRange.length >= 3 && !unknownBundles && !waived && owedOnThese > paidOnThese,
     paidInFull,
     partPaid,
     nothingPaid,

@@ -15,6 +15,7 @@ export function lateOrders(bundles: Bundle[], from: number, now: number) {
   const overdue: LateOrder[] = [];
   const finished: LateOrder[] = [];
   for (const b of bundles) {
+    if (b.runStatus === 'awaiting_pickup') continue;
     const due = Date.parse(b.promisedFor || '');
     if (!(due > 0 && due < now)) continue;
     const end = finishedAt(b);
@@ -90,6 +91,7 @@ export function workInProgress(records: LocalLaundryRecord[], now: number) {
     .map(stage => ({ ...stage, pieces: 0, rows: [] as StageRow[] }));
   let total = 0;
   for (const b of records) {
+    if (b.runStatus === 'awaiting_pickup') continue;
     const stage = b.workflowStage || 'received';
     const group = groups.find(g => g.id === stage);
     const created = Date.parse(b.createdAt);
@@ -101,7 +103,9 @@ export function workInProgress(records: LocalLaundryRecord[], now: number) {
     const times = (b.stageHistory || []).filter(step => step.stage === stage).map(step => Date.parse(step.at));
     const last = Math.max(...times.filter(Number.isFinite));
     const stageTime = b.stageTimeFromOrderEdit ? NaN : Date.parse(b.stageUpdatedAt || '');
-    const entered = Number.isFinite(last) ? last : Number.isFinite(stageTime) ? stageTime
+    const pickupTime = Date.parse(b.runEvents?.find(event => event.status === 'picked_up')?.at || '');
+    const entered = stage === 'received' && b.fulfillment === 'pickup' ? pickupTime
+      : Number.isFinite(last) ? last : Number.isFinite(stageTime) ? stageTime
       : stage === 'received' && created > 0 ? created : NaN;
     const minutes = entered <= now && !(entered < created) ? Math.floor((now - entered) / 60000) : null;
     group.rows.push({ id: b.clientRef, name: reference(b) + ' · ' + (b.customerName || 'Customer'), pieces, minutes });

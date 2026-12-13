@@ -1,3 +1,5 @@
+import { serviceSpeed, topCustomers } from '@/lib/manager-intel/service-figures';
+import { collectionTime } from '@/lib/laundry-handover-report';
 import { reconcileClothes } from '@/lib/clothes-reconciliation';
 import { repeatWorkCost } from '@/lib/repeat-work-cost';
 import { queueLaundryIssue, type LaundryIssue } from '@/lib/laundry-issues';
@@ -349,4 +351,37 @@ it('keeps an unclassified fee separate and withholds profit if the fee exceeds t
   expect(sumCharges([{total:2500,deliveryFee:500}])).toMatchObject({laundry:2000,other:500,total:2500});
   records.push({...order('bad','Ada','2026-12-08'),deliveryFee:1500});
   expect(monthlyPieceProfit(shop(),records,+now).reason).toContain('Check pickup or delivery fees');
+});
+
+it.each([['walk_in',undefined],['delivery',0],['delivery',500],['pickup',500]] as const)(
+  'shows only charged fees for %s with fee %s', (fulfillment,deliveryFee)=>{
+    records.push({...order('fee','Ada','2026-12-08'),fulfillment,deliveryFee});
+    render(<PeriodCompare store={shop()}/>);
+    fireEvent.click(screen.getByText('Order value'));
+    expect(!!screen.queryByText('Delivery fees')).toBe(fulfillment==='delivery' && !!deliveryFee);
+    expect(!!screen.queryByText('Pickup fees')).toBe(fulfillment==='pickup' && !!deliveryFee);
+    expect(!!screen.queryByText('Total charged')).toBe(!!deliveryFee);
+    expect(screen.getByText('Laundry work').nextElementSibling?.textContent).toBe(deliveryFee ? '₦500' : '₦1,000');
+  });
+
+it('ranks laundry work without fees, keeping the full invoice balance separate',()=>{
+  const store=shop();
+  records.push({...order('a','Ada','2026-12-08'),total:3000,deliveryFee:2500},order('b','Ben','2026-12-09'));
+  store.pendingPayments=[{id:'laundry-a',balance:2000,paid:1000} as any];
+  expect(topCustomers(store,records,30,5,+now).list).toMatchObject([
+    {name:'Ben',value:1000,owed:0},{name:'Ada',value:500,paid:1000,owed:2000}]);
+});
+
+it('excludes uncollected pickups and cloud edits from processing times',()=>{
+  const due='2026-12-09T10:00:00';
+  const edited={...order('edit','Ada','2026-12-08'),promisedFor:due,stageTimeFromOrderEdit:true,
+    workflowStage:'collected',stageUpdatedAt:'2026-12-10T09:00:00'};
+  records.push(edited,{...edited,workflowStage:'ready',clientRef:'ready'},
+    {...order('wait','Ben','2026-12-08'),runStatus:'awaiting_pickup',promisedFor:due},
+    {...order('here','Sam','2026-12-08'),fulfillment:'pickup',runStatus:'picked_up',
+      runEvents:[{status:'picked_up',at:'2026-12-10T11:00:00'}]});
+  expect(workInProgress(records,+now)).toMatchObject({total:1,groups:[{rows:[{minutes:60}]}]});
+  expect(serviceSpeed(records,30,+now)).toMatchObject({now:{finished:0},lateNow:[]});
+  expect(collectionTime(edited)).toBeNaN();
+  expect(collectionTime({...edited,stageHistory:[{stage:'collected',at:due}]})).toBe(Date.parse(due));
 });
