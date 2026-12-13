@@ -114,3 +114,52 @@ it('keeps declined, cancelled and pending requests out of the accepted average a
   fireEvent.click(screen.getByText('Average job'));
   expect(document.querySelector('[data-average-job]')?.textContent).toContain('₦2,000');
 });
+
+it('separates overdue work from late finishes and names only the recorded ready worker', () => {
+  records.push({...order('a','Ada','2026-12-01'),tagCode:'A104',promisedFor:'2026-12-10T10:00:00'},
+    {...order('b','Sam','2026-12-09'),tagCode:'B207',promisedFor:'2026-12-10T09:00:00',workflowStage:'collected',
+      stageHistory:[{stage:'ready',at:'2026-12-10T10:00:00',by:'Joy'},{stage:'collected',at:'2026-12-10T11:00:00',by:'Ben'}]},
+    {...order('c','Old','2026-12-01'),workflowStage:'ready',stageUpdatedAt:'2026-12-03',promisedFor:'2026-12-02'});
+  render(<BusinessAnalytics store={shop()}/>);
+  fireEvent.click(screen.getByRole('button',{name:'This week'}));
+  fireEvent.click(screen.getByText('Ready on time'));
+  expect(screen.getByText('A104 · Ada').parentElement?.textContent).toContain('2 hours late');
+  expect(screen.getByText('B207 · Sam').parentElement?.textContent).toContain('Marked ready by Joy');
+  expect(screen.queryByText('c · Old')).toBeNull();
+});
+
+it('ages remaining balances by payment day, keeping held work and paid invoices out', () => {
+  const store=shop();
+  records.push(order('held','Held','2026-12-01'),{...order('old','Old','2026-12-01'),workflowStage:'collected'});
+  store.pendingPayments=['2026-12-03','2026-12-02','2026-11-10','2026-11-09','2026-12-10',undefined].map((payBy,i)=>({
+    id:i===5?'laundry-old':'p'+i,customerName:'Person '+i,payBy,dueDate:'2026-11-01',balance:1000,paid:500,total:1500,status:'pending',events:[]
+  })) as any;
+  store.pendingPayments.push({...store.pendingPayments[0],id:'laundry-held',balance:700},
+    {...store.pendingPayments[0],id:'paid',status:'paid'});
+  render(<BusinessAnalytics store={store}/>);
+  fireEvent.click(screen.getByText('Money owed'));
+  expect(screen.getByText('₦6,000',{selector:'strong'})).toBeTruthy();
+  expect(screen.getByText(/₦700 due on collection/)).toBeTruthy();
+  const rows=Array.from(document.querySelectorAll('details')).filter(el=>el.querySelector('summary')?.textContent?.includes('₦'));
+  expect(rows.map(el=>el.querySelector('summary strong')?.textContent)).toEqual(['₦1,000','₦2,000','₦1,000','₦1,000','₦1,000']);
+  fireEvent.click(rows[4].querySelector('summary')!);
+  expect(rows[4].textContent).toContain('Person 5');
+});
+
+it.each([[15000,'₦350'],[55000,'−₦50']])('traces this month’s profit including %i in costs', (amount,expected) => {
+  const store=shop();
+  records.push({...order('a','Ada','2026-12-02'),serviceName:'Iron only',pieceCount:100,total:50000},
+    order('old','Ben','2026-11-30'),order('future','Joy','2026-12-11'));
+  store.expenses=[{id:'u',date:'2026-12-03',category:'Utilities',amount,note:'Light'} as any];
+  render(<BusinessAnalytics store={store}/>);
+  fireEvent.click(screen.getByText('Profit per piece'));
+  expect(screen.getByText('This month · '+expected+' estimated')).toBeTruthy();
+  expect(screen.getByText(/÷ 100/).textContent).toContain(expected+' per piece');
+});
+
+it('does not turn a soap guess alone into profit', () => {
+  records.push({...order('a','Ada','2026-12-02'),pieceCount:100,total:50000});
+  render(<BusinessAnalytics store={shop()}/>);
+  fireEvent.click(screen.getByText('Profit per piece'));
+  expect(screen.getByText(/Record running costs/)).toBeTruthy();
+});

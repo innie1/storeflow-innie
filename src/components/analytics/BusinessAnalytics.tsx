@@ -1,3 +1,5 @@
+import { debtAges, lateOrders, monthlyPieceProfit } from '@/lib/laundry-analysis-details';
+import { DebtDetails, LateDetails, ProfitDetails } from './LaundryDetails';
 import { useAnalysisClock } from '@/hooks/use-analysis-clock';
 import { collectionTime } from '@/lib/period-report';
 import { useEffect, useMemo, useState } from 'react';
@@ -113,6 +115,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
   const [days, setDays] = useState<DayRecord[]>(() => getDayHistory(String(store.accessCode || '')));
   const [pickedDay, setPickedDay] = useState('');
   // The Average job figure opens its weeks and months; it used to do nothing when tapped.
+  const [detail, setDetail] = useState<'owed' | 'profit' | null>(null);
   const [showPickup, setShowPickup] = useState(false);
   const [showAverage, setShowAverage] = useState(false);
   // Ready on time and New customers open what is behind them the same way.
@@ -283,8 +286,15 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
       customers.set(key, { name: bundle.customerName || 'Customer', first: Math.min(previous?.first ?? at, at), last: Math.max(previous?.last ?? at, at) });
     }
     const active = [...customers.values()].filter(c => c.last >= from);
-    return { speed: speedWindow(bundles, from, now + 1), fresh: active.filter(c => c.first >= from), returning: active.filter(c => c.first < from) };
+    return { bundles, from, speed: speedWindow(bundles, from, now + 1), fresh: active.filter(c => c.first >= from), returning: active.filter(c => c.first < from) };
   }, [store, isLaundry, laundryVersion, range, now]);
+
+  const figures = useMemo(() => {
+    if (!service) return null;
+    try {
+      return { owed: debtAges(store, service.bundles, now), profit: monthlyPieceProfit(store, service.bundles, now) };
+    } catch { return null; } // Keep the rest of Analysis usable if local records cannot be read.
+  }, [service, store, now]);
 
   const isService = isServiceFirstBusiness(store);
   // Said on every figure measured over time, so no number is read as a different stretch.
@@ -334,7 +344,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
         icon: Clock,
         period: service.speed.promised > 0 ? `${period} · ${service.speed.onTime} of ${service.speed.promised}` : period + ' · no measured deadlines',
         onOpen: () => setSheet('speed'),
-        openLabel: 'See how fast',
+        openLabel: 'See late orders',
       },
       {
         label: 'New customers',
@@ -346,6 +356,12 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
       },
     ] as Card[] : []),
     // A balance, not a flow: what is owed right now, whichever stretch is chosen.
+    ...(figures ? [
+      { label: 'Money owed', value: money(figures.owed.total), icon: UserRound, period: 'Right now',
+        onOpen: () => setDetail('owed'), openLabel: 'See by due date' },
+      { label: 'Profit per piece', value: figures.profit.perPiece == null ? '—' : money(figures.profit.perPiece),
+        icon: BarChart3, period: 'This month · estimated', onOpen: () => setDetail('profit'), openLabel: 'See calculation' },
+    ] : []),
     { label: 'Still owed', value: money(analytics.outstanding), icon: UserRound, period: 'Right now' },
   ];
 
@@ -457,6 +473,9 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
         })}
       </div>
 
+      {figures && detail && <IssueSheet title={detail === 'owed' ? 'Money owed' : 'Profit per piece'} onClose={() => setDetail(null)}>
+        {detail === 'owed' ? <DebtDetails data={figures.owed} /> : <ProfitDetails data={figures.profit} />}
+      </IssueSheet>}
       {showPickup && pickup && <IssueSheet title="Waiting to be collected" onClose={() => setShowPickup(false)}>
         {!pickup.count && <p>No orders waiting for pickup.</p>}
         {pickup.list.map(bundle => <article key={bundle.clientRef} className="rounded-xl border border-border bg-surface-2 p-4 space-y-2">
@@ -489,7 +508,9 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
             </div>
             {service && (sheet === 'speed' ? <section><h3>Ready on time · {period}</h3>
               <p>{service.speed.onTime} on time · {service.speed.late} late</p><p>{service.speed.finished - service.speed.promised} finished without a recorded deadline</p>
-              {service.speed.hoursToReady !== null && <p>Median time to ready · {Math.round(service.speed.hoursToReady)} hours</p>}</section> :
+              {service.speed.hoursToReady !== null && <p>Median time to ready · {Math.round(service.speed.hoursToReady)} hours</p>}
+              <LateDetails data={lateOrders(service.bundles, service.from, now)} period={period} />
+            </section> :
               <section><h3>Customers · {period}</h3><p>{service.fresh.length} new · {service.returning.length} returning</p>
                 {service.fresh.map((c,i) => <p key={i}>{c.name} · First visit {new Date(c.first).toLocaleDateString()}</p>)}</section>)}
 
