@@ -14,6 +14,7 @@
  * never.
  */
 
+import { mergeLaundryPickups, pickupPieces, readLaundryPickups } from '@/lib/laundry-pickup';
 import type { StoreData } from '@/types/store';
 import type { LaundryStageStep, LocalLaundryRecord } from '@/lib/laundry-offline';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
@@ -35,6 +36,10 @@ export interface UncollectedBundle {
   customerName: string;
   customerPhone: string;
   pieceCount: number;
+  originalPieces?: number;
+  collectedPieces?: number;
+  items?: ReturnType<typeof pickupPieces>;
+  balanceUnknown?: boolean;
   total: number;
   /** Still to be paid on it. 0 when it was paid in full. */
   balance: number;
@@ -142,6 +147,7 @@ export function uncollectedBundles(
   try { records = accessCode ? shopLaundryRecords(accessCode) : []; } catch { /* none readable */ }
   const notes = accessCode ? collectionReminders(accessCode) : {};
 
+  const balances = new Map((store.pendingPayments || []).map(invoice => [invoice.id, invoice.balance]));
   const list: UncollectedBundle[] = records
     .filter(record => record.workflowStage === 'ready')
     /*
@@ -151,6 +157,12 @@ export function uncollectedBundles(
      */
     .filter(record => record.fulfillment !== 'delivery')
     .map(record => {
+      const pickups = mergeLaundryPickups(readLaundryPickups(record.pickups));
+      const garments = (record.garments || []).map(g => ({ garment: String(g.garmentType || 'Item'), quantity: g.quantity }));
+      const items = pickupPieces(garments, pickups);
+      const originalPieces = Number(record.pieceCount) || items.reduce((n,item) => n + item.total, 0);
+      const collectedPieces = pickups.reduce((sum,visit) => sum + visit.lines.reduce((n,line) => n + line.quantity, 0), 0);
+      const balance = balances.get('laundry-' + record.clientRef);
       const since = readySince({ steps: record.stageHistory, stageUpdatedAt: record.stageUpdatedAt, createdAt: record.createdAt });
       const note = notes[record.clientRef];
       const reminded = note ? Date.parse(note.at) : NaN;
@@ -159,7 +171,9 @@ export function uncollectedBundles(
         tagCode: String(record.tagCode || '').toUpperCase(),
         customerName: String(record.customerName || 'Walk-in Customer'),
         customerPhone: String(record.customerPhone || ''),
-        pieceCount: Number(record.pieceCount) || 0,
+        pieceCount: Math.max(0, originalPieces - collectedPieces),
+        originalPieces, collectedPieces, items,
+        balanceUnknown: balance == null || !Number.isFinite(Number(balance)),
         total: Math.max(0, Number(record.total) || 0),
         balance: Math.max(0, laundryBalance(store as StoreData, record.clientRef)),
         shelfLocation: record.shelfLocation || undefined,
@@ -169,6 +183,7 @@ export function uncollectedBundles(
         reminders: note?.count || 0,
       };
     })
+    .filter(bundle => !bundle.originalPieces || bundle.pieceCount > 0)
     // Longest waiting first; between two the same, the one with more to pay.
     .sort((a, b) => a.readySince - b.readySince || b.balance - a.balance);
 

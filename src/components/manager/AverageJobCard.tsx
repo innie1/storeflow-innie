@@ -24,19 +24,19 @@ type Unit = 'week' | 'month';
  * Shown as a card on Flow, and opened from the Average job figure on the
  * Analysis page, which used to be a number that did nothing when tapped.
  */
-export default function AverageJobCard({ store, startWith = 'month', bare = false }: { store: StoreData; startWith?: Unit; bare?: boolean }) {
+export default function AverageJobCard({ store, acceptedJobs, startWith = 'month', bare = false }: { store: StoreData; acceptedJobs?: { at: string; value: number; pieces: number }[]; startWith?: Unit; bare?: boolean }) {
   const version = useShopLaundryVersion();
   const [unit, setUnit] = useState<Unit>(startWith);
   const rows = useMemo(() => {
     let bundles: ReturnType<typeof shopLaundryRecords> = [];
     try { bundles = shopLaundryRecords(String(store.accessCode || '')); } catch { /* none readable */ }
-    const jobs = bundles.map(bundle => ({
+    const jobs = acceptedJobs ?? bundles.map(bundle => ({
       at: String(bundle.createdAt || ''),
       value: Number(bundle.total) || 0,
       pieces: Number(bundle.pieceCount) || 0,
     }));
     return withAverageChanges(unit === 'week' ? averageJobByWeek(jobs) : averageJobByMonth(jobs));
-  }, [store, version, unit]);
+  }, [store, version, unit, acceptedJobs]);
 
   const current = rows[rows.length - 1];
   const top = Math.max(1, ...rows.map(row => row.average || 0));

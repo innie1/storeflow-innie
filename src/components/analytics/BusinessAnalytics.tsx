@@ -9,6 +9,8 @@ import { ArrowLeft, BarChart3, CheckCircle2, ChevronRight, Clock, Eye, Globe2, R
 import HandoverList from '@/components/laundry/HandoverList';
 import { speedWindow, customerOf, type ServiceBundle } from '@/lib/manager-intel';
 import { CustomersCard, TopCustomersCard } from '@/components/manager/ServiceFiguresCards';
+import { uncollectedBundles } from '@/lib/uncollected';
+import { IssueSheet } from '@/components/laundry/LaundryIssues';
 import { receivedBetween, receivedByChannel, waitingToCollect } from '@/lib/money-figures';
 import { dayKey, describeDay, getDayHistory, recordDays, type DayRecord } from '@/lib/day-records';
 import type { StoreData } from '@/types/store';
@@ -79,6 +81,7 @@ function walkInOrders(store: StoreData): AnyRecord[] {
   try { records = shopLaundryRecords(accessCode) as unknown as AnyRecord[]; } catch { return []; }
   return records.map(record => ({
     id: record.clientRef,
+    pieceCount: record.pieceCount,
     order_number: record.tagCode,
     customer_name: record.customerName,
     customer_phone: record.customerPhone,
@@ -110,6 +113,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
   const [days, setDays] = useState<DayRecord[]>(() => getDayHistory(String(store.accessCode || '')));
   const [pickedDay, setPickedDay] = useState('');
   // The Average job figure opens its weeks and months; it used to do nothing when tapped.
+  const [showPickup, setShowPickup] = useState(false);
   const [showAverage, setShowAverage] = useState(false);
   // Ready on time and New customers open what is behind them the same way.
   const [sheet, setSheet] = useState<null | 'speed' | 'customers'>(null);
@@ -124,7 +128,11 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
   const now = useAnalysisClock();
   const analytics = useMemo(() => {
     const scans = listFromStore(store, ['scanEvents', 'scan_events', 'qrScans', 'qr_scans']);
-    const online = listFromStore(store, ['orders', 'customerOrders', 'customer_orders']);
+    const storefront = listFromStore(store, ['orders', 'customerOrders', 'customer_orders']);
+    const online = isLaundry ? storefront.filter(order => {
+      const status = String(order.status || order.order_status || '').trim().toLowerCase();
+      return ['accepted', 'confirmed', 'preparing', 'processing', 'in progress', 'ready', 'out for delivery'].includes(status) || isSuccessfulOrder(order);
+    }) : storefront;
     const walkIns = walkInOrders(store);
     // Both count. A shop can take work at the counter, through the storefront,
     // or both, and the page should describe the whole business either way.
@@ -136,7 +144,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
     const windowTo = now + 1;
     const within = (t: number) => t >= windowFrom && t < windowTo;
     const filteredScans = scans.filter(s => within(dateOf(s)));
-    const filteredOrders = orders.filter(o => within(dateOf(o)));
+    const filteredOrders = orders.filter(o => (!isLaundry || dateOf(o) > 0) && within(dateOf(o)));
     const successful = filteredOrders.filter(isSuccessfulOrder);
     const guests = filteredOrders.filter(o => o.is_guest === true || o.isGuest === true || (!o.customer_uuid && !o.customer_id));
 
@@ -217,12 +225,15 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
      */
     const revenue = receivedBetween(store, windowFrom, windowTo);
     // The price of the work taken in over the same window, paid or not.
-    const workTakenIn = filteredOrders.reduce((sum, order) => sum + Number(order.total || order.amount || order.subtotal || 0), 0);
+    const workTakenIn = filteredOrders.reduce((sum, order) => sum + Number(order.total ?? order.amount ?? order.subtotal ?? 0), 0);
     const byChannel = receivedByChannel(store, windowFrom, windowTo);
 
     return {
       scans: filteredScans.length,
       uniqueScanners: new Set(filteredScans.map(s => String(s.visitor_id || s.visitorId || s.session_id || s.sessionId || s.ip_hash || s.id || 'unknown'))).size,
+      averageJobs: orders.filter(o => dateOf(o) > 0 && dateOf(o) <= now).map(o => ({
+        at: new Date(dateOf(o)).toISOString(), value: Number(o.total ?? o.amount ?? o.subtotal ?? 0), pieces: Number(o.pieceCount || 0),
+      })),
       orders: filteredOrders.length,
       successful: isLaundry ? handbacks : successful.length,
       guests: guests.length,
@@ -231,13 +242,14 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
       // Work still in the shop and the money on it not realised yet - right
       // now, whichever stretch is chosen.
       waiting: waitingToCollect(store),
+      pickup: isLaundry ? uncollectedBundles(store, now) : null,
       /*
        * Customers by their id. Over all time this is the customer book, the
        * same number the dashboard shows; over 7 or 30 days it is the
        * customers who brought work in during that stretch. It used to count
        * distinct phone numbers and names, and ignored the buttons.
        */
-      customers: range === 'all' ? customers.length : new Set(filteredOrders.map(keyFor)).size,
+      customers: !isLaundry && range === 'all' ? customers.length : new Set(filteredOrders.map(keyFor)).size,
       returning: returning.size,
       customerRows,
       outstanding,
@@ -291,6 +303,8 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
     { label: 'Unique visitors', value: analytics.uniqueScanners, icon: Globe2 },
   ];
 
+  const pickup = analytics.pickup;
+  const remaining = pickup?.list.reduce((n,b) => n + b.pieceCount, 0) || 0;
   const serviceCards: Card[] = [
     { label: 'Jobs taken in', value: analytics.orders, icon: ShoppingBag },
     { label: 'Handed back', value: analytics.successful, icon: CheckCircle2, period: 'Collected ' + period.toLowerCase() },
@@ -298,7 +312,15 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
     { label: 'Came back again', value: analytics.returning, period: 'Returned ' + period.toLowerCase(), icon: RefreshCw },
     { label: 'Money received', value: money(analytics.revenue), icon: BarChart3, period },
     { label: 'Work taken in', value: money(analytics.workTakenIn), icon: BarChart3, period },
-    {
+    pickup ? {
+      label: 'Waiting to be collected',
+      value: remaining + (remaining === 1 ? ' piece' : ' pieces') + (pickup.list.some(b => !b.originalPieces) ? ' + unknown' : ''),
+      icon: ShoppingBag,
+      period: 'Ready for pickup now',
+      openLabel: 'Balance owed on ' + (pickup.count === 1 ? 'this order' : 'these orders') + ' · ' +
+        (pickup.list.some(b => b.balanceUnknown) ? (pickup.toPay ? money(pickup.toPay) + ' + unknown' : 'Unknown') : money(pickup.toPay)),
+      onOpen: () => setShowPickup(true),
+    } : {
       label: 'Waiting to be collected',
       value: money(analytics.waiting.value),
       icon: ShoppingBag,
@@ -408,6 +430,15 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {cards.map(({ label, value, icon: Icon, period: stretch, onOpen, openLabel }) => {
+          if (pickup && label === 'Waiting to be collected') {
+            return <button key={label} type="button" onClick={onOpen}
+              className="col-span-2 rounded-2xl border border-primary bg-card p-4 text-left">
+              <h3 className="font-display text-base font-bold">{label}</h3>
+              <span className="mt-2 flex items-center justify-between text-2xl font-black text-primary">{value}<ChevronRight aria-hidden /></span>
+              <p className="text-sm text-muted-foreground">{stretch}</p>
+              <p className="mt-3 border-t border-border pt-3 text-sm font-bold">{openLabel}</p>
+            </button>;
+          }
           const inside = (
             <>
               <span className="flex items-center justify-between">
@@ -426,13 +457,26 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
         })}
       </div>
 
+      {showPickup && pickup && <IssueSheet title="Waiting to be collected" onClose={() => setShowPickup(false)}>
+        {!pickup.count && <p>No orders waiting for pickup.</p>}
+        {pickup.list.map(bundle => <article key={bundle.clientRef} className="rounded-xl border border-border bg-surface-2 p-4 space-y-2">
+          <h4 className="font-bold">{bundle.customerName} · Order {bundle.tagCode || bundle.clientRef}</h4>
+          {bundle.shelfLocation && <p className="text-primary">Shelf {bundle.shelfLocation}</p>}
+          {bundle.items?.length && bundle.items.reduce((n,item) => n + item.remaining, 0) === bundle.pieceCount
+            ? bundle.items.map(item => <div key={item.garment}><b>{item.garment}</b>
+              <p>Ready originally · {item.total}</p><p>Already collected · {item.collected}</p><p>Still here · {item.remaining}</p></div>)
+            : <div><p>Ready originally · {bundle.originalPieces || 'Unknown'}</p><p>Already collected · {bundle.collectedPieces}</p><p>Still here · {bundle.pieceCount || 'Unknown'}</p></div>}
+          <p className="border-t border-border pt-2 font-bold">Order balance · {bundle.balanceUnknown ? 'Unknown' : money(bundle.balance)}</p>
+        </article>)}
+      </IssueSheet>}
+
       {showAverage && (
         <div className="fixed inset-0 z-[60] bg-background/80 backdrop-blur-sm flex items-end sm:items-center justify-center" onClick={() => setShowAverage(false)}>
           <div className="w-full max-w-md max-h-[85vh] overflow-y-auto bg-card border border-border rounded-t-3xl sm:rounded-3xl p-4 pb-8 animate-slide-up" onClick={event => event.stopPropagation()}>
             <div className="flex justify-end -mb-1">
               <button type="button" onClick={() => setShowAverage(false)} aria-label="Close" className="p-1.5 text-muted-foreground"><X className="w-5 h-5" /></button>
             </div>
-            <AverageJobCard store={store} startWith={range === 'week' ? 'week' : 'month'} bare />
+            <AverageJobCard store={store} acceptedJobs={analytics.averageJobs} startWith={range === 'week' ? 'week' : 'month'} bare />
           </div>
         </div>
       )}

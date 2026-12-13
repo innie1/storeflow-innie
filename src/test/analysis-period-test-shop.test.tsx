@@ -77,3 +77,40 @@ it('uses the selected calendar period for deadlines, first visits and the detail
   fireEvent.click(screen.getByText('Ready on time'));
   expect(screen.getByText('0 on time · 1 late')).toBeTruthy();
 });
+
+it('shows only the one prepaid duvet left on shelf B2 after a retried pickup', () => {
+  const visit = { id:'v1', at:'2026-12-09T11:00:00', lines:[{ garment:'Duvet', quantity:1 }] };
+  const ready = { ...order('a','Ada','2026-12-08'), tagCode:'A104', shelfLocation:'B2', workflowStage:'ready',
+    pieceCount:2, garments:[{ garmentType:'Duvet', quantity:2 }], pickups:[visit,visit] };
+  records.push(ready, {...ready,clientRef:'b', fulfillment:'delivery'}, {...ready,clientRef:'c',workflowStage:'washing'},
+    {...ready,clientRef:'d',pickups:[visit,{...visit,id:'v2'}]});
+  const store=shop();
+  store.pendingPayments=[{id:'laundry-a',balance:0,paid:1000} as any];
+  render(<BusinessAnalytics store={store}/>);
+  const button=screen.getByRole('button',{name:/Waiting to be collected/});
+  expect(button.textContent).toContain('1 piece');
+  expect(button.textContent).toContain('₦0');
+  fireEvent.click(button);
+  expect(screen.getByText('Shelf B2')).toBeTruthy();
+  expect(screen.getByText('Already collected · 1')).toBeTruthy();
+  expect(screen.getByText('Still here · 1')).toBeTruthy();
+  expect(screen.getByText('Order balance · ₦0')).toBeTruthy();
+});
+it('counts people served once across visits, excluding saved contacts without orders', () => {
+  records.push(order('a','Ada','2026-12-01'), order('b','Ada','2026-12-09'));
+  const store=shop();
+  store.customers=[{id:'Ada'},{id:'Ben'}] as any;
+  render(<BusinessAnalytics store={store}/>);
+  fireEvent.click(screen.getByRole('button',{name:'Lifetime'}));
+  expect(screen.getByText('Customers served').previousElementSibling?.textContent).toBe('1');
+});
+it('keeps declined, cancelled and pending requests out of the accepted average and its detail', () => {
+  const store={...shop(),orders:['Accepted','Rejected','Cancelled','Pending'].map((status,i)=>({
+    id:String(i), status, customer_id:String(i), created_at:'2026-12-08T12:00:00', total:i ? 10000 : 2000
+  }))};
+  render(<BusinessAnalytics store={store}/>);
+  expect(screen.getByText('Customers served').previousElementSibling?.textContent).toBe('1');
+  expect(screen.getByText('Average job').previousElementSibling?.textContent).toBe('₦2,000');
+  fireEvent.click(screen.getByText('Average job'));
+  expect(document.querySelector('[data-average-job]')?.textContent).toContain('₦2,000');
+});

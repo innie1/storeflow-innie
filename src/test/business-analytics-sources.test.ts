@@ -105,8 +105,8 @@ describe('what it says', () => {
     expect(analytics).toContain("label: 'Work taken in'");
   });
 
-  it('counts the customer book over all time, like the dashboard', () => {
-    expect(analytics).toContain("customers: range === 'all' ? customers.length : new Set(filteredOrders.map(keyFor)).size");
+  it('counts laundry customers from orders even over all time', () => {
+    expect(analytics).toContain("customers: !isLaundry && range === 'all' ? customers.length : new Set(filteredOrders.map(keyFor)).size");
   });
 
   it('says what stretch of time each figure covers', () => {
