@@ -1,3 +1,4 @@
+import { splitOwed, paymentDeadline } from '@/lib/owed';
 /**
  * Money to keep aside, and when each cost next comes round.
  *
@@ -534,10 +535,10 @@ export interface PayByDue {
 /** Balances due today, or up to three days late, not yet answered. */
 export function payByDue(store: StoreData, now: number = Date.now()): PayByDue[] {
   const answers = reminderAnswers(codeOf(store));
-  return (store.pendingPayments || [])
+  return splitOwed(store).debts
     .filter(owed => owed.status === 'pending' && owed.payBy && Number(owed.balance) > 0)
     .map(owed => {
-      const payBy = startOfDay(Date.parse(String(owed.payBy)));
+      const payBy = startOfDay(paymentDeadline(owed)?.getTime() ?? NaN);
       return { id: owed.id, name: owed.customerName, balance: Number(owed.balance) || 0, payBy, cycle: `payby:${owed.id}:${payBy}` };
     })
     .filter(item => Number.isFinite(item.payBy))

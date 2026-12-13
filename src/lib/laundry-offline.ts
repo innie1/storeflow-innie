@@ -117,6 +117,8 @@ export interface LocalLaundryRecord {
   createdAt: string;
   workflowStage?: LaundryWorkflowStage;
   stageUpdatedAt?: string;
+  /** Cloud order edit used for merge ordering only, not elapsed stage time. */
+  stageTimeFromOrderEdit?: boolean;
   /** Each move along the wash, with who made it (see LaundryStageStep). */
   stageHistory?: LaundryStageStep[];
   packing?: LaundryPacking;

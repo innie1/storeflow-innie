@@ -82,6 +82,7 @@ export function orderToLaundryRecord(order: any, accessCode: string): LocalLaund
     createdAt: String(order?.created_at || new Date(0).toISOString()),
     workflowStage: (STAGES.has(stage as LaundryWorkflowStage) ? stage : 'received') as LaundryWorkflowStage,
     stageUpdatedAt: m.stage_updated_at || order?.updated_at || undefined,
+    stageTimeFromOrderEdit: !m.stage_updated_at && !!order?.updated_at,
     packing: readLaundryPacking(m.packing),
     pickups: readLaundryPickups(m.pickups),
     stageHistory: Array.isArray(m.stage_history) ? (m.stage_history as LaundryStageStep[]) : undefined,
@@ -137,6 +138,7 @@ export function shopLaundryRecords(accessCode: string): LocalLaundryRecord[] {
       ...(useMine ? {} : {
         workflowStage: theirs.workflowStage,
         stageUpdatedAt: theirs.stageUpdatedAt,
+        stageTimeFromOrderEdit: theirs.stageTimeFromOrderEdit,
         stageHistory: (theirs.stageHistory?.length || 0) >= (mine.stageHistory?.length || 0) ? theirs.stageHistory : mine.stageHistory,
       }),
       ...(remoteRunIsNewer ? { runStatus: theirs.runStatus, runEvents: theirs.runEvents } : {}),

@@ -1,3 +1,9 @@
+import PendingPayments from '@/components/PendingPayments';
+import { getPendingSummary } from '@/lib/store-data';
+import { payByDue } from '@/lib/cost-plan';
+import { getRepaymentInsights } from '@/lib/manager-intel/repayments';
+import { orderToLaundryRecord } from '@/lib/shop-laundry';
+import { debtAges, monthlyPieceProfit, workInProgress } from '@/lib/laundry-analysis-details';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import BusinessAnalytics from '@/components/analytics/BusinessAnalytics';
@@ -162,4 +168,84 @@ it('does not turn a soap guess alone into profit', () => {
   render(<BusinessAnalytics store={shop()}/>);
   fireEvent.click(screen.getByText('Profit per piece'));
   expect(screen.getByText(/Record running costs/)).toBeTruthy();
+});
+
+it('uses one agreed payment day across debt, reminders, scores and Analysis', () => {
+  const store = shop();
+  records.push(order('held','Held','2026-12-01'));
+  const bill = (name:string, payBy?:string) => ({
+    id:'laundry-'+name,customerName:name,status:'pending' as const,total:2000,balance:1000,paid:1000,
+    createdAt:'2026-12-01',payBy,dueDate:'2026-12-02',events:[],items:[]
+  });
+  store.pendingPayments = [bill('Ada','2026-12-08'),bill('Sam','2026-12-10'),bill('Joy'),
+    bill('held','2026-12-09'),{...bill('paid','2026-12-09'),status:'paid',paid:2000,balance:0,
+      events:[{date:'2026-12-09T23:59:00',amount:2000}]}] as StoreData['pendingPayments'];
+  expect(getPendingSummary(store).overdue.map(p=>p.customerName)).toEqual(['Ada']);
+  expect(debtAges(store,records,+now).groups.map(g=>g.total)).toEqual([1000,0,0,1000,1000]);
+  expect(payByDue(store,+now).map(x=>x.name)).toEqual(['Ada','Sam']);
+  const insights = getRepaymentInsights(store).customers;
+  expect(insights.find(c=>c.customerName==='paid')?.onTimeRate).toBe(100);
+  expect(insights.filter(c=>c.paymentOverdue).map(c=>c.customerName)).toEqual(['Ada']);
+  render(<PendingPayments store={store} onUpdate={()=>{}}/>);
+  expect(screen.getByText('2 days overdue')).toBeTruthy();
+  expect(screen.getByText('Pay today')).toBeTruthy();
+  expect(screen.getByText('No payment date')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'Overdue'}));
+  expect(screen.queryByText('Joy')).toBeNull();
+  expect(screen.getByText('Ada')).toBeTruthy();
+  vi.setSystemTime(new Date('2026-12-11T00:01:00'));
+  fireEvent.focus(window);
+  expect(screen.getByText('1 day overdue')).toBeTruthy();
+});
+
+it('opens current stage rows with remaining pieces, using the last move and no invented times', () => {
+  const visit = {id:'one',at:'2026-12-09',lines:[{garment:'shirt',quantity:2}]};
+  records.push({...order('a','Ada','2026-12-01'),tagCode:'A104',pieceCount:6,pickups:[visit,visit],
+    workflowStage:'ironing',stageUpdatedAt:'2026-12-10T11:45:00',stageHistory:[{stage:'ironing',at:'2026-12-08'},{stage:'ironing',at:'2026-12-10T09:00:00'}]},
+    {...order('b','Sam','2026-12-09'),pieceCount:2,workflowStage:'ironing',stageUpdatedAt:'2026-12-10T11:00:00'},
+    {...order('c','Joy','2026-12-09'),workflowStage:'drying'},
+    {...order('d','Ben','2026-12-09'),workflowStage:'ready'},
+    {...order('e','Tim','2026-12-09'),workflowStage:'collected'},order('future','Jo','2026-12-11'));
+  expect(workInProgress(records,+now).total).toBe(7);
+  render(<BusinessAnalytics store={shop()}/>);
+  fireEvent.click(screen.getByText('Ready on time'));
+  expect(screen.getByText('Right now · 7 pieces')).toBeTruthy();
+  expect(screen.getByText('Drying').parentElement?.textContent).toContain('Time unknown');
+  const summary=screen.getByText('Ironing').closest('summary')!;
+  expect(summary.textContent).toContain('Longest 3h');
+  fireEvent.click(summary);
+  expect(summary.closest('details')?.open).toBe(true);
+  expect(summary.closest('details')?.textContent).toContain('A104 · Ada4 pieces3h');
+});
+
+it('allocates soap, power, labour and rent to services and reconciles the monthly profit', () => {
+  const store=shop();
+  records.push(...['Full service','Wash only','Iron only'].map((serviceName,i)=>({
+    ...order('s'+i,'Ada','2026-12-02'),serviceName,pieceCount:10,total:[10000,5000,2000][i]
+  })),order('old','Old','2026-11-30'),order('future','Later','2026-12-11'));
+  store.expenses=[{id:'u',date:'2026-12-03',category:'Utilities',amount:4000,note:'Light'},
+    {id:'r',date:'2026-12-01',category:'Rent',amount:3000,note:'Rent'}] as any;
+  store.pieceWork=[{clientRef:'s2',approved:true,amount:500,readyAt:'2026-12-02',at:'2026-11-30'} as any];
+  const data=monthlyPieceProfit(store,records,+now);
+  expect(data.total).toBe(8100);
+  expect(data.byService?.map(r=>[r.name,r.cost,r.profit])).toEqual([
+    ['Full service',3300,6700],['Wash only',2300,2700],['Iron only',2500,-500]]);
+  render(<BusinessAnalytics store={store}/>);
+  fireEvent.click(screen.getByText('Profit per piece'));
+  const iron=screen.getByText('Iron only ›').closest('summary')!;
+  fireEvent.click(iron);
+  expect(iron.textContent).toContain('−₦500');
+  expect(iron.closest('details')?.textContent).toContain('piece-work pay · ₦500');
+  expect(iron.closest('details')?.textContent).not.toContain('soap');
+  store.expenses[1].amount=3001;
+  const rounded=monthlyPieceProfit(store,records,+now);
+  expect(rounded.byService?.reduce((n,r)=>n+r.profit,0)).toBe(rounded.profit);
+});
+
+it('does not use a cloud order edit as the start of drying', () => {
+  const cloud = orderToLaundryRecord({id:'edit',workflow_stage:'drying',created_at:'2026-12-08',
+    updated_at:'2026-12-10T11:50:00',order_items:[{item_name:'Shirt',quantity:1}]}, 'PERIODTEST');
+  const drying = workInProgress([cloud],+now).groups[0];
+  expect(drying.id).toBe('drying');
+  expect(drying.rows[0].minutes).toBeNull();
 });

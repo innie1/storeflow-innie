@@ -755,6 +755,15 @@ export function serviceCosting(store: StoreData, days = 30): ServiceCosting {
   const since = now - days * DAY;
   const accessCode = String(store.accessCode || '');
   const records = accessCode ? shopLaundryRecords(accessCode) : [];
+  return allocateServiceCosts(store, records, estimate, since, now);
+}
+
+/** Use the same estimate and exact interval as the parent analysis figure. */
+export function allocateServiceCosts(
+  store: StoreData,
+  records: { clientRef: string; createdAt: string | number; serviceId?: string; serviceName?: string; pieceCount?: number; total?: number }[],
+  estimate: CostEstimate, since: number, now: number,
+): ServiceCosting {
   const keyOf = (service: { serviceId?: string; serviceName?: string }) =>
     String(service.serviceId || '').trim() || String(service.serviceName || '').trim().toLowerCase() || 'other';
 
@@ -763,8 +772,8 @@ export function serviceCosting(store: StoreData, days = 30): ServiceCosting {
   for (const record of records) {
     const key = keyOf(record);
     serviceOfBundle.set(String(record.clientRef || ''), key);
-    const at = new Date(String(record.createdAt || '')).getTime();
-    if (!Number.isFinite(at) || at < since) continue;
+    const at = new Date(record.createdAt).getTime();
+    if (!Number.isFinite(at) || at < since || at >= now) continue;
     const group = groups.get(key) || { name: '', bundles: 0, pieces: 0, value: 0, latest: 0 };
     group.bundles += 1;
     group.pieces += Number(record.pieceCount) || 0;
@@ -787,7 +796,7 @@ export function serviceCosting(store: StoreData, days = 30): ServiceCosting {
   let labourUnplaced = 0;
   for (const entry of store.pieceWork || []) {
     if (!entry.approved) continue;
-    const at = new Date(entry.at).getTime();
+    const at = new Date(entry.readyAt || entry.at).getTime();
     if (!Number.isFinite(at) || at < since || at >= now) continue;
     const key = serviceOfBundle.get(String(entry.clientRef || ''));
     const value = Number(entry.amount) || 0;

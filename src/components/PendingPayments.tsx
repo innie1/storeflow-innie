@@ -1,3 +1,5 @@
+import { paymentDaysLate, paymentDeadline } from '@/lib/owed';
+import { useAnalysisClock } from '@/hooks/use-analysis-clock';
 import { useMemo, useState, useEffect } from 'react';
 import { StoreData, PendingPayment, PaymentMethod } from '@/types/store';
 import { addPaymentToPending, deletePendingPayment, getPendingSummary, setPendingPayBy } from '@/lib/store-data';
@@ -22,24 +24,12 @@ function fromDateBox(value: string): string | null {
   return year && month && day ? new Date(year, month - 1, day).toISOString() : null;
 }
 
-/** Whole days to that day: 0 today, -2 two days late. */
-function daysTo(iso?: string): number | null {
-  if (!iso) return null;
-  const at = new Date(iso); at.setHours(0, 0, 0, 0);
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  return Math.round((at.getTime() - today.getTime()) / 86400000);
-}
-
 const SHORT_DAY = (iso: string) => new Date(iso).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' });
 
-function daysFromNow(iso?: string) {
-  if (!iso) return null;
-  const diff = Math.round((new Date(iso).getTime() - Date.now()) / 86400000);
-  return diff;
-}
-
 export default function PendingPayments({ store, onUpdate, currentUser }: Props) {
-  const summary = useMemo(() => getPendingSummary(store), [store]);
+  const now = useAnalysisClock();
+  const day = new Date(now).toDateString();
+  const summary = useMemo(() => getPendingSummary(store), [store, day]);
   const [filter, setFilter] = useState<'all' | 'collection' | 'overdue' | 'paid'>('all');
   const [partialFor, setPartialFor] = useState<PendingPayment | null>(null);
   const [partialAmt, setPartialAmt] = useState('');
@@ -65,7 +55,7 @@ export default function PendingPayments({ store, onUpdate, currentUser }: Props)
   const heldIds = useMemo(() => new Set(summary.onCollection.list.map(p => p.id)), [summary]);
 
   // Learned per-customer repayment intelligence
-  const repayInsights = useMemo(() => getRepaymentInsights(store), [store]);
+  const repayInsights = useMemo(() => getRepaymentInsights(store), [store, day]);
   const insightByKey = useMemo(() => {
     const m = new Map<string, CustomerRepaymentInsight>();
     repayInsights.customers.forEach(c => m.set(c.customerKey, c));
@@ -196,12 +186,10 @@ export default function PendingPayments({ store, onUpdate, currentUser }: Props)
       ) : (
         <div className="space-y-2.5">
           {list.map(p => {
-            const days = daysFromNow(p.dueDate);
-            // Clothes still in the shop are not late in paying: they pay when they collect.
             const held = heldIds.has(p.id);
-            // A pay-by day the owner wrote down wins over the ready-by day.
-            const payDays = daysTo(p.payBy);
-            const isOverdue = p.payBy ? payDays! < 0 : !held && days !== null && days < 0;
+            const due = paymentDeadline(p);
+            const late = paymentDaysLate(p, now);
+            const isOverdue = !held && p.status === 'pending' && p.balance > 0 && (late ?? 0) > 0;
             const tone = p.status === 'paid' ? 'text-success' : isOverdue ? 'text-destructive' : 'text-warning';
             const ins = insightFor(p.customerName);
             const rel = ins?.reliabilityScore ?? null;
@@ -226,13 +214,11 @@ export default function PendingPayments({ store, onUpdate, currentUser }: Props)
                   </div>
                   <div className="text-right flex-shrink-0">
                     <p className={`font-display font-bold ${tone}`}>₦{p.balance.toLocaleString()}</p>
-                    {p.payBy ? (
-                      <p className={`text-[10px] ${isOverdue ? 'text-destructive' : payDays === 0 ? 'text-warning font-bold' : 'text-muted-foreground'}`}>
-                        {isOverdue ? `Overdue ${Math.abs(payDays!)}d` : payDays === 0 ? 'Pay today' : `Pay by ${SHORT_DAY(p.payBy)}`}
-                      </p>
-                    ) : p.dueDate && (
-                      <p className={`text-[10px] ${isOverdue ? 'text-destructive' : 'text-muted-foreground'}`}>
-                        {held ? 'To pay on collection' : isOverdue ? `Overdue ${Math.abs(days!)}d` : days === 0 ? 'Due today' : `${days}d left`}
+                    {p.status === 'pending' && (
+                      <p className={isOverdue ? 'text-[10px] text-destructive' : 'text-[10px] text-muted-foreground'}>
+                        {held ? 'To pay on collection' : !due ? 'No payment date' : isOverdue
+                          ? late + (late === 1 ? ' day overdue' : ' days overdue')
+                          : late === 0 ? 'Pay today' : 'Pay by ' + SHORT_DAY(due.toISOString())}
                       </p>
                     )}
                   </div>

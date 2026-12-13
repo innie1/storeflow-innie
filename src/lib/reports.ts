@@ -1,3 +1,4 @@
+import { paymentDeadline } from '@/lib/owed';
 import { StoreData } from '@/types/store';
 import { getDashboardStats, getTopSellers } from '@/lib/store-data';
 
@@ -232,7 +233,7 @@ export function generateFullCSV(store: StoreData): string {
   csv += '\nPENDING PAYMENTS\n';
   csv += 'Customer,Total,Paid,Balance,Status,Due Date\n';
   (store.pendingPayments || []).forEach(p => {
-    csv += `${esc(p.customerName)},${p.total},${p.paid},${p.balance},${esc(p.status)},${p.dueDate ? new Date(p.dueDate).toLocaleDateString() : ''}\n`;
+    csv += `${esc(p.customerName)},${p.total},${p.paid},${p.balance},${esc(p.status)},${paymentDeadline(p)?.toLocaleDateString() || ''}\n`;
   });
 
   return csv;

@@ -1,5 +1,5 @@
-import { debtAges, lateOrders, monthlyPieceProfit } from '@/lib/laundry-analysis-details';
-import { DebtDetails, LateDetails, ProfitDetails } from './LaundryDetails';
+import { debtAges, lateOrders, monthlyPieceProfit, workInProgress } from '@/lib/laundry-analysis-details';
+import { DebtDetails, LateDetails, ProfitDetails, StageDetails } from './LaundryDetails';
 import { useAnalysisClock } from '@/hooks/use-analysis-clock';
 import { collectionTime } from '@/lib/period-report';
 import { useEffect, useMemo, useState } from 'react';
@@ -9,7 +9,7 @@ import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { isServiceFirstBusiness } from '@/lib/business-runtime';
 import { ArrowLeft, BarChart3, CheckCircle2, ChevronRight, Clock, Eye, Globe2, RefreshCw, ShoppingBag, UserPlus, UserRound, Users, X, XCircle, type LucideIcon } from 'lucide-react';
 import HandoverList from '@/components/laundry/HandoverList';
-import { speedWindow, customerOf, type ServiceBundle } from '@/lib/manager-intel';
+import { speedWindow, customerOf } from '@/lib/manager-intel';
 import { CustomersCard, TopCustomersCard } from '@/components/manager/ServiceFiguresCards';
 import { uncollectedBundles } from '@/lib/uncollected';
 import { IssueSheet } from '@/components/laundry/LaundryIssues';
@@ -274,8 +274,8 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
   // Ready on time and new customers, from the bundles as they stand.
   const service = useMemo(() => {
     if (!isLaundry) return null;
-    let bundles: ServiceBundle[] = [];
-    try { bundles = shopLaundryRecords(String(store.accessCode || '')) as ServiceBundle[]; } catch { /* none readable */ }
+    let bundles: ReturnType<typeof shopLaundryRecords> = [];
+    try { bundles = shopLaundryRecords(String(store.accessCode || '')); } catch { /* none readable */ }
     const from = rangeStart(range, now);
     const customers = new Map<string, { name: string; first: number; last: number }>();
     for (const bundle of bundles) {
@@ -509,6 +509,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
             {service && (sheet === 'speed' ? <section><h3>Ready on time · {period}</h3>
               <p>{service.speed.onTime} on time · {service.speed.late} late</p><p>{service.speed.finished - service.speed.promised} finished without a recorded deadline</p>
               {service.speed.hoursToReady !== null && <p>Median time to ready · {Math.round(service.speed.hoursToReady)} hours</p>}
+              <StageDetails data={workInProgress(service.bundles, now)} />
               <LateDetails data={lateOrders(service.bundles, service.from, now)} period={period} />
             </section> :
               <section><h3>Customers · {period}</h3><p>{service.fresh.length} new · {service.returning.length} returning</p>

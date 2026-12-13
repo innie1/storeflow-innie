@@ -2,7 +2,7 @@ import { StoreData, FlowNotification } from '@/types/store';
 import { allowedNotifications } from '@/lib/notification-gate';
 import { wasEverOwed } from '@/lib/store-data';
 import { forecastDay } from '@/lib/forecast-calendar';
-import { heldBundleDebtIds } from '@/lib/owed';
+import { heldBundleDebtIds, paymentDaysLate, paymentDeadline } from '@/lib/owed';
 
 // ─── Customer Repayment Insights ──────────────────────────────────────────────
 export interface CustomerRepaymentInsight {
@@ -101,15 +101,14 @@ export function getRepaymentInsights(store: StoreData): RepaymentInsightsSummary
       ? Math.round((gaps.reduce((s, x) => s + x, 0) / gaps.length) * 10) / 10
       : null;
 
-    // On-time rate on cleared debts with dueDate
-    const withDue = completed.filter(r => r.dueDate);
-    const onTime = withDue.filter(r => {
-      const events = (r.events || []).filter(e => e.amount > 0);
-      if (!events.length) return false;
-      const last = Math.max(...events.map(e => new Date(e.date).getTime()));
-      return last <= new Date(r.dueDate!).getTime();
+    // Score only debts with an agreed day and a recorded settlement.
+    const settlements = completed.flatMap(r => {
+      const events = (r.events || []).filter(e => e.amount > 0).map(e => Date.parse(e.date)).filter(Number.isFinite);
+      const late = events.length ? paymentDaysLate(r, Math.max(...events)) : null;
+      return late === null ? [] : [late];
     });
-    const onTimeRate = withDue.length ? Math.round((onTime.length / withDue.length) * 100) : null;
+    const onTimeRate = settlements.length
+      ? Math.round(100 * settlements.filter(days => days <= 0).length / settlements.length) : null;
 
     // Currently outstanding
     const currentBalance = active.reduce((s, r) => s + r.balance, 0);
@@ -150,15 +149,18 @@ export function getRepaymentInsights(store: StoreData): RepaymentInsightsSummary
     const onTimeNorm = onTimeRate === null ? 0.6 : onTimeRate / 100;
     const reliabilityScore = Math.round((recovery * 0.6 + onTimeNorm * 0.25 + completion * 0.15) * 100);
 
-    // An explicit future due date is stronger evidence than a missed estimate.
-    if (paymentOverdue) {
-      const agreed = active.map(r => Date.parse(r.dueDate || ''))
-        .filter(at => Number.isFinite(at) && forecastDay(at) >= forecastDay(Date.now()))
-        .sort((a, b) => a - b)[0];
-      if (agreed !== undefined) {
-        paymentOverdue = false;
-        predictedNextPaymentDate = new Date(agreed).toISOString();
-      }
+    // An agreed deadline wins over an estimate. A missing laundry date is never late.
+    const deadlines = active.filter(r => r.balance > 0).map(paymentDeadline)
+      .filter((d): d is Date => d !== null).sort((a, b) => +a - +b);
+    if (deadlines.length) {
+      paymentOverdue = active.some(r => r.balance > 0 && (paymentDaysLate(r, Date.now()) ?? 0) > 0);
+      // Represent the agreed calendar day at noon so midnight does not serialize as yesterday.
+      const agreed = new Date(deadlines[0]);
+      agreed.setHours(12, 0, 0, 0);
+      predictedNextPaymentDate = paymentOverdue ? undefined : agreed.toISOString();
+      if (paymentOverdue || Date.parse(predictedFullClearDate || '') < +deadlines[0]) predictedFullClearDate = undefined;
+    } else if (active.every(r => r.id.startsWith('laundry-'))) {
+      paymentOverdue = false;
     }
 
     customers.push({

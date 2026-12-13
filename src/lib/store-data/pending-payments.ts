@@ -14,7 +14,7 @@ import type { PendingPayment, PaymentMethod } from '@/types/store';
 import { syncProductPerformance } from './inventory-movements';
 import { saveStore } from './load-save';
 import { recordSale } from './sales';
-import { splitOwed } from '@/lib/owed';
+import { splitOwed, paymentDaysLate } from '@/lib/owed';
 
 export function pid(): string { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
 
@@ -257,10 +257,7 @@ export function getPendingSummary(store: StoreData) {
     });
   });
   const recoveryRate = originatedAllTime > 0 ? Math.round((collectedAllTime / originatedAllTime) * 100) : 0;
-  // Late: past the pay-by day the owner wrote down, or past its due date.
-  // Clothes still in the shop are late only once a pay-by day has passed.
-  const today = new Date(); today.setHours(0, 0, 0, 0);
-  const late = (p: PendingPayment) => p.payBy ? new Date(p.payBy) < today : !!p.dueDate && new Date(p.dueDate) < new Date();
-  const overdue = [...list.filter(late), ...split.onCollection.filter(p => !!p.payBy && late(p))];
+  const now = Date.now();
+  const overdue = list.filter(p => p.balance > 0 && (paymentDaysLate(p, now) ?? 0) > 0);
   return { totalOwed, customerCount, collectedThisMonth, recoveryRate, overdue, list, onCollection };
 }

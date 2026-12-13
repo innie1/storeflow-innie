@@ -77,6 +77,8 @@ describe('what counts as owed', () => {
     const past = new Date(Date.now() - 5 * 86400000).toISOString();
     const store = shop();
     store.pendingPayments = store.pendingPayments!.map(p => ({ ...p, dueDate: past }));
+    expect(getPendingSummary(store).overdue).toEqual([]);
+    store.pendingPayments = store.pendingPayments!.map(p => ({ ...p, payBy: past }));
     expect(getPendingSummary(store).overdue.map(p => p.id)).toEqual(['laundry-gone']);
   });
 

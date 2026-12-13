@@ -60,3 +60,18 @@ export function splitOwed(store: Pick<StoreData, 'accessCode' | 'pendingPayments
   const sum = (list: PendingPayment[]) => list.reduce((total, payment) => total + Math.max(0, Number(payment.balance) || 0), 0);
   return { debts, onCollection, debtTotal: sum(debts), onCollectionTotal: sum(onCollection) };
 }
+
+/** A laundry dueDate promises ready clothes. Only payBy promises money. */
+export function paymentDeadline(p: Pick<PendingPayment, 'payBy' | 'dueDate' | 'id'>): Date | null {
+  const raw = p.payBy || (p.id.startsWith('laundry-') ? undefined : p.dueDate);
+  if (!raw) return null;
+  const date = new Date(raw.length === 10 ? raw + 'T00:00:00' : raw);
+  return Number.isFinite(+date) ? date : null;
+}
+
+const calendarDay = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+
+export function paymentDaysLate(p: PendingPayment, now: number): number | null {
+  const due = paymentDeadline(p);
+  return due ? calendarDay(new Date(now)) - calendarDay(due) : null;
+}

@@ -1,7 +1,9 @@
+import { mergeLaundryPickups, readLaundryPickups } from './laundry-pickup';
+import { LAUNDRY_WORKFLOW_STAGES, type LocalLaundryRecord } from './laundry-offline';
 import type { PendingPayment, StoreData } from '@/types/store';
 import { finishedAt, type ServiceBundle } from './manager-intel/service-figures';
-import { splitOwed } from './owed';
-import { estimateUnitCost } from './cost-estimator';
+import { splitOwed, paymentDeadline, paymentDaysLate } from './owed';
+import { allocateServiceCosts, estimateUnitCost } from './cost-estimator';
 import { monthWindow, monthlyFixedCosts } from './service-breakeven';
 
 type Bundle = Omit<ServiceBundle, 'stageHistory'> & { tagCode?: string; stageHistory?: { stage: string; at: string; by?: string }[] };
@@ -26,23 +28,19 @@ export function lateOrders(bundles: Bundle[], from: number, now: number) {
   return { overdue: overdue.sort((a,b) => a.due - b.due), finished: finished.sort((a,b) => b.end - a.end) };
 }
 
-const calendarDay = (date: Date) => Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
 type Debt = { payment: PendingPayment; code: string; due: Date | null };
 export function debtAges(store: StoreData, bundles: Bundle[], now: number) {
   const split = splitOwed(store);
   const codes = new Map(bundles.map(b => ['laundry-' + b.clientRef, reference(b)]));
-  const today = calendarDay(new Date(now));
   const groups = ['1–7 days overdue', '8–30 days overdue', 'Over 30 days overdue', 'Not yet overdue', 'No due date']
     .map(label => ({ label, total: 0, rows: [] as Debt[] }));
   for (const payment of split.debts) {
     if (!(payment.balance > 0)) continue;
-    // Laundry dueDate is a service promise, not a promise to pay.
-    const raw = payment.payBy || (payment.id.startsWith('laundry-') ? undefined : payment.dueDate);
-    const due = new Date(raw?.length === 10 ? raw + 'T00:00:00' : raw || '');
-    const days = today - calendarDay(due);
-    const group = groups[isNaN(days) ? 4 : days <= 0 ? 3 : days <= 7 ? 0 : days <= 30 ? 1 : 2];
+    const due = paymentDeadline(payment);
+    const days = paymentDaysLate(payment, now);
+    const group = groups[days === null ? 4 : days <= 0 ? 3 : days <= 7 ? 0 : days <= 30 ? 1 : 2];
     group.total += Number(payment.balance);
-    group.rows.push({ payment, code: codes.get(payment.id) || payment.id, due: isNaN(days) ? null : due });
+    group.rows.push({ payment, code: codes.get(payment.id) || payment.id, due });
   }
   return { groups, total: split.debtTotal, held: split.onCollectionTotal };
 }
@@ -64,6 +62,50 @@ export function monthlyPieceProfit(store: StoreData, bundles: Bundle[], now: num
   const variable = Math.round(costs.spend);
   const total = Math.round(fixed) + variable;
   const profit = value - total;
-  return { value, pieces, fixed: Math.round(fixed), variable, total, profit, perPiece: profit / pieces,
+  const { services } = allocateServiceCosts(store, bundles, costs, month.start, now + 1);
+  // Round cumulative shares, so the displayed rows add back to the exact monthly totals.
+  let running = 0;
+  let counted = 0;
+  const byService = services.map(service => {
+    const before = running;
+    running += (service.perPiece ?? 0) * service.pieces;
+    const shared = Math.round(Math.round(fixed) * (counted + service.pieces) / pieces)
+      - Math.round(Math.round(fixed) * counted / pieces);
+    counted += service.pieces;
+    const direct = Math.round(running) - Math.round(before);
+    const cost = direct + shared;
+    return { ...service, shared, direct, cost, profit: service.value - cost };
+  });
+  const reconciled = counted === pieces && Math.round(running) === variable;
+  return { byService: reconciled ? byService : [], value, pieces, fixed: Math.round(fixed), variable, total, profit, perPiece: profit / pieces,
     guessed: costs.guessedSpend > 0, missing: costs.waitingOn };
+}
+
+type StageRow = { id: string; name: string; pieces: number; minutes: number | null };
+
+export function workInProgress(records: LocalLaundryRecord[], now: number) {
+  const groups = LAUNDRY_WORKFLOW_STAGES.filter(s => s.id !== 'ready' && s.id !== 'collected')
+    .map(stage => ({ ...stage, pieces: 0, rows: [] as StageRow[] }));
+  let total = 0;
+  for (const b of records) {
+    const stage = b.workflowStage || 'received';
+    const group = groups.find(g => g.id === stage);
+    const created = Date.parse(b.createdAt);
+    if (!group || created > now) continue;
+    const pickups = mergeLaundryPickups(readLaundryPickups(b.pickups));
+    const returned = pickups.reduce((sum, visit) => sum + visit.lines.reduce((n, line) => n + line.quantity, 0), 0);
+    const pieces = (Number(b.pieceCount) || (b.garments || []).reduce((n, g) => n + Number(g.quantity), 0)) - returned;
+    if (!(pieces > 0)) continue;
+    const times = (b.stageHistory || []).filter(step => step.stage === stage).map(step => Date.parse(step.at));
+    const last = Math.max(...times.filter(Number.isFinite));
+    const stageTime = b.stageTimeFromOrderEdit ? NaN : Date.parse(b.stageUpdatedAt || '');
+    const entered = Number.isFinite(last) ? last : Number.isFinite(stageTime) ? stageTime
+      : stage === 'received' && created > 0 ? created : NaN;
+    const minutes = entered <= now && !(entered < created) ? Math.floor((now - entered) / 60000) : null;
+    group.rows.push({ id: b.clientRef, name: reference(b) + ' · ' + (b.customerName || 'Customer'), pieces, minutes });
+    group.pieces += pieces;
+    total += pieces;
+  }
+  for (const group of groups) group.rows.sort((a,b) => (b.minutes ?? -1) - (a.minutes ?? -1));
+  return { total, groups: groups.filter(g => g.rows.length) };
 }
