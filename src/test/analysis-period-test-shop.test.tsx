@@ -1,3 +1,7 @@
+import { reconcileClothes } from '@/lib/clothes-reconciliation';
+import { repeatWorkCost } from '@/lib/repeat-work-cost';
+import { queueLaundryIssue, type LaundryIssue } from '@/lib/laundry-issues';
+import { sumCharges } from '@/lib/laundry-charges';
 import PendingPayments from '@/components/PendingPayments';
 import { getPendingSummary } from '@/lib/store-data';
 import { payByDue } from '@/lib/cost-plan';
@@ -248,4 +252,101 @@ it('does not use a cloud order edit as the start of drying', () => {
   const drying = workInProgress([cloud],+now).groups[0];
   expect(drying.id).toBe('drying');
   expect(drying.rows[0].minutes).toBeNull();
+});
+
+it('reconciles opening stock, partial collections, retries and dispatch across weeks', () => {
+  const from=periodStart('week',+now);
+  const visit={id:'a',at:'2026-12-05',lines:[{garment:'Shirt',quantity:2}]};
+  records.push({...order('old','Ada','2026-12-04'),pieceCount:6,pickups:[visit,visit,{...visit,id:'b',at:'2026-12-07T10:00:00'}]},
+    {...order('run','Sam','2026-12-07T12:00:00'),pieceCount:3,fulfillment:'delivery',workflowStage:'collected',
+      runEvents:[{status:'out_for_delivery',at:'2026-12-08'},{status:'delivered',at:'2026-12-09'}]},
+    {...order('waiting','Joy','2026-12-08'),fulfillment:'pickup',runStatus:'awaiting_pickup'},
+    {...order('in','Ben','2026-12-01'),fulfillment:'pickup',runEvents:[{status:'picked_up',at:'2026-12-09'}]});
+  expect(reconcileClothes(records,from,+now)).toMatchObject({opening:4,received:4,handed:2,dispatched:3,expected:3,uncertain:[]});
+  const original=JSON.stringify(records);
+  render(<PeriodCompare store={shop()}/>);
+  fireEvent.click(screen.getByText('Clothes in the shop'));
+  const input=screen.getByLabelText('Physical count');
+  for(const [value,label] of [['2','1 short'],['3','Matches'],['4','1 extra'],['0','3 short']]){
+    fireEvent.change(input,{target:{value}});
+    expect(screen.getByText(label)).toBeTruthy();
+  }
+  fireEvent.change(screen.getByRole('combobox',{name:'Pick a week'}),{target:{value:'1'}});
+  expect(screen.queryByLabelText('Physical count')).toBeNull();
+  expect(JSON.stringify(records)).toBe(original);
+});
+
+it('flags incomplete movement records instead of reporting a stock shortage',()=>{
+  records.push({...order('old','Ada','2026-12-01'),workflowStage:'collected',stageTimeFromOrderEdit:true,stageUpdatedAt:'2026-12-09'},
+    {...order('missing','Sam','2026-12-08'),pieceCount:0});
+  render(<PeriodCompare store={shop()}/>);
+  fireEvent.click(screen.getByText('Clothes in the shop'));
+  expect(screen.getByText('Check records')).toBeTruthy();
+  expect(screen.getByText('old · Ada')).toBeTruthy();
+  expect(screen.queryByLabelText('Physical count')).toBeNull();
+});
+
+it('separates both fees from service profit while keeping invoice and payment totals intact',()=>{
+  const store=shop();
+  records.push({...order('a','Ada','2026-12-08'),total:11000,pieceCount:10,fulfillment:'pickup',deliveryFee:1000},
+    {...order('b','Sam','2026-12-09'),total:42000,pieceCount:40,fulfillment:'delivery',deliveryFee:2000});
+  store.expenses=[{id:'e',category:'Utilities',note:'Light',amount:1000,date:'2026-12-09'} as any];
+  store.pendingPayments=records.map(r=>({id:'laundry-'+r.clientRef,balance:0,paid:r.total,total:r.total})) as any;
+  expect(sumCharges(records)).toMatchObject({total:53000,laundry:50000,pickup:1000,delivery:2000});
+  const report=periodReport(store,records,'week',periodStart('week',+now),+now);
+  expect(report).toMatchObject({workTakenIn:50000,paid:53000,received:1000});
+  const profit=monthlyPieceProfit(store,records,+now);
+  expect(profit.value).toBe(50000);
+  expect(profit.byService?.[0].value).toBe(50000);
+  render(<PeriodCompare store={store}/>);
+  fireEvent.click(screen.getByText('Order value'));
+  expect(screen.getByText('Delivery fees').nextElementSibling?.textContent).toBe('₦2,000');
+  expect(screen.getByText('Total charged').nextElementSibling?.textContent).toBe('₦53,000');
+});
+
+it('estimates resolved repeat work without billing twice or guessing unknown costs',async()=>{
+  const offline=vi.spyOn(navigator,'onLine','get').mockReturnValue(false);
+  try {
+    const store=shop();
+    records.push({...order('a','Ada','2026-12-04'),pieceCount:100,total:100000});
+    const issue={id:'i',clientRef:'a',orderCode:'A104',customerName:'Ada',type:'Cleaning quality',noticedAt:'During work',
+      note:'Test',by:'Test',createdAt:'2026-11-30',resolvedAt:'2026-12-09',rewashed:6,reironed:4} as LaundryIssue;
+    const from=periodStart('month',+now);
+    expect(repeatWorkCost(store,[issue],from,+now)).toMatchObject({soap:null,power:null,labour:null,complete:false});
+    store.expenses=[{category:'Consumables',amount:3000,note:'Soap',date:'2026-12-01'},
+      {category:'Consumables',amount:3000,note:'Soap',date:'2026-12-09'},
+      {category:'Utilities',amount:6000,note:'Light',date:'2026-12-03'},
+      {category:'Utilities',amount:9999,note:'Water',date:'2026-12-03'}] as any;
+    store.pieceWork=[{approved:true,task:'ironing',at:'2026-12-05',amount:1000,quantity:10},
+      {approved:false,task:'ironing',at:'2026-12-05',amount:9000,quantity:1}] as any;
+    const before=JSON.stringify(store);
+    expect(repeatWorkCost(store,[issue,{...issue,resolvedAt:'2026-11-30'}],from,+now))
+      .toMatchObject({soap:180,power:300,labour:400,known:880,complete:true});
+    await queueLaundryIssue(store.accessCode,'create',issue);
+    render(<PeriodCompare store={store}/>);
+    fireEvent.click(screen.getByRole('button',{name:'Month'}));
+    fireEvent.click(screen.getByText('Repeat work'));
+    expect(screen.getByText('₦880')).toBeTruthy();
+    expect(screen.getAllByText(/6 rewashed · 4 re-ironed/).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByText('See affected orders'));
+    expect(screen.getByText(/A104 · 6 rewashed/)).toBeTruthy();
+    expect(JSON.stringify(store)).toBe(before);
+  } finally {offline.mockRestore();}
+});
+
+it('carries a partial balance into the next week and counts the final handover once',()=>{
+  const boundary=periodStart('week',+now);
+  const first={id:'first',at:new Date(boundary-1).toISOString(),lines:[{garment:'Duvet',quantity:1}]};
+  const last={...first,id:'last',at:new Date(boundary).toISOString()};
+  const duvet={...order('duvet','Ada','2026-12-01'),pieceCount:2,workflowStage:'collected',
+    stageUpdatedAt:last.at,pickups:[first,first,last,last]};
+  expect(reconcileClothes([duvet],boundary-7*86400000,boundary)).toMatchObject({received:2,handed:1,expected:1});
+  expect(reconcileClothes([duvet],boundary,+now)).toMatchObject({opening:1,handed:1,expected:0,uncertain:[]});
+  expect(reconcileClothes([{...duvet,pickups:[first]}],boundary,+now)).toMatchObject({opening:1,handed:1,expected:0});
+});
+
+it('keeps an unclassified fee separate and withholds profit if the fee exceeds the order price',()=>{
+  expect(sumCharges([{total:2500,deliveryFee:500}])).toMatchObject({laundry:2000,other:500,total:2500});
+  records.push({...order('bad','Ada','2026-12-08'),deliveryFee:1500});
+  expect(monthlyPieceProfit(shop(),records,+now).reason).toContain('Check pickup or delivery fees');
 });

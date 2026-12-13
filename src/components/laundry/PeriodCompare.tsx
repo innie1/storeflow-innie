@@ -1,3 +1,5 @@
+import { sumCharges } from '@/lib/laundry-charges';
+import ClothesReconciliation from './ClothesReconciliation';
 import LaundryActivity from './LaundryActivity';
 import { useAnalysisClock } from '@/hooks/use-analysis-clock';
 import { useMemo, useState } from 'react';
@@ -143,15 +145,16 @@ function MoneyMethodBlock({ report }: { report: PeriodReport }) {
 export default function PeriodCompare({ store, now: at }: { store: StoreData; now?: number }) {
   const now = useAnalysisClock(at);
   const version = useShopLaundryVersion();
-  const bundles = useMemo<PeriodBundle[]>(() => {
+  const readable = useMemo<PeriodBundle[] | null>(() => {
     try {
       return shopLaundryRecords(String(store.accessCode || '')) as unknown as PeriodBundle[];
     } catch {
-      return [];
+      return null;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [store, version]);
 
+  const bundles = readable ?? [];
   const [unit, setUnit] = useState<PeriodUnit>('week');
   const starts = useMemo(() => periodsSoFar(store, bundles, unit, now), [store, bundles, unit, now]);
   const [pickedStart, setPickedStart] = useState<number | null>(null);
@@ -165,6 +168,11 @@ export default function PeriodCompare({ store, now: at }: { store: StoreData; no
     () => starts.slice(0, 12).map(at => periodReport(store, bundles, unit, at, now)),
     [store, bundles, unit, starts, now],
   );
+
+  const charges = useMemo(() => sumCharges(bundles.filter(b => {
+    const at = Date.parse(b.createdAt);
+    return at >= start && at < report.end && at <= now;
+  })), [bundles, start, report.end, now]);
 
   const most = Math.max(1, ...report.parts.map(part => Math.max(part.workTakenIn, part.received)));
   const beforeWord = unit === 'week' ? 'last week' : 'last month';
@@ -294,7 +302,19 @@ export default function PeriodCompare({ store, now: at }: { store: StoreData; no
           </div>
         )}
 
-        <LaundryActivity code={store.accessCode} bundles={bundles} from={start} to={Math.min(report.end, now + 1)} dates={report.dates} />
+        <ClothesReconciliation key={store.accessCode + unit + start} bundles={bundles} from={start}
+          to={Math.min(report.end, now + 1)} current={report.current} unavailable={!readable} />
+        {report.bundles > 0 && <details className="rounded-xl border border-border px-3 text-sm">
+          <summary className="cursor-pointer py-3 font-bold">Order value <span className="float-right">{naira(charges.total)} ›</span></summary>
+          <dl className="grid grid-cols-[1fr_auto] gap-2 pb-3 [&>dd]:text-right [&>dd]:tabular-nums">
+            <dt>Laundry work</dt><dd>{charges.invalid ? 'Check fees' : naira(charges.laundry)}</dd>
+            <dt>Pickup fees</dt><dd>{naira(charges.pickup)}</dd>
+            <dt>Delivery fees</dt><dd>{naira(charges.delivery)}</dd>
+            {charges.other > 0 && <><dt>Fee type unknown</dt><dd>{naira(charges.other)}</dd></>}
+            <dt className="font-bold">Total charged</dt><dd>{naira(charges.total)}</dd>
+          </dl>
+        </details>}
+        <LaundryActivity store={store} code={store.accessCode} bundles={bundles} from={start} to={Math.min(report.end, now + 1)} dates={report.dates} />
 
         <MoneySourcesBlock report={report} unit={unit} />
 

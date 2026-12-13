@@ -1,3 +1,4 @@
+import { sumCharges } from './laundry-charges';
 /**
  * A laundry's week, or its month, against the one before.
  *
@@ -37,6 +38,11 @@ export interface PeriodBundle {
   total?: number;
   pieceCount?: number;
   pickups?: LaundryPickup[];
+  fulfillment?: import('./laundry-runs').LaundryFulfillment;
+  runStatus?: import('./laundry-runs').LaundryRunStatus;
+  runEvents?: import('./laundry-runs').RunEvent[];
+  deliveryFee?: number;
+  stageTimeFromOrderEdit?: boolean;
   tagCode?: string;
   garments?: { garmentType: string; quantity: number }[];
   workflowStage?: string;
@@ -175,7 +181,7 @@ function figures(store: StoreData, bundles: PeriodBundle[], from: number, to: nu
     inside,
     bundles: inside.length,
     pieces: inside.reduce((sum, bundle) => sum + (Number(bundle.pieceCount) || 0), 0),
-    workTakenIn: Math.round(inside.reduce((sum, bundle) => sum + Math.max(0, Number(bundle.total) || 0), 0)),
+    workTakenIn: Math.round(sumCharges(inside).laundry),
     received: to > from ? Math.round(receivedBetween(store, from, to)) : 0,
   };
 }

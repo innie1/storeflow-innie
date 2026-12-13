@@ -1,3 +1,4 @@
+import { sumCharges } from './laundry-charges';
 import { mergeLaundryPickups, readLaundryPickups } from './laundry-pickup';
 import { LAUNDRY_WORKFLOW_STAGES, type LocalLaundryRecord } from './laundry-offline';
 import type { PendingPayment, StoreData } from '@/types/store';
@@ -6,7 +7,7 @@ import { splitOwed, paymentDeadline, paymentDaysLate } from './owed';
 import { allocateServiceCosts, estimateUnitCost } from './cost-estimator';
 import { monthWindow, monthlyFixedCosts } from './service-breakeven';
 
-type Bundle = Omit<ServiceBundle, 'stageHistory'> & { tagCode?: string; stageHistory?: { stage: string; at: string; by?: string }[] };
+type Bundle = Omit<ServiceBundle, 'stageHistory'> & { tagCode?: string; deliveryFee?: number; fulfillment?: string; stageHistory?: { stage: string; at: string; by?: string }[] };
 const reference = (b: Bundle) => b.tagCode || b.clientRef;
 type LateOrder = { id: string; name: string; due: number; end: number; stage?: string; by?: string };
 
@@ -48,7 +49,8 @@ export function debtAges(store: StoreData, bundles: Bundle[], now: number) {
 export function monthlyPieceProfit(store: StoreData, bundles: Bundle[], now: number) {
   const month = monthWindow(new Date(now));
   const work = bundles.filter(b => +new Date(b.createdAt) >= month.start && +new Date(b.createdAt) <= now);
-  const value = work.reduce((sum, b) => sum + Number(b.total), 0);
+  const { laundry: value, invalid } = sumCharges(work);
+  if (invalid) return { reason: 'Check pickup or delivery fees on this month’s orders.' };
   const pieces = work.reduce((sum, b) => sum + Number(b.pieceCount), 0);
   if (work.some(b => b.total == null || !(Number(b.total) >= 0) || !(Number(b.pieceCount) > 0))) {
     return { reason: 'Check missing prices or piece counts on this month’s orders.' };

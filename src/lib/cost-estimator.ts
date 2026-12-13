@@ -28,6 +28,7 @@
  * few large ones, when it is the pieces that consume the soap.
  */
 
+import { laundryCharges, type LaundryCharge } from './laundry-charges';
 import type { Expense, ExpenseCategory, StoreData } from '@/types/store';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { consumableAsk } from '@/lib/trade-supplies';
@@ -761,7 +762,7 @@ export function serviceCosting(store: StoreData, days = 30): ServiceCosting {
 /** Use the same estimate and exact interval as the parent analysis figure. */
 export function allocateServiceCosts(
   store: StoreData,
-  records: { clientRef: string; createdAt: string | number; serviceId?: string; serviceName?: string; pieceCount?: number; total?: number }[],
+  records: (LaundryCharge & { clientRef: string; createdAt: string | number; serviceId?: string; serviceName?: string; pieceCount?: number })[],
   estimate: CostEstimate, since: number, now: number,
 ): ServiceCosting {
   const keyOf = (service: { serviceId?: string; serviceName?: string }) =>
@@ -777,7 +778,7 @@ export function allocateServiceCosts(
     const group = groups.get(key) || { name: '', bundles: 0, pieces: 0, value: 0, latest: 0 };
     group.bundles += 1;
     group.pieces += Number(record.pieceCount) || 0;
-    group.value += Number(record.total) || 0;
+    group.value += laundryCharges(record).laundry;
     // A renamed service goes by the name on its latest bundle.
     if (at >= group.latest) { group.latest = at; group.name = String(record.serviceName || '').trim() || group.name; }
     groups.set(key, group);
