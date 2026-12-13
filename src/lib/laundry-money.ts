@@ -233,6 +233,9 @@ export function recordLaundryPayment(store: StoreData, input: LaundryPaymentInpu
     paid: paidNow,
     balance,
     dueDate: input.promisedFor,
+    // These are managed separately from the current counter receipt.
+    ...(existing?.payBy !== undefined ? { payBy: existing.payBy } : {}),
+    ...(existing?.undonePayments !== undefined ? { undonePayments: existing.undonePayments } : {}),
     createdAt: existing?.createdAt || at,
     status: balance <= 0 ? 'paid' : 'pending',
     events: [...(existing?.events || []), ...event],
