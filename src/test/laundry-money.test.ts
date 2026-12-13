@@ -3,11 +3,13 @@ import {
   getLaundryDepositRule,
   laundryBalance,
   recordLaundryPayment,
+  recordSplitLaundryPayment,
+  reverseLaundryPayment,
   requiredDeposit,
   setLaundryDepositRule,
   settleLaundryPayment,
 } from '@/lib/laundry-money';
-import { getDashboardStats } from '@/lib/store-data';
+import { getDashboardStats, setPendingPayBy } from '@/lib/store-data';
 import type { StoreData } from '@/types/store';
 
 /**
@@ -176,5 +178,48 @@ describe('what is unpaid is owed to the shop', () => {
     expect(store.pendingPayments).toHaveLength(2);
     expect(laundryBalance(store, 'ref-1')).toBe(3500);
     expect(laundryBalance(store, 'ref-2')).toBe(4500);
+  });
+});
+
+describe('later laundry counter payments preserve the debt record', () => {
+  const payBy = '2026-09-15T00:00:00.000Z';
+  const readyBy = '2026-09-09T00:00:00.000Z';
+  const initial = () => recordLaundryPayment(base(), bundle({
+    total: 4000, promisedFor: readyBy, amountPaid: 1000, method: 'cash',
+  }));
+
+  it('keeps the agreed pay-by date and the undone receipt when taking a split instalment', () => {
+    let store = initial();
+    store = setPendingPayBy(store, 'laundry-ref-1', payBy);
+    store = reverseLaundryPayment(
+      store, store.sales[0].id, { name: 'Owner', role: 'owner' },
+      'Other', new Date('2026-09-07T09:30:00.000Z'),
+    );
+    const corrections = store.pendingPayments![0].undonePayments;
+    expect(corrections).toHaveLength(1);
+    const { amountPaid: _amountPaid, ...payment } = bundle({
+      total: 4000, laterPayment: true, at: '2026-09-10T09:00:00.000Z',
+    });
+    const next = recordSplitLaundryPayment(store, { ...payment, cash: 500, transfer: 1500 });
+    expect(next.pendingPayments).toHaveLength(1);
+    expect(next.pendingPayments![0]).toMatchObject({
+      total: 4000, paid: 2000, balance: 2000, status: 'pending',
+      payBy, undonePayments: corrections,
+    });
+    expect(next.sales.map(sale => [sale.paymentMethod, sale.total])).toEqual([
+      ['transfer', 1500], ['cash', 500],
+    ]);
+  });
+
+  it('does not invent a pay-by date from the ready-by date or restore a cleared deadline', () => {
+    let store = initial();
+    store = setPendingPayBy(store, 'laundry-ref-1', payBy);
+    store = setPendingPayBy(store, 'laundry-ref-1', null);
+    const next = recordLaundryPayment(store, bundle({
+      total: 4000, amountPaid: 500, promisedFor: readyBy, laterPayment: true,
+      at: '2026-09-10T09:00:00.000Z',
+    }));
+    expect(next.pendingPayments![0].dueDate).toBe(readyBy);
+    expect(next.pendingPayments![0].payBy).toBeUndefined();
   });
 });
