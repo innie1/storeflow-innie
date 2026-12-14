@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { StoreData, TabId } from '@/types/store';
 import { getLocalLaundryRecords, LAUNDRY_LOCAL_CHANGED_EVENT, mergeLaundryRecords } from '@/lib/laundry-offline';
-import { decorateRecord } from '@/lib/laundry-records';
+import { decorateRecord, type DecoratedRecord } from '@/lib/laundry-records';
 import { laundryDayBoard, type DayBoard } from '@/lib/laundry-day';
 import { requestLaundryWorkspace } from '@/lib/laundry-workspace';
 import { LONG_WAIT_DAYS } from '@/lib/uncollected';
@@ -30,6 +30,12 @@ const EMPTY_BOARD: DayBoard = { dueToday: 0, late: 0, ready: 0, longestReadyDays
  * A shop that is not a laundry has no bundles to count, and skips the work.
  */
 export function useLaundryDayBoard(store: StoreData, orders: any[], enabled = true): DayBoard {
+  const records = useLaundryRecords(store, orders, enabled);
+  return useMemo(() => (enabled ? laundryDayBoard(records) : EMPTY_BOARD), [records, enabled]);
+}
+
+/** Every bundle on this phone and in the cloud, read the way the workspace reads them. */
+export function useLaundryRecords(store: StoreData, orders: any[], enabled = true): DecoratedRecord[] {
   const accessCode = String(store.accessCode || '');
   const [localRecords, setLocalRecords] = useState(() => (enabled ? getLocalLaundryRecords(accessCode) : []));
 
@@ -44,9 +50,7 @@ export function useLaundryDayBoard(store: StoreData, orders: any[], enabled = tr
   }, [accessCode, enabled]);
 
   return useMemo(
-    () => (enabled
-      ? laundryDayBoard(mergeLaundryRecords(orders || [], localRecords).map(order => decorateRecord(order, store)))
-      : EMPTY_BOARD),
+    () => (enabled ? mergeLaundryRecords(orders || [], localRecords).map(order => decorateRecord(order, store)) : []),
     [orders, localRecords, store, enabled],
   );
 }

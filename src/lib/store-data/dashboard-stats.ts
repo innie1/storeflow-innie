@@ -23,7 +23,8 @@ export function getDashboardStats(store: StoreData) {
   const threshold = getLowStockThreshold();
   const lowStockProducts = activeProducts.filter(p => p.quantity <= threshold);
   const totalSales = store.sales.length;
-  const inventoryValue = store.products.reduce((sum, p) => sum + p.costPrice * p.quantity, 0);
+  // A worker's phone is never sent cost prices, so a missing one counts as nothing rather than NaN.
+  const inventoryValue = store.products.reduce((sum, p) => sum + (Number(p.costPrice) || 0) * (Number(p.quantity) || 0), 0);
   const totalExpenses = sumOperatingExpenses(store);
   const stockPurchases = sumStockPurchases(store);
   const savingsSaved = totalSavings(store);
