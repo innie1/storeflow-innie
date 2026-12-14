@@ -627,6 +627,7 @@ export default function StaffManagement({ store, onUpdate, currentUser, orders }
 
                     {laundryOwner && actionsFor === s.id && (
                       <div className="flex flex-wrap gap-2 border-t border-border pt-2 text-xs font-bold">
+                        <button type="button" onClick={() => { setActionsFor(null); void inviteWorker(s); }} className="min-h-10 rounded-lg bg-primary px-3 text-primary-foreground flex items-center gap-1.5"><Share2 className="h-3.5 w-3.5" /> Share link</button>
                         <button type="button" onClick={() => { setActionsFor(null); startEdit(s); }} className="min-h-10 rounded-lg bg-surface-2 px-3">Edit worker</button>
                         <button type="button" onClick={() => { setActionsFor(null); setLeavingFor(s); }} className="min-h-10 rounded-lg bg-surface-2 px-3">Mark as left</button>
                       </div>
