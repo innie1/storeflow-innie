@@ -9,6 +9,8 @@ import InventoryDashboard from '@/components/dashboards/InventoryDashboard';
 import AccountantDashboard from '@/components/dashboards/AccountantDashboard';
 import SupervisorDashboard from '@/components/dashboards/SupervisorDashboard';
 import BusinessOwnerDashboard from '@/components/dashboards/BusinessOwnerDashboard';
+import LaundryStaffHome from '@/components/dashboards/LaundryStaffHome';
+import { resolveBusinessType } from '@/lib/business-runtime';
 
 interface DashboardProps {
   store: StoreData;
@@ -36,6 +38,12 @@ export default function Dashboard({ store, orders = [], onNavigate, currentUser 
   // Staff roles keep their existing permission-focused dashboards.
   if ((role === 'owner' || !role) && isBusinessTemplateStore) {
     return <BusinessOwnerDashboard store={store} orders={orders} onNavigate={onNavigate} currentUser={currentUser} />;
+  }
+
+  // Every worker in a laundry gets the day's work, each seeing only what their
+  // role can open. The owner keeps their own dashboard above.
+  if (role && role !== 'owner' && resolveBusinessType(store) === 'laundry') {
+    return <LaundryStaffHome store={store} orders={orders} onNavigate={onNavigate} currentUser={currentUser} />;
   }
 
   switch (role) {
