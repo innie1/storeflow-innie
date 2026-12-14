@@ -3,6 +3,7 @@ import { appendRunEvent, type LaundryFulfillment, type LaundryRunStatus, type Ru
 import { generateLaundryReceiptNumber, sanitizeGarmentSelections, summarizeLaundryGarments, type LaundryGarmentSelection } from '@/lib/laundry-intake';
 import { isWorkerCode, noteWorkerPassExpired, readWorkerSession } from '@/lib/staff-session';
 import { deviceKey } from '@/lib/staff-join';
+import { askForBackgroundSend, dropFromOutbox, keepInOutbox, outboxKey } from '@/lib/laundry-outbox';
 import { currentActor } from '@/lib/current-actor';
 import { shopStorage } from '@/lib/shop-storage';
 import { readLaundryPacking, type LaundryPacking } from '@/lib/supply-stock';
@@ -902,13 +903,64 @@ async function syncRunDetails(code: string, record: LocalLaundryRecord): Promise
   return true;
 }
 
+/** What the cloud is sent for a new job, the same from the page and from the background. */
+function walkinArgs(record: LocalLaundryRecord): Record<string, unknown> {
+  return {
+    p_client_ref: record.clientRef,
+    p_tag_code: record.tagCode,
+    p_customer_name: record.customerName,
+    p_customer_phone: record.customerPhone,
+    p_service_id: record.serviceId,
+    p_service_name: record.serviceName,
+    p_pricing: record.pricing,
+    p_billing_quantity: record.billingQuantity,
+    p_total: record.total,
+    p_notes: JSON.stringify({
+      instructions: record.notes,
+      customer_address: record.customerAddress || '',
+      promised_for: record.promisedFor || '',
+      wash_method_id: record.washMethodId || '',
+      wash_method_name: record.washMethodName || '',
+      dry_method_id: record.dryMethodId || '',
+      dry_method_name: record.dryMethodName || '',
+      ...(record.listPrice ? { list_price: record.listPrice } : {}),
+      ...(record.recordedByName ? { recorded_by_name: record.recordedByName, recorded_by_role: record.recordedByRole || '' } : {}),
+    }),
+    p_garments: record.garments.map(item => ({
+      garment_type: item.garmentType,
+      quantity: item.quantity,
+      unit_price: Math.max(0, Number(item.unitPrice) || 0),
+      subtotal: Number.isFinite(Number(item.subtotal)) ? Math.max(0, Number(item.subtotal)) : Math.max(0, Number(item.unitPrice) || 0) * item.quantity,
+    })),
+  };
+}
+
+/**
+ * A worker's new job, also handed to the service worker, so it still goes if
+ * the app is closed or frozen before the page's own send does. Asked to wake
+ * only when this page cannot send it now; while the app is open the page
+ * sends it, and LaundrySyncAgent asks again when the app is put away.
+ */
+function keepForBackground(code: string, record: LocalLaundryRecord, offline: boolean): void {
+  if (!isWorkerCode(code) || record.syncStatus === 'synced' || record.cloudStageOnly) return;
+  const session = readWorkerSession();
+  if (!session) return;
+  void keepInOutbox(outboxKey(code, record.clientRef), {
+    rpc: 'staff_laundry_walkin',
+    args: { p_token: session.token, p_device_key: deviceKey(), ...walkinArgs(record) },
+    at: new Date().toISOString(),
+  }).then(() => { if (offline) return askForBackgroundSend(); });
+}
+
 async function sendLaundryRecord(normalized: string, clientRef: string): Promise<SendOutcome> {
   const key = `${normalized}:${clientRef}`;
   if (inflight.has(key)) return 'busy';
 
   const record = getLocalLaundryRecord(normalized, clientRef);
   if (!record || (record.syncStatus === 'synced' && !needsRunSync(record))) return 'nothing-to-send';
-  if (typeof navigator !== 'undefined' && !navigator.onLine) return 'offline';
+  const offline = typeof navigator !== 'undefined' && !navigator.onLine;
+  keepForBackground(normalized, record, offline);
+  if (offline) return 'offline';
 
   inflight.add(key);
   try {
@@ -923,34 +975,9 @@ async function sendLaundryRecord(normalized: string, clientRef: string): Promise
       noteSend(normalized, clientRef, { runSynced });
       return 'sent';
     }
-    const { data, error } = record.cloudStageOnly ? { data: null, error: null } : await laundryDoor(normalized, 'walkin', {
-      p_client_ref: record.clientRef,
-      p_tag_code: record.tagCode,
-      p_customer_name: record.customerName,
-      p_customer_phone: record.customerPhone,
-      p_service_id: record.serviceId,
-      p_service_name: record.serviceName,
-      p_pricing: record.pricing,
-      p_billing_quantity: record.billingQuantity,
-      p_total: record.total,
-      p_notes: JSON.stringify({
-        instructions: record.notes,
-        customer_address: record.customerAddress || '',
-        promised_for: record.promisedFor || '',
-        wash_method_id: record.washMethodId || '',
-        wash_method_name: record.washMethodName || '',
-        dry_method_id: record.dryMethodId || '',
-        dry_method_name: record.dryMethodName || '',
-        ...(record.listPrice ? { list_price: record.listPrice } : {}),
-        ...(record.recordedByName ? { recorded_by_name: record.recordedByName, recorded_by_role: record.recordedByRole || '' } : {}),
-      }),
-      p_garments: record.garments.map(item => ({
-        garment_type: item.garmentType,
-        quantity: item.quantity,
-        unit_price: Math.max(0, Number(item.unitPrice) || 0),
-        subtotal: Number.isFinite(Number(item.subtotal)) ? Math.max(0, Number(item.subtotal)) : Math.max(0, Number(item.unitPrice) || 0) * item.quantity,
-      })),
-    });
+    const { data, error } = record.cloudStageOnly ? { data: null, error: null } : await laundryDoor(normalized, 'walkin', walkinArgs(record));
+    // The cloud answered for this job - yes or no - so the background has nothing to send.
+    if (!record.cloudStageOnly && (!error || error.code)) void dropFromOutbox(outboxKey(normalized, clientRef));
 
     if (error) return noteFailure(normalized, clientRef, record, error);
 

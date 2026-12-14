@@ -4,8 +4,11 @@
 import { precacheAndRoute, cleanupOutdatedCaches, matchPrecache } from 'workbox-precaching';
 import { registerRoute, setCatchHandler } from 'workbox-routing';
 import { NetworkFirst, StaleWhileRevalidate } from 'workbox-strategies';
+import { LAUNDRY_OUTBOX_SYNC_TAG, sendOutbox } from './lib/laundry-outbox';
 
 declare const self: ServiceWorkerGlobalScope;
+// Vite fills these in when it builds this worker, as it does for the app.
+declare global { interface ImportMeta { readonly env: Record<string, string> } }
 cleanupOutdatedCaches();
 const STOREFLOW_PRECACHE = self.__WB_MANIFEST;
 precacheAndRoute(STOREFLOW_PRECACHE);
@@ -253,6 +256,17 @@ async function drainQueuedNotices() {
 
 // Chrome wakes an installed app's worker on its own schedule. This is the only
 // route by which these notices reach a closed phone without a backend.
+/*
+ * A worker's new laundry jobs that the page did not get to the cloud - the app
+ * was closed or frozen straight after saving, or there was no signal. The
+ * phone wakes this once it has a connection, app open or not; a rejection
+ * makes it try again later. See lib/laundry-outbox.
+ */
+self.addEventListener('sync', (event: any) => {
+  if (event.tag !== LAUNDRY_OUTBOX_SYNC_TAG) return;
+  event.waitUntil(sendOutbox(import.meta.env.VITE_SUPABASE_URL, import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY));
+});
+
 self.addEventListener('periodicsync', (event: any) => {
   if (event.tag !== 'storeflow-notices') return;
   event.waitUntil(drainQueuedNotices());
