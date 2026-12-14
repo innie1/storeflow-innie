@@ -39,6 +39,7 @@ describe('laundry staff home', () => {
     expect(screen.getByText('Ready for pickup')).toBeTruthy();
     expect(screen.getByRole('button', { name: /New job/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Find customer/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Record expense/ })).toBeTruthy();
     expect(screen.getByText('Ada')).toBeTruthy();
     expect(screen.getByRole('button', { name: /To wash\s*2/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /Ready for pickup\s*1/ })).toBeTruthy();
@@ -48,6 +49,7 @@ describe('laundry staff home', () => {
   it('an attendant sees the work but not the money', () => {
     home({ role: 'attendant', name: 'Bisi', permissions: {} });
     expect(screen.queryByText('Money taken today')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Record expense/ })).toBeNull();
     expect(screen.getByText('To wash')).toBeTruthy();
     expect(screen.getByRole('button', { name: /New job/ })).toBeTruthy();
   });

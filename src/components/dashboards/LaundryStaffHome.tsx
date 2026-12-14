@@ -1,10 +1,11 @@
-import { Plus, Search } from 'lucide-react';
+import { Plus, Search, Wallet } from 'lucide-react';
 import type { StoreData, TabId } from '@/types/store';
 import { useLaundryDayBoard, useLaundryRecords, openLaundryList } from '@/components/laundry/LaundryDayBoard';
 import { requestLaundryWorkspace } from '@/lib/laundry-workspace';
 import { canOpenTab, canSeeMoney } from '@/lib/permissions';
 import { isBusinessTabAllowed } from '@/lib/business-runtime';
 import { LAUNDRY_WORKFLOW_STAGES } from '@/lib/laundry-offline';
+import { requestExpenseForm } from '@/lib/expense-shortcut';
 
 interface Props {
   store: StoreData;
@@ -63,7 +64,7 @@ export default function LaundryStaffHome({ store, orders = [], onNavigate, curre
         </section>
       )}
 
-      {(seesJobs || may('customers' as TabId)) && (
+      {(seesJobs || may('customers' as TabId) || may('expenses' as TabId)) && (
         <section className="grid grid-cols-2 gap-2">
           {seesJobs && (
             <button type="button" onClick={() => { requestLaundryWorkspace('record'); onNavigate('laundry-records'); }}
@@ -75,6 +76,12 @@ export default function LaundryStaffHome({ store, orders = [], onNavigate, curre
             <button type="button" onClick={() => onNavigate('customers')}
               className="h-12 rounded-2xl border border-border bg-card font-display font-bold flex items-center justify-center gap-1.5">
               <Search className="w-4 h-4" /> Find customer
+            </button>
+          )}
+          {may('expenses' as TabId) && (
+            <button type="button" onClick={() => { requestExpenseForm(); onNavigate('expenses'); }}
+              className="h-12 rounded-2xl border border-border bg-card font-display font-bold flex items-center justify-center gap-1.5 last:odd:col-span-2">
+              <Wallet className="w-4 h-4" /> Record expense
             </button>
           )}
         </section>
