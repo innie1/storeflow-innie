@@ -1,6 +1,7 @@
 import StreakDetailsPanel from '@/components/streaks/StreakDetailsPanel';
 import { Lock, ChevronDown, Bell, User, UserCheck } from 'lucide-react';
 import ScrollLock from '@/components/ScrollLock';
+import UnsentJobsTag from '@/components/laundry/UnsentJobsTag';
 import type { IndexScreenReady } from './useIndexScreen';
 
 /**
@@ -35,6 +36,7 @@ export default function AppHeader({ s }: { s: IndexScreenReady }) {
         </button>
         <span className="text-xs text-muted-foreground mt-0.5">
           {new Date().toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' })}
+          {store.staffDevice && <UnsentJobsTag accessCode={store.accessCode} />}
         </span>
       </div>
 
