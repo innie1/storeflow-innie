@@ -116,3 +116,11 @@ it('asks before an owner can undo an Intake payment and keeps the reason when co
     balance: 4000, undonePayments: [{ reason: 'Wrong amount', undoneBy: 'Test owner' }],
   });
 });
+
+it("opens on the job a customer's page asked for, with its payment buttons", async () => {
+  setShopCloudOrders(code, [order]);
+  requestLaundryWorkspace('records', 'all', 'MO1234');
+  render(<LaundryWorkspace store={store} orders={[order]} onUpdate={() => {}} currentUser={{ id: 'manager', role: 'manager', name: 'Test worker' }} />);
+  expect(screen.getByDisplayValue('MO1234')).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Take ₦4,000 in cash' })).toBeTruthy();
+});

@@ -25,6 +25,8 @@ interface Props {
   onEdit: () => void;
   onDelete: () => void;
   onClose: () => void;
+  /** Opens this bundle where its money is taken, for somebody allowed to take it. */
+  onTakePayment?: (tagCode: string) => void;
 }
 
 const money = (value: number) => `₦${Math.round(value).toLocaleString()}`;
@@ -32,7 +34,7 @@ const shortDate = (at: number) =>
   at ? new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' }) : '';
 
 export default function CustomerSheet({
-  store, customer, orders, canSeeMoney, signal, onFollowUp, onEdit, onDelete, onClose,
+  store, customer, orders, canSeeMoney, signal, onFollowUp, onEdit, onDelete, onClose, onTakePayment,
 }: Props) {
   const history = useMemo(() => customerHistory(store, customer, orders || []), [store, customer, orders]);
   const impact = canSeeMoney ? impactLine(history) : null;
@@ -137,6 +139,12 @@ export default function CustomerSheet({
                   </p>
                 </div>
               </div>
+              {onTakePayment && bundle.balance > 0 && (
+                <button type="button" onClick={() => onTakePayment(bundle.tagCode)}
+                  className="mt-2 w-full h-10 rounded-xl bg-amber-500 text-black text-xs font-display font-black">
+                  Take payment {money(bundle.balance)}
+                </button>
+              )}
             </div>
           ))}
         </div>

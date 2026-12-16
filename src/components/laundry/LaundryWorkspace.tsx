@@ -6,6 +6,7 @@ import LaundryWalkInIntake from '@/components/laundry/LaundryWalkInIntake';
 import {
   consumeLaundryWorkspaceView,
   consumeLaundryWorkspaceFilter,
+  consumeLaundryWorkspaceSearch,
   getLaundryRecordSearchText,
   LAUNDRY_INTAKE_OPEN_SIGNAL,
   parseLaundryRecordMetadata,
@@ -107,8 +108,8 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
     if (requested === 'records' && shopLaundryRecords(store.accessCode).length === 0) return 'record';
     return requested;
   });
-  const [search, setSearch] = useState('');
-  const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [search, setSearch] = useState(consumeLaundryWorkspaceSearch);
+  const [debouncedSearch, setDebouncedSearch] = useState(search);
   /*
    * Opened on whatever sent us here.
    *
@@ -257,6 +258,8 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
        */
       const list = consumeLaundryWorkspaceFilter();
       if (list && FILTERS.some(item => item.id === list)) setFilter(list as RecordFilter);
+      const find = consumeLaundryWorkspaceSearch();
+      if (find) setSearch(find);
     };
     window.addEventListener(LAUNDRY_INTAKE_OPEN_SIGNAL, onWorkspaceViewRequested);
     return () => window.removeEventListener(LAUNDRY_INTAKE_OPEN_SIGNAL, onWorkspaceViewRequested);

@@ -180,7 +180,7 @@ export default function Index() {
       case 'marketplace':
         return <Marketplace store={store} onUpdate={setStore} />;
       case 'customers':
-        return <Customers store={store} onUpdate={setStore} orders={orders} currentUser={currentUser} />;
+        return <Customers store={store} onUpdate={setStore} orders={orders} currentUser={currentUser} onNavigate={handleNavigate} />;
       case 'suppliers':
         return <Suppliers store={store} onUpdate={setStore} />;
       case 'goals':

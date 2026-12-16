@@ -12,7 +12,9 @@ import { owedByCustomer } from '@/lib/flow-service-brain';
 import { customerStanding, explainStanding } from '@/lib/customer-rhythm';
 import ScrollLock from '@/components/ScrollLock';
 import CustomerSheet from '@/components/customers/CustomerSheet';
-import { canSeeMoney, type ActingUser } from '@/lib/permissions';
+import { canOpenTab, canSeeMoney, type ActingUser } from '@/lib/permissions';
+import { isBusinessTabAllowed } from '@/lib/business-runtime';
+import { requestLaundryWorkspace } from '@/lib/laundry-workspace';
 
 interface CustomersProps {
   store: StoreData;
@@ -21,9 +23,11 @@ interface CustomersProps {
   orders?: any[];
   /** Who is looking, so the takings stay with the people trusted with them. */
   currentUser?: ActingUser | null;
+  /** To open a customer's bundle where its money is taken. */
+  onNavigate?: (tab: any) => void;
 }
 
-export default function Customers({ store, onUpdate, orders, currentUser }: CustomersProps) {
+export default function Customers({ store, onUpdate, orders, currentUser, onNavigate }: CustomersProps) {
   const [searchQuery, setSearchQuery] = useState('');
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingCustomer, setEditingCustomer] = useState<Customer | null>(null);
@@ -234,6 +238,9 @@ export default function Customers({ store, onUpdate, orders, currentUser }: Cust
           onEdit={() => { setOpenId(null); startEdit(openCustomer); }}
           onDelete={() => { if (handleDeleteCustomer(openCustomer.id)) setOpenId(null); }}
           onClose={() => setOpenId(null)}
+          onTakePayment={onNavigate && canOpenTab('laundry-records', currentUser) && isBusinessTabAllowed(store, 'laundry-records')
+            ? tagCode => { requestLaundryWorkspace('records', 'all', tagCode); setOpenId(null); onNavigate('laundry-records'); }
+            : undefined}
         />
       )}
 
