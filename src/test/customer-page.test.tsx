@@ -99,6 +99,27 @@ describe('the list itself', () => {
   });
 
   it('is given the cloud bundles and who is looking', () => {
-    expect(readSource('src/pages/Index.tsx')).toContain('<Customers store={store} onUpdate={setStore} orders={orders} currentUser={currentUser} />');
+    expect(readSource('src/pages/Index.tsx')).toContain('<Customers store={store} onUpdate={setStore} orders={orders} currentUser={currentUser} onNavigate={handleNavigate} />');
+  });
+});
+
+/** Asked by the owner: money can be taken from wherever a customer's job is opened, not only at intake. */
+describe('taking payment from a customer\'s page', () => {
+  const open = (role: string, onNavigate = vi.fn()) => {
+    render(<Customers store={shop()} onUpdate={() => {}} orders={[]} currentUser={{ role }} onNavigate={onNavigate} />);
+    fireEvent.click(screen.getByRole('button', { name: /Musa Bello/ }));
+    return onNavigate;
+  };
+
+  it('opens the job in Records, found, where its payment buttons are', () => {
+    const onNavigate = open('attendant');
+    fireEvent.click(screen.getByRole('button', { name: 'Take payment ₦600' }));
+    expect(onNavigate).toHaveBeenCalledWith('laundry-records');
+    expect(sessionStorage.getItem('storeflow-laundry-workspace-search')).toBe('AAAAA1');
+  });
+
+  it('is not offered to a role that cannot open the jobs', () => {
+    open('cashier');
+    expect(screen.queryByRole('button', { name: /Take payment/ })).toBeNull();
   });
 });

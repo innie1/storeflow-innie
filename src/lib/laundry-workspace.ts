@@ -10,6 +10,8 @@ export const LAUNDRY_WORKSPACE_VIEW_STORAGE = 'storeflow-laundry-workspace-view'
  * "arrive at the workspace looking at something particular" rather than two.
  */
 export const LAUNDRY_WORKSPACE_FILTER_STORAGE = 'storeflow-laundry-workspace-filter';
+/** One job to find, typed into the search for the caller - a customer's bundle to take money for. */
+export const LAUNDRY_WORKSPACE_SEARCH_STORAGE = 'storeflow-laundry-workspace-search';
 export const LAUNDRY_INTAKE_OPEN_STORAGE = 'storeflow-open-laundry-intake';
 export const LAUNDRY_INTAKE_OPEN_SIGNAL = 'storeflow:open-laundry-intake';
 
@@ -23,8 +25,10 @@ export function resolveLaundryWorkspaceView(value: string | null | undefined): L
   return value === 'record' ? 'record' : 'records';
 }
 
-export function requestLaundryWorkspace(view: LaundryWorkspaceView, filter?: string): void {
+export function requestLaundryWorkspace(view: LaundryWorkspaceView, filter?: string, search?: string): void {
   if (typeof window === 'undefined') return;
+  if (search) window.sessionStorage.setItem(LAUNDRY_WORKSPACE_SEARCH_STORAGE, search);
+  else window.sessionStorage.removeItem(LAUNDRY_WORKSPACE_SEARCH_STORAGE);
   window.sessionStorage.setItem(LAUNDRY_WORKSPACE_VIEW_STORAGE, view);
   if (filter) window.sessionStorage.setItem(LAUNDRY_WORKSPACE_FILTER_STORAGE, filter);
   else window.sessionStorage.removeItem(LAUNDRY_WORKSPACE_FILTER_STORAGE);
@@ -47,6 +51,14 @@ export function consumeLaundryWorkspaceFilter(): string | null {
   const filter = window.sessionStorage.getItem(LAUNDRY_WORKSPACE_FILTER_STORAGE);
   window.sessionStorage.removeItem(LAUNDRY_WORKSPACE_FILTER_STORAGE);
   return filter;
+}
+
+/** The job to find, once. Cleared as it is read, like the list. */
+export function consumeLaundryWorkspaceSearch(): string {
+  if (typeof window === 'undefined') return '';
+  const search = window.sessionStorage.getItem(LAUNDRY_WORKSPACE_SEARCH_STORAGE) || '';
+  window.sessionStorage.removeItem(LAUNDRY_WORKSPACE_SEARCH_STORAGE);
+  return search;
 }
 
 export function consumeLaundryWorkspaceView(): LaundryWorkspaceView {
