@@ -180,6 +180,7 @@ describe('every buy of soap, light or anything used up, side by side', () => {
       clientRef: `r${records.length}`, accessCode: code, tagCode: `T${records.length}`, customerName: 'A',
       serviceId: 'svc', serviceName: 'Wash & Iron', garments: [{ garmentType: 'Shirt', quantity: pieces }],
       pieceCount: pieces, total: pieces * 500, createdAt: at.toISOString(), workflowStage: 'collected', syncStatus: 'synced',
+      stageHistory: [{ stage: 'washing', at: at.toISOString() }],
     });
     // Light: 5 Oct to 20 Nov covers 800 pieces across both months; the next
     // two bills cover the same, and the one after goes twice as far.

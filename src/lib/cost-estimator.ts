@@ -298,6 +298,17 @@ export function utilityPace(store: StoreData): SupplyPace[] {
   return lotPaces(store, 'Utilities', utilityKey, () => true);
 }
 
+/** Staff often only tap Ready at collection, so work is taken as done by day 3 at the latest. */
+const WORK_DONE_BY_DAYS = 3;
+
+/** When a bundle's light was used: its first step past Received, or day 3 after drop-off if sooner. */
+function workedAt(record: { createdAt?: unknown; stageHistory?: { stage: string; at: string }[] }): number {
+  const latest = new Date(String(record.createdAt || '')).getTime() + WORK_DONE_BY_DAYS * DAY;
+  const times = (record.stageHistory || []).filter(step => step.stage !== 'received').map(step => Date.parse(step.at)).filter(Number.isFinite);
+  const at = Math.min(latest, ...times);
+  return at <= Date.now() ? at : NaN;
+}
+
 function lotPaces(
   store: StoreData,
   category: ExpenseCategory,
@@ -322,7 +333,8 @@ function lotPaces(
   const handled = (accessCode ? shopLaundryRecords(accessCode) : [])
     .map(record => ({
       counted: counts(record),
-      at: new Date(String(record.createdAt || '')).getTime(),
+      // Light is used when the work is done, not when clothes come in.
+      at: category === 'Utilities' ? workedAt(record) : new Date(String(record.createdAt || '')).getTime(),
       pieces: Number(record.pieceCount) || 0,
       total: Number(record.total) || 0,
       // Who put it in to wash; the person who took it in when nobody did.
