@@ -40,10 +40,9 @@ export function ProfitDetails({ data }: { data: ReturnType<typeof monthlyPiecePr
   if (data.perPiece == null) return <p>This month · {data.reason}</p>;
   return <div className="space-y-3 text-sm">
     <p className="text-lg font-bold">This month · {money(data.perPiece)} estimated</p>
-    {[['Work taken in', money(data.value)], ['Running costs', money(data.variable)], ['Full month fixed costs', money(data.fixed)],
-      ['Estimated costs', money(data.total)], ['Estimated profit', money(data.profit)], ['Pieces taken in', data.pieces]].map(([label, value]) =>
+    {[['Work taken in', money(data.value)], ['Running costs', money(data.variable)], ['Pieces taken in', data.pieces]].map(([label, value]) =>
       <div key={label} className="flex justify-between border-b border-border pb-2"><span>{label}</span><strong>{value}</strong></div>)}
-    <p className="font-bold">{money(data.profit)} ÷ {data.pieces} ≈ {money(data.perPiece)} per piece</p>
+    <p className="font-bold">{money(data.value - data.variable)} ÷ {data.pieces} ≈ {money(data.perPiece)} per piece</p>
     <section className="space-y-2">
       <h4 className="font-bold">By service · estimated</h4>
       {data.byService.length === 0 ? <p>Could not match costs to services.</p> : <>
@@ -58,18 +57,22 @@ export function ProfitDetails({ data }: { data: ReturnType<typeof monthlyPiecePr
           </summary>
           <div className="rounded-xl bg-surface-2 p-3 mb-2 space-y-1">
             <strong>{pieceLabel(row.pieces)} · {money(row.profit / row.pieces)} profit per piece</strong>
-            <p>Running costs · {money(row.direct)}</p>
+            <p>Running costs · {money(row.cost)}</p>
             {row.parts.map(part => <p className="text-xs" key={part.label}>{part.label} · {money(part.perPiece * row.pieces)}{part.assumed && ' (estimated)'}</p>)}
-            <p>Fixed costs · {money(row.shared)}</p>
           </div>
         </details>)}
         <div className="grid grid-cols-4 gap-1 text-xs text-right font-bold tabular-nums [overflow-wrap:anywhere]">
-          <span className="text-left">Total</span><span>{money(data.value)}</span><span>{money(data.total)}</span><span>{money(data.profit)}</span>
+          <span className="text-left">Total</span><span>{money(data.value)}</span><span>{money(data.variable)}</span><span>{money(data.value - data.variable)}</span>
         </div>
-        <p className="text-xs text-muted-foreground">Fixed costs are shared equally per piece. Soap applies only to washed clothes. Power is split by washing and ironing steps.</p>
+        <p className="text-xs text-muted-foreground">Soap applies only to washed clothes. Power is split by washing and ironing steps.</p>
       </>}
     </section>
-    <p>Includes unpaid orders and the full month’s fixed costs. Uses work taken in so far.</p>
+    <section className="space-y-2">
+      <h4 className="font-bold">Month · after rent and wages</h4>
+      {[['Rent and wages, full month', money(data.fixed)], ['Estimated profit', money(data.profit)]].map(([label, value]) =>
+        <div key={label} className="flex justify-between border-b border-border pb-2"><span>{label}</span><strong>{value}</strong></div>)}
+    </section>
+    <p>Rent and wages come off the month’s total, not off each piece. Includes unpaid orders. Uses work taken in so far.</p>
     {!data.fixed && <p>No fixed costs recorded.</p>}
     {data.guessed && <p>Soap uses a starter estimate.</p>}
     {data.missing.length > 0 && <p>Still learning usage for {data.missing.join(', ')}. Costs may be incomplete.</p>}

@@ -224,7 +224,7 @@ it('opens current stage rows with remaining pieces, using the last move and no i
   expect(summary.closest('details')?.textContent).toContain('A104 · Ada4 pieces3h');
 });
 
-it('allocates soap, power, labour and rent to services and reconciles the monthly profit', () => {
+it('allocates soap, power and labour to services and keeps rent off each piece', () => {
   const store=shop();
   records.push(...['Full service','Wash only','Iron only'].map((serviceName,i)=>({
     ...order('s'+i,'Ada','2026-12-02'),serviceName,pieceCount:10,total:[10000,5000,2000][i]
@@ -235,17 +235,19 @@ it('allocates soap, power, labour and rent to services and reconciles the monthl
   const data=monthlyPieceProfit(store,records,+now);
   expect(data.total).toBe(8100);
   expect(data.byService?.map(r=>[r.name,r.cost,r.profit])).toEqual([
-    ['Full service',3300,6700],['Wash only',2300,2700],['Iron only',2500,-500]]);
+    ['Full service',2300,7700],['Wash only',1300,3700],['Iron only',1500,500]]);
   render(<BusinessAnalytics store={store}/>);
   fireEvent.click(screen.getByText('Profit per piece'));
   const iron=screen.getByText('Iron only ›').closest('summary')!;
   fireEvent.click(iron);
-  expect(iron.textContent).toContain('−₦500');
+  expect(iron.textContent).toContain('₦500');
+  expect(iron.closest('details')?.textContent).not.toContain('Fixed costs');
   expect(iron.closest('details')?.textContent).toContain('piece-work pay · ₦500');
   expect(iron.closest('details')?.textContent).not.toContain('soap');
   store.expenses[1].amount=3001;
   const rounded=monthlyPieceProfit(store,records,+now);
-  expect(rounded.byService?.reduce((n,r)=>n+r.profit,0)).toBe(rounded.profit);
+  expect(rounded.byService?.reduce((n,r)=>n+r.profit,0)).toBe(rounded.value-rounded.variable);
+  expect(rounded.profit).toBe(rounded.value-rounded.variable-rounded.fixed);
 });
 
 it('does not use a cloud order edit as the start of drying', () => {

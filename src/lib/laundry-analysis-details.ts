@@ -66,21 +66,19 @@ export function monthlyPieceProfit(store: StoreData, bundles: Bundle[], now: num
   const total = Math.round(fixed) + variable;
   const profit = value - total;
   const { services } = allocateServiceCosts(store, bundles, costs, month.start, now + 1);
-  // Round cumulative shares, so the displayed rows add back to the exact monthly totals.
+  // A piece carries only what doing it used up: soap, light, packing, piece-work pay.
+  // Rent and wages come off the month's total, never split over the clothes brought in so far.
   let running = 0;
   let counted = 0;
   const byService = services.map(service => {
     const before = running;
     running += (service.perPiece ?? 0) * service.pieces;
-    const shared = Math.round(Math.round(fixed) * (counted + service.pieces) / pieces)
-      - Math.round(Math.round(fixed) * counted / pieces);
     counted += service.pieces;
-    const direct = Math.round(running) - Math.round(before);
-    const cost = direct + shared;
-    return { ...service, shared, direct, cost, profit: service.value - cost };
+    const cost = Math.round(running) - Math.round(before);
+    return { ...service, cost, profit: service.value - cost };
   });
   const reconciled = counted === pieces && Math.round(running) === variable;
-  return { byService: reconciled ? byService : [], value, pieces, fixed: Math.round(fixed), variable, total, profit, perPiece: profit / pieces,
+  return { byService: reconciled ? byService : [], value, pieces, fixed: Math.round(fixed), variable, total, profit, perPiece: (value - variable) / pieces,
     guessed: costs.guessedSpend > 0, missing: costs.waitingOn };
 }
 
