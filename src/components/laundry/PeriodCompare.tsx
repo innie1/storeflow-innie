@@ -12,7 +12,6 @@ import {
   periodLabel,
   periodDates,
   periodReport,
-  periodHeadline,
   periodsSoFar,
   type Change,
   type PeriodBundle,
@@ -158,6 +157,7 @@ export default function PeriodCompare({ store, now: at }: { store: StoreData; no
   const [unit, setUnit] = useState<PeriodUnit>('week');
   const starts = useMemo(() => periodsSoFar(store, bundles, unit, now), [store, bundles, unit, now]);
   const [pickedStart, setPickedStart] = useState<number | null>(null);
+  const [showAll, setShowAll] = useState(false);
   const index = pickedStart === null ? 0 : Math.max(0, starts.indexOf(pickedStart));
   const setPicked = (position: number) => setPickedStart(position === 0 ? null : starts[position]);
   const start = starts[index];
@@ -245,7 +245,6 @@ export default function PeriodCompare({ store, now: at }: { store: StoreData; no
         <div>
           <p className="font-bold text-sm">{report.label}{report.current ? ' · so far' : ''}</p>
           <p className="text-[11px] text-muted-foreground">{report.dates}</p>
-          <p className="text-sm text-foreground leading-snug mt-2" data-testid="period-sentence">{periodHeadline(report)}</p>
         </div>
 
         <div className="grid grid-cols-2 gap-2">
@@ -275,6 +274,10 @@ export default function PeriodCompare({ store, now: at }: { store: StoreData; no
           />
         </div>
 
+        {/* The four figures above answer the week; the rest waits a tap away. */}
+        <details className="group rounded-xl border border-border px-3">
+          <summary className="cursor-pointer py-3 text-sm font-bold">More about {unit === 'week' ? 'this week' : 'this month'} <span className="float-right text-muted-foreground">›</span></summary>
+          <div className="space-y-4 pb-3">
         {report.bundles > 0 && (
           <div className="rounded-xl border border-border p-3 space-y-1.5">
             {(report.unknownPaymentBundles === 0 || report.paid + report.owed > 0) && (
@@ -319,6 +322,8 @@ export default function PeriodCompare({ store, now: at }: { store: StoreData; no
         <MoneySourcesBlock report={report} unit={unit} />
 
         <MoneyMethodBlock report={report} />
+          </div>
+        </details>
 
         <div>
           <p className="text-[11px] font-bold text-muted-foreground uppercase tracking-wide mb-2">
@@ -354,7 +359,7 @@ export default function PeriodCompare({ store, now: at }: { store: StoreData; no
           {unit === 'week' ? 'Recent weeks' : 'Recent months'}
         </p>
         <div className="divide-y divide-border">
-          {recent.map((row, position) => (
+          {recent.slice(0, showAll ? recent.length : 4).map((row, position) => (
             <button
               key={row.start}
               type="button"
@@ -374,6 +379,11 @@ export default function PeriodCompare({ store, now: at }: { store: StoreData; no
               </div>
             </button>
           ))}
+          {!showAll && recent.length > 4 && (
+            <button type="button" onClick={() => setShowAll(true)} className="w-full p-3 text-xs font-bold text-primary">
+              Show {recent.length - 4} more
+            </button>
+          )}
         </div>
       </div>
     </section>

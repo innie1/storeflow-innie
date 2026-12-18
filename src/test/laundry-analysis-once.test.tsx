@@ -97,11 +97,12 @@ describe('another kind of shop', () => {
 describe('the money for older work', () => {
   it('is added only when there is some', () => {
     render(<LaundryFlowCard store={shop()} range="30d" />);
-    expect(screen.queryByText(/older work included/)).toBeNull();
+    expect(screen.queryByText(/paid for older work/)).toBeNull();
     cleanup();
     const more = shop({ sales: [{ id: 's1', date: hoursAgo(2), total: 9000, profit: 9000, productId: 'x', productName: 'x', quantity: 1, unitPrice: 9000 }] });
     render(<LaundryFlowCard store={more} range="30d" />);
-    expect(screen.getByText(/older work included: ₦9,000/)).toBeTruthy();
+    expect(screen.getAllByText('Money received')[0].nextElementSibling?.textContent).toBe('₦9,000');
+    expect(screen.getByText(/paid for older work/)).toBeTruthy();
   });
 });
 

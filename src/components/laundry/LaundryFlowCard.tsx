@@ -20,11 +20,8 @@ function shortNaira(value: number): string {
   return `₦${Math.round(value)}`;
 }
 
-/** Selected for each mode, and checked against the chart surface in both. */
-function seriesColors(): { clothes: string; money: string } {
-  const dark = typeof document !== 'undefined' && document.documentElement.classList.contains('dark');
-  return dark ? { clothes: '#3987e5', money: '#d95926' } : { clothes: '#2a78d6', money: '#eb6834' };
-}
+/** Money in the page's own colour; the clothes line stays quiet beside it. */
+const COLORS = { clothes: 'hsl(var(--muted-foreground))', money: 'hsl(var(--primary))' };
 
 function useBundles(store: StoreData): FlowBundle[] {
   const version = useShopLaundryVersion();
@@ -80,7 +77,7 @@ function FlowBox({ label, value, tone }: { label: string; value: string; tone?: 
 export default function LaundryFlowCard({ store, range, now }: { store: StoreData; range: FlowRange; now?: number }) {
   const bundles = useBundles(store);
   const flow = useMemo(() => laundryFlow(store, bundles, range, now), [store, bundles, range, now]);
-  const colors = seriesColors();
+  const colors = COLORS;
   const hasFlow = flow.broughtIn > 0 || flow.moneyIn > 0;
   // Over a short stretch each point is a day worth seeing, and a single point
   // has no line to draw at all.
@@ -90,12 +87,19 @@ export default function LaundryFlowCard({ store, range, now }: { store: StoreDat
     <section className="p-4 rounded-2xl bg-card shadow-card space-y-3 text-left" aria-label="Clothes and money">
       <h3 className="font-display font-bold text-sm">Clothes and money</h3>
 
+      {/* The figure an owner asks first: money in, said once and large. */}
+      {hasFlow && <div>
+        <p className="text-[11px] text-muted-foreground">Money received</p>
+        <p className="font-display font-black text-3xl tabular-nums">{naira(flow.moneyIn)}</p>
+        {flow.moneyIn > flow.paidOnThese && <p className="text-[11px] text-muted-foreground leading-snug">Includes {naira(flow.moneyIn - flow.paidOnThese)} paid for older work.</p>}
+      </div>}
+
       <div className="space-y-2" data-testid="flow-story">
         {/* Three boxes in place of two long sentences. Who paid is in the bars below. */}
         {flow.bundles > 0 ? (
           <>
             <p className="text-[11px] text-muted-foreground">
-              {PERIOD_WORDS[flow.range]} · {flow.bundles} {flow.bundles === 1 ? 'bundle' : 'bundles'} · {flow.pieces} {flow.pieces === 1 ? 'piece' : 'pieces'}
+              {PERIOD_WORDS[flow.range]} · {flow.bundles} {flow.bundles === 1 ? 'bundle' : 'bundles'} brought in · {flow.pieces} {flow.pieces === 1 ? 'piece' : 'pieces'}
             </p>
             <div className="grid grid-cols-3 gap-2">
               {flow.unknownBundles || flow.charges.total > flow.broughtIn ? <>
@@ -122,7 +126,6 @@ export default function LaundryFlowCard({ store, range, now }: { store: StoreDat
         ) : (
           flow.story.slice(0, 1).map(line => <p key={line} className="text-sm text-foreground leading-snug">{line}</p>)
         )}
-        {flow.moneyIn > flow.paidOnThese && <p className="text-[11px] text-muted-foreground leading-snug">Received in that time, older work included: {naira(flow.moneyIn)}.</p>}
       </div>
 
       {hasFlow && (
@@ -131,7 +134,7 @@ export default function LaundryFlowCard({ store, range, now }: { store: StoreDat
             <span className="flex items-center gap-1.5"><span className="w-3 h-0.5 rounded" style={{ background: colors.clothes }} />Value of clothes brought in</span>
             <span className="flex items-center gap-1.5"><span className="w-3 h-0.5 rounded" style={{ background: colors.money }} />Money received</span>
           </div>
-          <div className="h-52" role="img" aria-label={`Line graph by ${flow.unit}. ${flow.story.join(' ')}`}>
+          <div className="h-40" role="img" aria-label={`Line graph by ${flow.unit}. ${flow.story.join(' ')}`}>
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={flow.points} margin={{ top: 8, right: 16, bottom: 0, left: 0 }}>
                 <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeOpacity={0.5} />
@@ -147,13 +150,16 @@ export default function LaundryFlowCard({ store, range, now }: { store: StoreDat
       )}
 
       {flow.bundles > 0 && (
-        <div className="space-y-2">
+        <details className="rounded-xl border border-border px-3 text-xs">
+          <summary className="cursor-pointer py-2.5 font-bold">Who has paid <span className="float-right font-normal text-muted-foreground">{flow.paidInFull} of {flow.bundles} paid in full ›</span></summary>
+          <div className="space-y-2 pb-3">
           <ShareRow label="Bundles paid in full" count={flow.paidInFull} of={flow.bundles} tone="bg-success" />
           <ShareRow label="Bundles part paid" count={flow.partPaid} of={flow.bundles} tone="bg-warning" />
           <ShareRow label="Bundles with nothing paid" count={flow.nothingPaid} of={flow.bundles} tone="bg-destructive" />
 
           <ShareRow label="Customers who have paid" count={flow.customersPaid} of={flow.customersBrought} tone="bg-success" />
-        </div>
+          </div>
+        </details>
       )}
 
       {store.staffDevice && (

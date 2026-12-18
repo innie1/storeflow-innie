@@ -39,7 +39,29 @@ type AnyRecord = Record<string, any>;
 
 /** A figure, and - for anything measured over time - the stretch it covers. */
 /** `onOpen` makes the figure a button: tapping it opens what is behind the number. */
-type Card = { label: string; value: string | number; icon: LucideIcon; period?: string; onOpen?: () => void; openLabel?: string };
+type Card = { label: string; value: string | number; icon: LucideIcon; period?: string; onOpen?: () => void; openLabel?: string; note?: string };
+
+/**
+ * One figure on one line: name on the left, number on the right, a tap where
+ * there is more. The value comes first in the markup so it stays the label's
+ * neighbour; the grid puts it on the right.
+ */
+function FigureRow({ card, period }: { card: Card; period: string }) {
+  const { label, value, period: stretch, onOpen, openLabel, note } = card;
+  // The section heading already names the stretch; say only what it adds.
+  const said = !stretch || stretch === period || stretch === 'Right now' || stretch.endsWith(period.toLowerCase());
+  const extra = note || (label === 'Waiting to be collected' ? openLabel : said ? '' : stretch!.replace(period + ' · ', ''));
+  const inside = <>
+    <p className={`col-start-2 row-start-1 text-right font-display font-black text-base tabular-nums ${label === 'Waiting to be collected' ? 'text-primary' : ''}`}>{value}</p>
+    <p className="col-start-1 row-start-1 text-sm">{label}</p>
+    {extra && <p className="col-start-1 row-start-2 col-span-2 text-[11px] text-muted-foreground leading-snug">{extra}</p>}
+    {onOpen && <ChevronRight className="col-start-3 row-start-1 w-4 h-4 text-muted-foreground" aria-hidden />}
+  </>;
+  const className = 'w-full grid grid-cols-[1fr_auto_1rem] items-center gap-x-2 px-4 py-3 text-left';
+  return onOpen
+    ? <button type="button" onClick={onOpen} className={className + ' active:bg-surface-2 transition-colors'}>{inside}</button>
+    : <div className={className}>{inside}</div>;
+}
 
 function listFromStore(store: StoreData, names: string[]): AnyRecord[] {
   const root = store as any;
@@ -358,7 +380,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
     ] as Card[] : []),
     // A balance, not a flow: what is owed right now, whichever stretch is chosen.
     ...(figures ? [
-      { label: 'Money owed', value: money(figures.owed.total), icon: UserRound, period: 'Right now',
+      { label: 'Money owed', value: money(figures.owed.total), icon: UserRound, period: 'Right now', note: 'By customers who have taken their clothes',
         onOpen: () => setDetail('owed'), openLabel: 'See by due date' },
       { label: 'Profit per piece', value: figures.profit.perPiece == null ? '—' : money(figures.profit.perPiece),
         icon: BarChart3, period: 'This month · estimated', onOpen: () => setDetail('profit'), openLabel: 'See calculation' },
@@ -381,7 +403,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
    * in, what was paid, what is owed and what was collected. Only what it does
    * not say stays here.
    */
-  const saidInClothesAndMoney = ['Jobs taken in', 'Work taken in', 'Still owed'];
+  const saidInClothesAndMoney = ['Jobs taken in', 'Work taken in', 'Still owed', 'Money received'];
   const laundryCards = serviceCards.filter(card => !saidInClothesAndMoney.includes(card.label));
 
   const cards = [
@@ -445,7 +467,17 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
 
       {isLaundry && <LaundryFlowCard store={store} range={range} now={now} />}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      {isLaundry ? <>
+        {/* What needs the owner today, apart from the stretch picked above. */}
+        <section className="rounded-2xl border border-border bg-card divide-y divide-border" aria-label="Right now">
+          <h3 className="px-4 pt-3 pb-2 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">Right now</h3>
+          {cards.filter(card => card.period === 'Right now' || card.label === 'Waiting to be collected').map(card => <FigureRow key={card.label} card={card} period={period} />)}
+        </section>
+        <section className="rounded-2xl border border-border bg-card divide-y divide-border" aria-label={period}>
+          <h3 className="px-4 pt-3 pb-2 text-[11px] font-bold uppercase tracking-wide text-muted-foreground">{period}</h3>
+          {cards.filter(card => card.period !== 'Right now' && card.label !== 'Waiting to be collected').map(card => <FigureRow key={card.label} card={card} period={period} />)}
+        </section>
+      </> : <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
         {cards.map(({ label, value, icon: Icon, period: stretch, onOpen, openLabel }) => {
           if (pickup && label === 'Waiting to be collected') {
             return <button key={label} type="button" onClick={onOpen}
@@ -472,7 +504,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
             ? <button key={label} type="button" onClick={onOpen} className="rounded-2xl border border-border bg-card p-4 text-left active:bg-surface-2 transition-colors">{inside}</button>
             : <div key={label} className="rounded-2xl border border-border bg-card p-4">{inside}</div>;
         })}
-      </div>
+      </div>}
 
       {figures && detail && <IssueSheet title={detail === 'owed' ? 'Money owed' : 'Profit per piece'} onClose={() => setDetail(null)}>
         {detail === 'owed' ? <DebtDetails data={figures.owed} /> : <ProfitDetails data={figures.profit} />}

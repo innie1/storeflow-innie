@@ -43,7 +43,7 @@ it('counts only people who returned during the selected week, once each',()=>{
   fireEvent.click(screen.getByRole('button',{name:'This week'}));
   expect(screen.getByText('Came back again').previousElementSibling?.textContent).toBe('1');
   expect(screen.getByText('Handed back').previousElementSibling?.textContent).toBe('0');
-  expect(screen.getAllByText('Money received').find(el=>el.previousElementSibling?.textContent==='₦1,000')?.previousElementSibling?.textContent).toBe('₦1,000');
+  expect(screen.getAllByText('Money received').find(el=>el.nextElementSibling?.textContent==='₦1,000')?.nextElementSibling?.textContent).toBe('₦1,000');
 });
 it('advances the current week at midnight and keeps a selected historical week on resume',()=>{
   vi.setSystemTime(new Date('2026-12-13T23:59:59'));
