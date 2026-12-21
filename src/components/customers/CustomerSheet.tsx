@@ -61,6 +61,13 @@ export default function CustomerSheet({
           <h3 className="font-display font-black text-base truncate">{customer.name}</h3>
           <p className="text-[11px] text-muted-foreground truncate">{customer.phone || 'No number yet'}</p>
           {customer.address && <p className="text-[10px] text-muted-foreground truncate">{customer.address}</p>}
+          {(() => {
+            const edit = customer.staffEdits?.[customer.staffEdits.length - 1];
+            if (!edit) return null;
+            const when = Date.parse(edit.at) ? new Date(edit.at).toLocaleDateString('en-NG', { day: 'numeric', month: 'short' }) : '';
+            const was = [edit.from?.name !== customer.name && edit.from?.name, edit.from?.phone !== customer.phone && edit.from?.phone].filter(Boolean).join(', ');
+            return <p className="text-[10px] text-warning truncate" data-staff-edit>{`Changed by ${edit.by || 'staff'}${when ? ` on ${when}` : ''}${was ? ` · was ${was}` : ''}`}</p>;
+          })()}
         </div>
         {whatsapp && (
           <a href={whatsapp} target="_blank" rel="noopener noreferrer" aria-label={`WhatsApp ${customer.name}`}

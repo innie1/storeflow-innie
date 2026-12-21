@@ -137,7 +137,8 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
     }
     return counts;
   }, [issueCache]);
-  const canManageIssues = !store.staffDevice && (!currentUser?.role || currentUser.role === 'owner');
+  // Staff follow up and close clothes issues too; each says who did it.
+  const canManageIssues = true;
   useEffect(() => {
     const changed = (event: Event) => {
       if ((event as CustomEvent<string>).detail === store.accessCode) setIssueVersion(value => value + 1);
@@ -679,13 +680,11 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                     </button>
                   )}
                   {/* Taken in under the wrong name: moved to the right
-                      customer, with what was paid and what is owed. The
-                      owner's and the counter's phone; a worker asks. */}
-                  {!store.staffDevice && (
-                    <button type="button" onClick={() => { close(); setCustomerChange(record); }} className={row}>
-                      <UserRound className="w-4 h-4 text-primary" /> Change customer
-                    </button>
-                  )}
+                      customer, with what was paid and what is owed. Staff
+                      too; the cloud keeps who moved it and you are told. */}
+                  <button type="button" onClick={() => { close(); setCustomerChange(record); }} className={row}>
+                    <UserRound className="w-4 h-4 text-primary" /> Change customer
+                  </button>
                 </>
               ) : (
                 <>

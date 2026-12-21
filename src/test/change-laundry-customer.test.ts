@@ -87,11 +87,12 @@ describe('the bundle itself', () => {
 });
 
 describe('the screen and the cloud', () => {
-  it('Orders: a Change customer button on the owner and counter phones', () => {
+  it('Orders: a Change customer button on every phone, staff included', () => {
     const source = readSource('src/components/laundry/LaundryWorkspace.tsx');
     expect(source).toContain('<ChangeCustomerSheet');
     // It sits in the card's Change menu, beside Change service.
-    expect(source).toMatch(/\{!store\.staffDevice && \(\s*<button type="button" onClick=\{\(\) => \{ close\(\); setCustomerChange\(record\); \}\}/);
+    expect(source).toMatch(/<button type="button" onClick=\{\(\) => \{ close\(\); setCustomerChange\(record\); \}\}/);
+    expect(source).not.toMatch(/\{!store\.staffDevice && \(\s*<button type="button" onClick=\{\(\) => \{ close\(\); setCustomerChange/);
   });
 
   it('the cloud changes the name, the number and keeps the last ten changes', () => {

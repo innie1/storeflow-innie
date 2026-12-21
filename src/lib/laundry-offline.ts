@@ -145,6 +145,8 @@ export interface LocalLaundryRecord {
   listPrice?: number;
   /** Each time the service was changed after intake, with why and by whom. The last ten. */
   serviceChanges?: ServiceChange[];
+  /** Each time the job was moved to another customer, and by whom (cloud's customer_changes). */
+  customerChanges?: { at: string; from?: string; to: string; by?: string; role?: string }[];
 }
 
 /** A bundle moved to another service after it was taken in - "Full service" that was only ironing. */
@@ -1159,8 +1161,21 @@ export async function changeLaundryCustomer(
     keepHere(true);
     return {};
   }
-  if (isWorkerCode(code)) return { error: 'Ask the owner to change the customer.' };
   if (typeof navigator !== 'undefined' && !navigator.onLine) return { error: 'Connect to the internet to change this bundle.' };
+  // A worker's phone goes through its own door; the cloud keeps who moved it.
+  if (isWorkerCode(code)) {
+    const session = readWorkerSession();
+    if (!session) return { error: 'Sign in again with your PIN.' };
+    const { data, error } = await (supabase as any).rpc('staff_change_laundry_customer', {
+      p_token: session.token, p_device_key: deviceKey(), p_client_ref: clientRef,
+      p_customer_name: name, p_customer_phone: phone, p_customer_id: input.customerId || null,
+    });
+    if (error) return { error: String(error.message || 'Could not change it. Try again.') };
+    if (data?.ok === false && data.error === 'expired') noteWorkerPassExpired(session.token);
+    if (!data?.ok) return { error: data?.error === 'not_allowed' ? 'Your role cannot change bundles.' : 'Sign in again with your PIN.' };
+    keepHere(false);
+    return { order: data.order };
+  }
 
   const actor = currentActor();
   const { data, error } = await (supabase as any).rpc('laundry_customer_from_counter', {

@@ -1,6 +1,7 @@
 import { StoreData, Customer } from '@/types/store';
 import { generateId } from './ids';
 import { saveStore } from './load-save';
+import { noteCustomerEdit } from '@/lib/worker-customer-edits';
 
 // ─── Customer Helpers ─────────────────────────────────────────────────────────
 /**
@@ -99,6 +100,9 @@ export function updateCustomer(store: StoreData, id: string, updates: Partial<Cu
     ...store,
     customers: (store.customers || []).map(c => c.id === id ? { ...c, ...updates } : c)
   };
+  // On a worker's phone the fix also goes to the owner's records.
+  const edited = store.staffDevice && updated.customers.find(c => c.id === id);
+  if (edited) noteCustomerEdit(store.accessCode, edited);
   saveStore(updated);
   return updated;
 }

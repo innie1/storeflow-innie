@@ -90,6 +90,11 @@ export function orderToLaundryRecord(order: any, accessCode: string): LocalLaund
     recordedByRole: m.recorded_by_role || undefined,
     listPrice: Number(m.list_price) || undefined,
     serviceChanges: readServiceChanges(m.service_changes),
+    customerChanges: Array.isArray(m.customer_changes)
+      ? m.customer_changes.filter((step: any) => step?.at && step?.to).map((step: any) => ({
+        at: String(step.at), to: String(step.to), from: step.from ? String(step.from) : undefined,
+        by: step.by ? String(step.by) : undefined, role: step.role ? String(step.role) : undefined }))
+      : undefined,
     syncStatus: 'synced',
     cloudOrderId: order?.id ? String(order.id) : undefined,
   } as LocalLaundryRecord;

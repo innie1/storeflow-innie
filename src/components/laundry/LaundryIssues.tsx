@@ -109,7 +109,7 @@ function IssueDetails({ issue, code, staff, canManage, pending }: {
   const [reironed, setReironed] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
-  const followUp = [issue.assigneeName, issue.followUp].filter(Boolean).join(' · ');
+  const followUp = [issue.assigneeName, issue.followUp, issue.followUpBy && `set by ${issue.followUpBy}`].filter(Boolean).join(' · ');
 
   const save = async () => {
     if (saving || !edit || (edit === 'resolve' && !resolution.trim())) return;

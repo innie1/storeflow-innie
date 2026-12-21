@@ -100,9 +100,9 @@ export function noticeServiceChanges(store: StoreData, records: LocalLaundryReco
   const notices: FlowNotification[] = [];
   for (const record of records) {
     const changes = record.serviceChanges || [];
-    if (!changes.length || !record.clientRef) continue;
+    if (!record.clientRef || (!changes.length && !record.customerChanges?.length)) continue;
     const latest = changes[changes.length - 1];
-    if (latest.toTotal === record.total) next = repriceLaundryDebt(next, record.clientRef, record.total, latest.to);
+    if (latest && latest.toTotal === record.total) next = repriceLaundryDebt(next, record.clientRef, record.total, latest.to);
     for (const change of changes) {
       const key = keyOf(record, change.at);
       if (seen.has(key)) continue;
@@ -110,6 +110,21 @@ export function noticeServiceChanges(store: StoreData, records: LocalLaundryReco
       if (String(change.role || '').toLowerCase() === 'owner') continue;
       if (now.getTime() - (Date.parse(change.at) || 0) > RECENT_MS) continue;
       notices.push(notice(record, change, now));
+    }
+    // A job moved to another customer by staff: told once, like a service change.
+    for (const change of record.customerChanges || []) {
+      const key = `${keyOf(record, change.at)}#customer`;
+      if (seen.has(key)) continue;
+      told.push(key);
+      if (!change.role || String(change.role).toLowerCase() === 'owner') continue;
+      if (now.getTime() - (Date.parse(change.at) || 0) > RECENT_MS) continue;
+      const line = `${record.tagCode}: ${change.from || 'customer'} → ${change.to}`;
+      notices.push({
+        id: `customer-change-${record.clientRef}-${Date.parse(change.at)}`,
+        icon: '👤', tone: 'info', date: now.toISOString(), read: false,
+        title: `${change.by || 'Someone'} moved a job to another customer`,
+        text: line, description: line, actionLabel: 'View', actionTab: 'laundry-records',
+      } as FlowNotification);
     }
   }
   if (next === store && !told.length) return null;

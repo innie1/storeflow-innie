@@ -592,6 +592,8 @@ export interface Customer {
   purchaseHistory: { date: string; amount: number; items: string; transactionId?: string }[];
   loyaltyPoints: number;
   visitsCount: number;
+  /** Fixes a worker made to this customer's details, newest last, with what they were. */
+  staffEdits?: { at: string; by?: string; role?: string; from?: { name?: string; phone?: string; address?: string } }[];
 }
 
 export type LaundryEquipmentKind = 'washer' | 'dryer' | 'washer_dryer' | 'iron' | 'other';

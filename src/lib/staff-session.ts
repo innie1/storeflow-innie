@@ -26,6 +26,7 @@ import { rpcAheadOfTypes } from '@/integrations/supabase/client';
 import { deviceKey, readJoin, writeJoin, type JoinRecord } from '@/lib/staff-join';
 import { laundryPaymentsTakenHere, type PaymentTakenHere } from '@/lib/laundry-money';
 import { saveWorkerLockTimer } from '@/lib/store-session';
+import { unsentCustomerEdits, writeCustomerEdits } from '@/lib/worker-customer-edits';
 import { getServicePricingLabel, getStoredServicePricing } from '@/lib/service-pricing';
 import { shopStorage } from '@/lib/shop-storage';
 import { getLocalLaundryRecords, laundryLocalStorageKey, type LocalLaundryRecord } from '@/lib/laundry-offline';
@@ -143,6 +144,12 @@ export function workerStoreFromView(
   for (const key of UNION_BY_ID) {
     (next as any)[key] = unionById((base as any)[key], view[key]);
   }
+  // A fix the cloud has not taken yet stays on screen until it has.
+  const edits = new Map(unsentCustomerEdits(accessCode).map(edit => [edit.id, edit]));
+  if (edits.size) next.customers = (next.customers || []).map(customer => {
+    const edit = edits.get(customer.id);
+    return edit ? { ...customer, name: edit.name, phone: edit.phone, address: edit.address || undefined } : customer;
+  });
   if (Array.isArray(view.ironingClaims) && Array.isArray(view.pieceWork)) {
     const sent = readSent(accessCode);
     const confirmed = new Set(view.pieceWork.map((entry: { id?: string }) => entry.id));
@@ -406,8 +413,9 @@ async function uploadWorkerRecords(store: StoreData): Promise<SendResult> {
   const payments = unsentLaundryPayments(store).slice(0, 50);
   const services = unsentServices(store);
   const undos = unsentUndos(store.accessCode).slice(0, 50);
+  const customerEdits = unsentCustomerEdits(store.accessCode).slice(0, 50);
   const records = unsent.customers.length + unsent.expenseRequests.length + unsent.pieceWork.length;
-  if (!records && !payments.length && !services.length && !undos.length) return { state: 'nothing' };
+  if (!records && !payments.length && !services.length && !undos.length && !customerEdits.length) return { state: 'nothing' };
   const session = readWorkerSession();
   if (!session || !navigator.onLine) return { state: 'unchanged' };
   if (session.storeRef !== store.staffDevice.storeRef || session.worker.id !== store.staffDevice.staffId) return { state: 'unchanged' };
@@ -459,6 +467,19 @@ async function uploadWorkerRecords(store: StoreData): Promise<SendResult> {
       const seen = readSeenServices(store.accessCode) || {};
       for (const service of services) if (answered.has(service.id)) seen[service.id] = serviceFingerprint(service);
       writeSeenServices(store.accessCode, seen);
+      any = true;
+    }
+  }
+
+  // After new customers, so a fix never reaches the cloud ahead of its customer.
+  if (customerEdits.length) {
+    const reply = await callCloud('staff_update_customers', { p_token: session.token, p_device_key: deviceKey(), p_customers: customerEdits });
+    if (reply && !reply.ok && SHUT_OUT.has(reply.error)) { forgetWorkerPhone(); return { state: 'shut_out' }; }
+    if (reply?.ok) {
+      const answered = new Set((Array.isArray(reply.customers) ? reply.customers : []).map(String));
+      // A newer fix made while this one was on its way stays for the next send.
+      writeCustomerEdits(store.accessCode, unsentCustomerEdits(store.accessCode)
+        .filter(edit => !(answered.has(edit.id) && customerEdits.some(sent => JSON.stringify(sent) === JSON.stringify(edit)))));
       any = true;
     }
   }

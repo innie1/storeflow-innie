@@ -22,6 +22,8 @@ export interface LaundryIssue {
   assigneeId?: string;
   assigneeName?: string;
   followUp?: string;
+  /** Who set the follow-up. */
+  followUpBy?: string;
   resolution?: string;
   resolvedAt?: string;
   resolvedBy?: string;
