@@ -45,11 +45,12 @@ describe('taking back a Paid tapped by mistake', () => {
     expect(undoLaundryPayment(once, 'b1')).toBe(once);
   });
 
-  it('is on the order row and on the payment message, on the owner phone only', () => {
+  it('is on the order row and on the payment message, for staff too', () => {
     const source = readSource('src/components/laundry/LaundryWorkspace.tsx');
     expect(source).toContain('data-undo-payment');
     expect(source).toContain("'Tap to undo'".slice(1, -1));
-    expect(source).toContain('const canUndoPayment = !store.staffDevice');
+    expect(source).toContain('const canUndoPayment = true;');
+    expect(source).toContain('queueWorkerUndos(current, undoAsk.sales, reason)');
   });
 });
 

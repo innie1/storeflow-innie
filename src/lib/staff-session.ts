@@ -20,7 +20,7 @@
  * that, and no longer, so a revoked phone is shut out at its next check.
  */
 
-import type { StoreData } from '@/types/store';
+import type { Sale, StoreData, UndoReason } from '@/types/store';
 import { DEFAULT_MANAGER_SETTINGS } from '@/types/store';
 import { rpcAheadOfTypes } from '@/integrations/supabase/client';
 import { deviceKey, readJoin, writeJoin, type JoinRecord } from '@/lib/staff-join';
@@ -342,6 +342,51 @@ export function unsentLaundryPayments(store: StoreData): WorkerLaundryPayment[] 
   return laundryPaymentsTakenHere(store).filter(payment => !sent.has(payment.id));
 }
 
+/**
+ * A payment a worker undid after the cloud already had it. The phone takes it
+ * back at once; the cloud is told the next time this phone sends, and keeps a
+ * record of who undid what, so the owner sees every undo.
+ */
+export interface WorkerUndo { key: string; id: string; amount: number; at: string; reason: UndoReason }
+
+const undoKey = (code: string) => `storeflow_staff_undos_${code}`;
+
+export function unsentUndos(code: string): WorkerUndo[] {
+  try { const list = JSON.parse(localStorage.getItem(undoKey(code)) || '[]'); return Array.isArray(list) ? list : []; } catch { return []; }
+}
+
+function writeUndos(code: string, list: WorkerUndo[]): void {
+  try { localStorage.setItem(undoKey(code), JSON.stringify(list)); } catch { /* Kept for the next try. */ }
+}
+
+/** The id a payment on this phone goes to the cloud under (see laundryPaymentsTakenHere). */
+export function workerPaymentId(store: StoreData, sale: Sale): string | null {
+  const owed = (store.pendingPayments || []).find(item => item.id === sale.pendingPaymentId);
+  if (!owed || !owed.id.startsWith('laundry-')) return null;
+  if (owed.takenInElsewhere !== true && sale.date === owed.createdAt) return `${owed.id}-in`;
+  return `${owed.id}-${Date.parse(sale.date)}`;
+}
+
+/**
+ * Remembers to take these payments back in the cloud. Call with the store as
+ * it was before the undo. A payment the cloud never got needs nothing: the
+ * phone has already dropped it, so it is never sent.
+ */
+export function queueWorkerUndos(store: StoreData, sales: Sale[], reason: UndoReason, at: Date = new Date()): number {
+  if (!store.staffDevice) return 0;
+  const sent = readSent(store.accessCode);
+  const list = unsentUndos(store.accessCode);
+  let added = 0;
+  sales.forEach((sale, index) => {
+    const id = workerPaymentId(store, sale);
+    if (!id || !sent.has(id)) return;
+    list.push({ key: `${id}@${at.getTime()}-${index}`, id, amount: sale.total, at: sale.date, reason });
+    added++;
+  });
+  if (added) writeUndos(store.accessCode, list);
+  return added;
+}
+
 export type SendResult = { state: 'sent' | 'nothing' | 'unchanged' | 'shut_out' };
 
 const workerUploads = new Map<string, Promise<SendResult>>();
@@ -360,8 +405,9 @@ async function uploadWorkerRecords(store: StoreData): Promise<SendResult> {
   const unsent = unsentRecords(store);
   const payments = unsentLaundryPayments(store).slice(0, 50);
   const services = unsentServices(store);
+  const undos = unsentUndos(store.accessCode).slice(0, 50);
   const records = unsent.customers.length + unsent.expenseRequests.length + unsent.pieceWork.length;
-  if (!records && !payments.length && !services.length) return { state: 'nothing' };
+  if (!records && !payments.length && !services.length && !undos.length) return { state: 'nothing' };
   const session = readWorkerSession();
   if (!session || !navigator.onLine) return { state: 'unchanged' };
   if (session.storeRef !== store.staffDevice.storeRef || session.worker.id !== store.staffDevice.staffId) return { state: 'unchanged' };
@@ -413,6 +459,17 @@ async function uploadWorkerRecords(store: StoreData): Promise<SendResult> {
       const seen = readSeenServices(store.accessCode) || {};
       for (const service of services) if (answered.has(service.id)) seen[service.id] = serviceFingerprint(service);
       writeSeenServices(store.accessCode, seen);
+      any = true;
+    }
+  }
+
+  // After the payments, so an undo never reaches the cloud ahead of its payment.
+  if (undos.length) {
+    const reply = await callCloud('staff_undo_payments', { p_token: session.token, p_device_key: deviceKey(), p_undos: undos });
+    if (reply && !reply.ok && SHUT_OUT.has(reply.error)) { forgetWorkerPhone(); return { state: 'shut_out' }; }
+    if (reply?.ok) {
+      const answered = new Set((Array.isArray(reply.undone) ? reply.undone : []).map(String));
+      writeUndos(store.accessCode, unsentUndos(store.accessCode).filter(undo => !answered.has(undo.key)));
       any = true;
     }
   }

@@ -274,7 +274,13 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
             type: 'sale',
             date: undone.date,
             title: serviceName,
-            subtitle: `Reversed by ${undone.undoneBy} · ${undone.reason}`,
+            subtitle: [
+              `Reversed by ${undone.undoneBy}`,
+              undone.undoneAt && !Number.isNaN(Date.parse(undone.undoneAt))
+                ? new Date(undone.undoneAt).toLocaleString('en-NG', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : '',
+              undone.reason,
+              undone.method ? `was ${undone.method === 'cash' ? 'Cash' : undone.method === 'transfer' ? 'Transfer' : undone.method}` : '',
+            ].filter(Boolean).join(' · '),
             amount: undone.amount,
             amountColor: 'text-muted-foreground',
             icon: <Undo2 className="w-4 h-4" />,

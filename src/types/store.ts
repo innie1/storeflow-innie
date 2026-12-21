@@ -139,7 +139,7 @@ export interface PendingPaymentEvent {
 }
 
 /** Why a laundry payment was undone, as the owner picked it. */
-export type UndoReason = 'Typed twice' | 'Wrong amount' | 'Wrong customer' | 'Gave money back' | 'Other';
+export type UndoReason = 'Wrong cash/transfer' | 'Typed twice' | 'Wrong amount' | 'Wrong customer' | 'Gave money back' | 'Other';
 
 /**
  * A payment that was undone. Kept on its bundle so Reports can still show it,

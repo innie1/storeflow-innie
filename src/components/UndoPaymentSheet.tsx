@@ -2,7 +2,7 @@ import { useState } from 'react';
 import ConfirmUndoDialog from '@/components/ConfirmUndoDialog';
 import type { Sale, StoreData, UndoReason } from '@/types/store';
 
-const UNDO_REASONS: UndoReason[] = ['Typed twice', 'Wrong amount', 'Wrong customer', 'Gave money back', 'Other'];
+const UNDO_REASONS: UndoReason[] = ['Wrong cash/transfer', 'Typed twice', 'Wrong amount', 'Wrong customer', 'Gave money back', 'Other'];
 
 interface Props {
   store: StoreData;

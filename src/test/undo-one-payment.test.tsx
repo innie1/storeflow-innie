@@ -72,7 +72,7 @@ it('undoes one payment from Reports and shows it crossed out', async () => {
   const saved: StoreData = update.mock.calls[0][0];
   expect(saved.sales.map(sale => sale.paymentMethod)).toEqual(['transfer']);
   expect(saved.pendingPayments![0].balance).toBe(2000);
-  const crossed = await screen.findByText('Reversed by Test owner · Typed twice');
+  const crossed = await screen.findByText(/^Reversed by Test owner · .+ · Typed twice · was Cash$/);
   expect(crossed.closest('div.p-3')?.querySelector('.line-through')).toBeTruthy();
   expect(screen.queryByRole('button', { name: 'Undo payment' })).toBeNull();
 });

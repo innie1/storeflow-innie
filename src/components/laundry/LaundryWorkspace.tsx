@@ -55,6 +55,7 @@ import { readLaundryPacking, stockUnits } from '@/lib/supply-stock';
 import PartialPickupSheet, { type PickupPayment } from '@/components/laundry/PartialPickupSheet';
 import type { PickupLine } from '@/lib/laundry-pickup';
 import UndoPaymentSheet from '@/components/UndoPaymentSheet';
+import { queueWorkerUndos, sendWorkerRecords } from '@/lib/staff-session';
 import { LaundryIssuesList, ReportLaundryIssue, type IssueOrder } from '@/components/laundry/LaundryIssues';
 import { LAUNDRY_ISSUES_CHANGED, readLaundryIssueCache, syncLaundryIssues } from '@/lib/laundry-issues';
 
@@ -177,11 +178,12 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
   const latestStore = useRef(store);
   latestStore.current = store;
   /*
-   * Undo is the owner's phone only. A worker's phone has already sent the
-   * payment to the owner, and taking it back there would leave the two
-   * phones disagreeing about what the customer owes.
+   * Anyone who can take a payment here can undo one: a worker who taps
+   * Transfer for Cash must be able to put it right at the counter. On a
+   * worker's phone the cloud is told too (queueWorkerUndos), and every undo
+   * is kept with who did it, so the owner sees it in Sales History.
    */
-  const canUndoPayment = !store.staffDevice && (!currentUser?.role || currentUser.role === 'owner');
+  const canUndoPayment = true;
   const [undoAsk, setUndoAsk] = useState<{ sales: Sale[]; code: string } | null>(null);
   const [undoBusy, setUndoBusy] = useState(false);
   const undoSaving = useRef(false);
@@ -490,9 +492,11 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
     setUndoBusy(true);
     try {
       await saveStoreDurably(next);
+      // A worker's payment the cloud already has is taken back there too.
+      if (queueWorkerUndos(current, undoAsk.sales, reason)) void sendWorkerRecords(next).catch(() => {});
       onUpdate(next);
       setUndoAsk(null);
-      showToast('Payment undone.');
+      showToast('Payment undone. Take the payment again the right way.');
     } catch {
       showToast('The payment change could not be saved on this phone.', 'error');
     } finally {
