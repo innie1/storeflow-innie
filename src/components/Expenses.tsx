@@ -17,6 +17,7 @@ import { takeExpenseFormRequest } from '@/lib/expense-shortcut';
 import { categoryFromName, COMMON_EXPENSE_NAMES } from '@/lib/expense-names';
 import DateField from '@/components/DateField';
 import LaundryExpenseFields from '@/components/LaundryExpenseFields';
+import MeterNumber from '@/components/MeterNumber';
 import { expenseItemKey, expensePurchaseNote, previousExpenseItems } from '@/lib/expense-purchases';
 import { resolveBusinessType } from '@/lib/business-runtime';
 
@@ -617,6 +618,7 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
                   autoFocus
                 />
               </div>
+              <MeterNumber store={store} category={category} note={note} onUpdate={onUpdate} />
               {laundry ? (
                 <LaundryExpenseFields history={expenseHistory} name={note} quantity={quantity} unit={unit} onName={nameExpense} onQuantity={setQuantity} onUnit={setUnit}
                   onPick={item => { setNote(item.name); setCategory(item.category); setCategoryChosen(true); setQuantity(item.quantity === undefined ? '' : String(item.quantity)); setUnit(item.unit || ''); }}

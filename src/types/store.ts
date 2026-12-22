@@ -379,6 +379,8 @@ export interface StoreProfile {
    */
   location?: string;
   phone?: string;
+  /** The shop's electricity meter number, for staff buying a light token. */
+  meterNumber?: string;
   email?: string;
   photo?: string;        // base64 data URL of store logo / profile photo
   logoStyle?: string;    // selected pre-designed logo style

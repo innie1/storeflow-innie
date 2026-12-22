@@ -7,6 +7,7 @@ import ScrollLock from '@/components/ScrollLock';
 import { categoryFromName } from '@/lib/expense-names';
 import DateField from '@/components/DateField';
 import LaundryExpenseFields from '@/components/LaundryExpenseFields';
+import MeterNumber from '@/components/MeterNumber';
 import { resolveBusinessType } from '@/lib/business-runtime';
 import { expenseItemKey, expensePurchaseNote, previousExpenseItems } from '@/lib/expense-purchases';
 
@@ -150,6 +151,7 @@ export default function RecordExpenseSheet({ store, worker, onUpdate, onClose }:
                 </div>
               </div>
 
+              <MeterNumber store={store} category={category} note={note} />
               {laundry ? (
                 <LaundryExpenseFields history={expenseHistory} name={note} quantity={quantity} unit={unit} onQuantity={setQuantity} onUnit={setUnit}
                   onName={value => {
