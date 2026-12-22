@@ -1293,6 +1293,8 @@ export interface StoreData {
   otherAssets?: number;
   /** Work claimed by per-piece workers. See piece-work. */
   pieceWork?: PieceWorkEntry[];
+  /** What the shop ran on each day, light or generator (src/lib/power-days.ts). */
+  powerDays?: import('@/lib/power-days').PowerDay[];
   /** Anonymous counts already assigned to other ironers on a worker device. */
   ironingClaims?: Pick<PieceWorkEntry, 'clientRef' | 'garmentType' | 'quantity'>[];
   /** What has actually been handed over to those workers. */

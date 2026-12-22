@@ -6,6 +6,7 @@ import { canOpenTab, canSeeMoney } from '@/lib/permissions';
 import { isBusinessTabAllowed } from '@/lib/business-runtime';
 import { LAUNDRY_WORKFLOW_STAGES } from '@/lib/laundry-offline';
 import { requestExpenseForm } from '@/lib/expense-shortcut';
+import PowerToday from '@/components/laundry/PowerToday';
 
 interface Props {
   store: StoreData;
@@ -63,6 +64,8 @@ export default function LaundryStaffHome({ store, orders = [], onNavigate, curre
           ))}
         </section>
       )}
+
+      <PowerToday store={store} />
 
       {(seesJobs || may('customers' as TabId) || may('expenses' as TabId)) && (
         <section className="grid grid-cols-2 gap-2">

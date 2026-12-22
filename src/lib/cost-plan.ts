@@ -29,6 +29,7 @@ import { consumablePace, utilityKey, utilityPace, washesClothes, MIN_PIECES_TO_E
 import { isSalaried, paydayIn, salaryRecordedFor } from '@/lib/payday';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { shopStorage } from '@/lib/shop-storage';
+import { powerUsed } from '@/lib/power-days';
 
 const DAY = 86400000;
 /** A pay day picked in Staff, not the last-day-of-the-month stand-in. */
@@ -326,7 +327,9 @@ export function costPlan(store: StoreData, now: number = Date.now()): CostPlan {
     // cannot say when any one of them is next due.
     if (pace.key === 'utilities') continue;
     const label = pace.key === 'electricity' ? 'Light' : cap(pace.key);
-    const line = supplyLine(pace, label, `utility:${pace.key}`, allRecords, now, 'Utilities');
+    // Light runs out only on light days, fuel only on generator days.
+    const used = allRecords.filter(record => powerUsed(store.powerDays, record.at, pace.key));
+    const line = supplyLine(pace, label, `utility:${pace.key}`, used, now, 'Utilities');
     if (line) lines.push(line);
   }
 

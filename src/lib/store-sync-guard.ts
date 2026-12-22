@@ -14,7 +14,7 @@ export function same(a: unknown, b: unknown): boolean {
  * The same rule as the cloud's merge_inventory_snapshot
  * (supabase/migrations/20261012131342_staff_records_and_record_merge.sql).
  */
-export const RECORD_FIELDS = ['customers', 'staffExpenseRequests', 'pieceWork', 'serviceChangeRequests'] as const;
+export const RECORD_FIELDS = ['customers', 'staffExpenseRequests', 'pieceWork', 'serviceChangeRequests', 'powerDays'] as const;
 const MERGE_FINANCIAL = FINANCIAL_FIELDS.filter(key => !(RECORD_FIELDS as readonly string[]).includes(key));
 
 type Rec = { id?: string };

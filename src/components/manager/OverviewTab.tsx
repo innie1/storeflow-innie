@@ -1,5 +1,7 @@
 import { savingsPlans, totalSavings } from '@/lib/savings-book';
-import { isServiceFirstBusiness, runsATill } from '@/lib/business-runtime';
+import { isServiceFirstBusiness, resolveBusinessType, runsATill } from '@/lib/business-runtime';
+import { saveStore } from '@/lib/store-data';
+import PowerToday from '@/components/laundry/PowerToday';
 import { DEFAULT_MANAGER_SETTINGS } from '@/types/store';
 import {
   inventoryIntelligence,
@@ -54,6 +56,7 @@ export default function OverviewTab({ s }: { s: ManagerState }) {
           the business, not to take a bundle in. */}
       {isServiceShop(store) && (
         <>
+          {resolveBusinessType(store) === 'laundry' && <PowerToday store={store} onUpdate={updated => { saveStore(updated); onUpdate(updated); }} />}
           <BreakEvenCard store={store} canSeeMoney />
           <MonthReportCard store={store} canSeeMoney />
         </>

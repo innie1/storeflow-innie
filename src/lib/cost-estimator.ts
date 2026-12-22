@@ -36,6 +36,7 @@ import { expenseItemKey, readExpensePurchase } from '@/lib/expense-purchases';
 
 import { getBusinessTemplate, isServiceFirstBusiness } from '@/lib/business-runtime';
 import { approvedLabourBetween, PIECE_WORK_CATEGORY } from '@/lib/piece-work';
+import { powerUsed } from '@/lib/power-days';
 
 /**
  * Costs that rise and fall with the amount of work done.
@@ -294,6 +295,9 @@ export function utilityKey(expense: Pick<Expense, 'note' | 'supply'>): string {
  * until it was paid again - every piece this time, because the iron runs on
  * the same power as the machines.
  */
+/** Fuel saved as a supply is still power: measured with the bills, never as soap. */
+const isFuelBuy = (expense: Expense) => expense.category === 'Consumables' && utilityKey(expense) === 'fuel';
+
 export function utilityPace(store: StoreData): SupplyPace[] {
   return lotPaces(store, 'Utilities', utilityKey, () => true);
 }
@@ -318,7 +322,8 @@ function lotPaces(
   type Purchase = { at: number; amount: number; packs: number | null; unit: string | null; hasExplicitUnit: boolean };
   const groups = new Map<string, Purchase[]>();
   for (const expense of store.expenses || []) {
-    if (expense.category !== category) continue;
+    const fuel = isFuelBuy(expense);
+    if (category === 'Utilities' ? expense.category !== category && !fuel : expense.category !== category || fuel) continue;
     const at = new Date(expense.date || '').getTime();
     const amount = Math.max(0, Number(expense.amount) || 0);
     if (!Number.isFinite(at) || amount <= 0) continue;
@@ -349,7 +354,8 @@ function lotPaces(
   const paces: SupplyPace[] = [];
   for (const [key, buys] of groups) {
     const forAllPieces = category === 'Consumables' && isPackagingSupply(key);
-    const between = (from: number, to: number) => handled.filter(record => (forAllPieces || record.counted) && record.at >= from && record.at < to);
+    const between = (from: number, to: number) => handled.filter(record => (forAllPieces || record.counted) && record.at >= from && record.at < to
+      && (category !== 'Utilities' || powerUsed(store.powerDays, record.at, key)));
     buys.sort((a, b) => a.at - b.at);
     const trips: Purchase[] = [];
     for (const buy of buys) {
@@ -508,8 +514,10 @@ export function estimateUnitCost(store: StoreData, days = 30, until?: number, fr
   let pieces = 0;
   let washedPieces = 0;
   let steps = 0;
+  const powered: { at: number; pieces: number }[] = [];
   for (const record of accessCode ? shopLaundryRecords(accessCode) : []) {
     if (!within(record.createdAt)) continue;
+    powered.push({ at: workedAt(record) || new Date(String(record.createdAt)).getTime(), pieces: Number(record.pieceCount) || 0 });
     pieces += Number(record.pieceCount) || 0;
     if (washesClothes(record)) washedPieces += Number(record.pieceCount) || 0;
     steps += (Number(record.pieceCount) || 0) * powerSteps(record);
@@ -551,11 +559,12 @@ export function estimateUnitCost(store: StoreData, days = 30, until?: number, fr
     let bills = 0;
     for (const pace of utilityPace(store)) {
       if (pace.perPiece !== null) {
-        bills += pace.perPiece * pieces;
+        // Light on light days, fuel on generator days.
+        bills += pace.perPiece * powered.reduce((n, r) => n + (powerUsed(store.powerDays, r.at, pace.key) ? r.pieces : 0), 0);
         continue;
       }
       bills += (store.expenses || [])
-        .filter(expense => expense.category === 'Utilities' && within(expense.date) && utilityKey(expense) === pace.key)
+        .filter(expense => (expense.category === 'Utilities' || isFuelBuy(expense)) && within(expense.date) && utilityKey(expense) === pace.key)
         .reduce((total, expense) => total + Math.max(0, Number(expense.amount) || 0), 0);
     }
     if (bills > 0) {
