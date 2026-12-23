@@ -17,7 +17,9 @@ import { monthWindow, monthlyFixedCosts } from '@/lib/service-breakeven';
 import { isServiceShop } from '@/lib/flow-service-brain';
 import { isStockPurchase } from '@/lib/store-data';
 import { monthlyRent } from '@/lib/rent';
-import { isSalaried } from '@/lib/payday';
+import { isSalaried, workedDuring } from '@/lib/payday';
+import { receivedBetween, saleReceived, creditRepayments } from '@/lib/money-figures';
+import { isVariableCost } from '@/lib/cost-estimator';
 import { localNumber } from '@/lib/customer-key';
 import { quietAfterDays } from '@/lib/customer-rhythm';
 import { uncollectedBundles } from '@/lib/uncollected';
@@ -107,8 +109,7 @@ function tillVisits(store: StoreData): Visit[] {
 }
 
 const sum = <T>(items: T[], pick: (item: T) => number) => items.reduce((total, item) => total + pick(item), 0);
-const received = (store: StoreData, from: number, to: number) =>
-  sum((store.sales || []).filter(sale => { const at = timeOf(sale.date); return at >= from && at < to; }), sale => Number(sale.total) || 0);
+const received = receivedBetween;
 
 export function monthInsights(store: StoreData, at: Date = new Date(), now: number = Date.now()): MonthInsights {
   const window = monthWindow(at);
@@ -128,7 +129,9 @@ export function monthInsights(store: StoreData, at: Date = new Date(), now: numb
 
   const report = monthReport(store, at);
   const fixed = laundry ? report.fixedCosts : monthlyFixedCosts(store, window, until);
-  const profit = laundry ? report.profit : sum(month, visit => sum(visit.lines, line => line.profit || 0)) - fixed;
+  // A product shop's supplies (bags, receipts) are not in its fixed costs, so they come off here.
+  const supplies = laundry ? 0 : sum((store.expenses || []).filter(e => { const at = timeOf(e.date); return at >= window.start && at < until && isVariableCost(store, e); }), e => Number(e.amount) || 0);
+  const profit = laundry ? report.profit : sum(month, visit => sum(visit.lines, line => line.profit || 0)) - fixed - supplies;
 
   // Payments by how they came in.
   const byMethod = { cash: 0, transfer: 0, other: 0 };
@@ -136,8 +139,16 @@ export function monthInsights(store: StoreData, at: Date = new Date(), now: numb
     const time = timeOf(sale.date);
     if (time < window.start || time >= window.end) continue;
     const method = String(sale.paymentMethod || '');
+    // A sale on credit brought in only what was paid at the till.
+    const paid = saleReceived(sale);
+    if (paid) { byMethod.cash += paid.cash; byMethod[method === 'transfer' || method === 'mixed' ? 'transfer' : 'other'] += paid.bank; continue; }
     const slot = method === 'cash' ? 'cash' : method === 'transfer' ? 'transfer' : 'other';
     byMethod[slot] += Number(sale.total) || 0;
+  }
+  for (const event of creditRepayments(store, window.start, window.end)) {
+    const split = event.allocation || { cash: event.method === 'cash' ? event.amount : 0, bank: event.method === 'cash' ? 0 : event.amount };
+    byMethod.cash += split.cash;
+    byMethod[event.method === 'transfer' || event.method === 'mixed' ? 'transfer' : 'other'] += split.bank;
   }
 
   // Money spent, by type. Stock bought is not spending: the shop still owns it.
@@ -277,10 +288,17 @@ export function recordGaps(store: StoreData, start: number, end: number, until: 
   const expenses = store.expenses || [];
   const inMonth = expenses.filter(expense => { const at = timeOf(expense.date); return at >= start && at < end; });
 
-  for (const worker of (store.staffMembers || []).filter(isSalaried)) {
+  const at = new Date((start + end) / 2); // the month's middle, whatever the clock's time zone
+  const month = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}`;
+  // Only people who worked that month, including those who have since left.
+  for (const worker of [...(store.staffMembers || []), ...(store.pastStaff || [])].filter(w => isSalaried(w) && workedDuring(w, start, end))) {
     const name = String(worker.name || '').trim();
     if (!name) continue;
-    const paid = sum(inMonth.filter(expense => expense.category === 'Salaries' && new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i').test(String(expense.note || ''))), expense => Number(expense.amount) || 0);
+    const named = new RegExp(`\\b${name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'i');
+    // A payday record names the worker and the month; one typed by hand goes by its note and date.
+    const paid = sum(expenses.filter(expense => expense.category === 'Salaries'
+      && (expense.paidTo ? expense.paidTo === worker.id : named.test(String(expense.note || '')))
+      && (expense.payMonth ? expense.payMonth === month : inMonth.includes(expense))), expense => Number(expense.amount) || 0);
     if (paid < Number(worker.monthlySalary)) gaps.push(`${name}'s ${naira(Number(worker.monthlySalary))} wage isn't recorded as paid yet.`);
   }
 

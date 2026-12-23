@@ -26,6 +26,11 @@ export function historicalUnits(sale: Sale, product?: Product): number {
 export function cartonsSold(sale: Sale, product: Product): number {
   return historicalUnits(sale, product) / packSize(product);
 }
+/** Each sale in its product's own stock unit, for lists that add sales of many products together. */
+export function unitsCounter(products: Product[]): (sale: Sale) => number {
+  const byId = new Map(products.map(p => [p.id, p]));
+  return sale => { const p = byId.get(sale.productId); return p ? cartonsSold(sale, p) : sale.quantity; };
+}
 /** "cartons" for a product kept in cartons, "units" for anything else. */
 export function packWord(product: Product, n: number): string {
   return packSize(product) > 1 ? (n === 1 ? 'carton' : 'cartons') : 'units';

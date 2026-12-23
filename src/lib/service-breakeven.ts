@@ -22,6 +22,7 @@ import { receivedBetween } from '@/lib/money-figures';
 import { estimateUnitCost, isVariableCost } from '@/lib/cost-estimator';
 import { isStockPurchase } from '@/lib/store-data';
 import { hasMonthlySalary } from '@/lib/piece-work';
+import { workedDuring } from '@/lib/payday';
 import { monthlyRent } from '@/lib/rent';
 
 const DAY = 86400000;
@@ -144,7 +145,9 @@ export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthW
    * Only what has not already been paid: a Salaries expense recorded this
    * month is in `spent` above, and counting both would double the wage bill.
    */
-  const payroll = (store.staffMembers || []).filter(hasMonthlySalary).reduce(
+  // Whoever was on the staff that month, not today's list: a closed month keeps its own wages.
+  const payroll = [...(store.staffMembers || []), ...(store.pastStaff || [])]
+    .filter(member => hasMonthlySalary(member) && workedDuring(member, window.start, window.end)).reduce(
     (sum, member) => sum + Math.max(0, Number(member.monthlySalary) || 0),
     0,
   );

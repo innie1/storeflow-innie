@@ -135,6 +135,8 @@ export interface PendingPaymentEvent {
   takenBy?: string;
   takenById?: string;
   allocation?: PaymentAllocation;
+  /** Paid at the till with the sale itself, so already on the sale lines. */
+  atCheckout?: boolean;
   date: string;
   amount: number;
   method?: PaymentMethod;

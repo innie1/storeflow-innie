@@ -1,8 +1,8 @@
-import { StoreData, Product } from '@/types/store';
+import { StoreData, Product, Sale } from '@/types/store';
 import { daysAgo } from './dates';
 import { stockCoverLabel, inventoryIntelligence } from './stock';
 import { pricingAlerts } from './costs';
-import { packWord } from '@/lib/inventory-sale-math';
+import { packWord, cartonsSold } from '@/lib/inventory-sale-math';
 
 // ─── Product Intelligence ───────────────────────────────────────────────────
 export interface ProductIntelligence {
@@ -25,9 +25,11 @@ export function getProductIntelligence(store: StoreData, productId: string): Pro
   if (!product) return null;
 
   const sales = store.sales.filter(s => s.productId === productId);
+  // In the product's own unit: a single noodle is 1/40 of a carton.
+  const units = (x: Sale) => cartonsSold(x, product);
   const last30 = sales.filter(s => new Date(s.date) >= daysAgo(29));
-  const qtySoldLast30 = last30.reduce((s, x) => s + x.quantity, 0);
-  const qtySoldAllTime = sales.reduce((s, x) => s + x.quantity, 0);
+  const qtySoldLast30 = last30.reduce((s, x) => s + units(x), 0);
+  const qtySoldAllTime = sales.reduce((s, x) => s + units(x), 0);
   const revenueLast30 = last30.reduce((s, x) => s + (x.total || 0), 0);
   const revenueAllTime = product.total_revenue ?? sales.reduce((s, x) => s + (x.total || 0), 0);
   const profitAllTime = product.total_profit ?? 0;
@@ -35,8 +37,8 @@ export function getProductIntelligence(store: StoreData, productId: string): Pro
   // 14d vs previous 14d, by units — simple, readable trend signal.
   const win = sales.filter(s => new Date(s.date) >= daysAgo(13));
   const prevWin = sales.filter(s => new Date(s.date) >= daysAgo(27) && new Date(s.date) < daysAgo(13));
-  const winQty = win.reduce((s, x) => s + x.quantity, 0);
-  const prevQty = prevWin.reduce((s, x) => s + x.quantity, 0);
+  const winQty = win.reduce((s, x) => s + units(x), 0);
+  const prevQty = prevWin.reduce((s, x) => s + units(x), 0);
   let trendPct: number | null = null;
   let trendDirection: ProductIntelligence['trendDirection'] = 'unknown';
   if (prevQty > 0) {
@@ -73,8 +75,8 @@ export function getProductIntelligence(store: StoreData, productId: string): Pro
     const changeDate = new Date(entry.date);
     const before = sales.filter(s => new Date(s.date) >= new Date(changeDate.getTime() - 14 * 86400000) && new Date(s.date) < changeDate);
     const after = sales.filter(s => new Date(s.date) >= changeDate && new Date(s.date) < new Date(changeDate.getTime() + 14 * 86400000));
-    const beforeAvg = before.reduce((s, x) => s + x.quantity, 0) / 14;
-    const afterAvg = after.reduce((s, x) => s + x.quantity, 0) / 14;
+    const beforeAvg = before.reduce((s, x) => s + units(x), 0) / 14;
+    const afterAvg = after.reduce((s, x) => s + units(x), 0) / 14;
     if (before.length === 0 && after.length === 0) return;
     if (beforeAvg === 0 && afterAvg === 0) return;
     const pct = beforeAvg > 0 ? ((afterAvg - beforeAvg) / beforeAvg) * 100 : null;

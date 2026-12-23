@@ -114,7 +114,7 @@ export function recordCheckout(
       customerNote: opts.customerNote, dueDate: opts.dueDate, createdAt: now,
       items: sales.map(s => ({ productId: s.productId, productName: s.productName, quantity: s.quantity, unitPrice: s.unitPrice })),
       total, paid, balance, status: 'pending', saleIds: sales.map(s => s.id),
-      events: paid > 0 ? [{ date: now, amount: paid, method: opts.method, allocation }] : [],
+      events: paid > 0 ? [{ date: now, amount: paid, method: opts.method, allocation, atCheckout: true }] : [],
     } : undefined;
     updated = { ...updated, sales: [...sales, ...store.sales],
       pendingPayments: pending ? [pending, ...(store.pendingPayments || [])] : store.pendingPayments,

@@ -14,14 +14,20 @@ export interface ExpenseAnalysis {
 
 export function expenseAnalysis(store: StoreData, excludeCategories: string[] = []): ExpenseAnalysis {
   const now = Date.now();
-  const pool = excludeCategories.length > 0
-    ? (store.expenses || []).filter(e => !excludeCategories.includes(e.category))
-    : (store.expenses || []);
+  // Rent set in the profile counts as its 30-day share in each window, so paying a
+  // year's rent at once never reads as expenses jumping that month.
+  const rentShare = excludeCategories.includes('Rent') ? 0 : Math.round(monthlyRent(store.profile?.rent) * 30 * 12 / 365);
+  const pool = (store.expenses || []).filter(e => !excludeCategories.includes(e.category) && !(rentShare > 0 && e.category === 'Rent'));
   const last30 = pool.filter(e => now - new Date(e.date).getTime() < 30 * 86400000);
   const prev30 = pool.filter(e => {
     const t = now - new Date(e.date).getTime();
     return t >= 30 * 86400000 && t < 60 * 86400000;
   });
+  if (rentShare > 0) {
+    last30.push({ category: 'Rent', amount: rentShare } as typeof pool[number]);
+    // Only when the shop has a month before to compare with.
+    if (prev30.length) prev30.push({ category: 'Rent', amount: rentShare } as typeof pool[number]);
+  }
   const totalLast30 = last30.reduce((s, e) => s + e.amount, 0);
   const totalPrev30 = prev30.reduce((s, e) => s + e.amount, 0);
   const trendPct = totalPrev30 > 0 ? ((totalLast30 - totalPrev30) / totalPrev30) * 100 : 0;

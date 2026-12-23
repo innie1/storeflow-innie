@@ -111,8 +111,66 @@ describe('a bill paid with money from outside the app', () => {
 
 describe('a negative cash balance is never reset to zero', () => {
   it('a bill after a restock the drawer could not cover makes no money up', () => {
-    let s = addExpense(base({ cashBalance: -42000, bankBalance: 0, walletBalance: 0 } as any), { amount: 8000, category: 'Utilities', date: new Date().toISOString(), paidFrom: 'cash' } as any);
+    const s = addExpense(base({ cashBalance: -42000, bankBalance: 0, walletBalance: 0 } as any), { amount: 8000, category: 'Utilities', date: new Date().toISOString(), paidFrom: 'cash' } as any);
     expect(s.cashBalance).toBe(-42000);
     expect(getAvailableBalance(s)).toBe(0 - 8000 + 8000);
+  });
+});
+
+import { analyzeSales } from '@/lib/manager-intel/sales';
+import { monthInsights } from '@/lib/month-insights';
+import { monthlyFixedCosts, monthWindow } from '@/lib/service-breakeven';
+import { storeHealthFigures } from '@/lib/manager-intel/health';
+import { expenseAnalysis } from '@/lib/manager-intel/costs';
+import { addPaymentToPending } from '@/lib/store-data';
+
+describe('the last five', () => {
+  it('fast movers count single pieces as part of a carton', () => {
+    const p = { id: 'n', name: 'Noodles', quantity: 5, costPrice: 8000, sellingPrice: 9000, isCartonSingleEnabled: true, singlesPerCarton: 40 } as any;
+    const oil = { id: 'o', name: 'Oil', quantity: 5, costPrice: 8000, sellingPrice: 9000 } as any;
+    const at = new Date().toISOString();
+    const sales = [
+      { id: 'a', productId: 'n', productName: 'Noodles (Single)', quantity: 40, unitPrice: 250, total: 10000, profit: 1000, date: at },
+      { id: 'b', productId: 'o', productName: 'Oil', quantity: 3, unitPrice: 9000, total: 27000, profit: 3000, date: at },
+    ];
+    const fast = analyzeSales(base({ storeType: 'provision', businessType: 'provision', products: [p, oil], sales } as any)).fastMovers;
+    expect(fast.map(f => [f.name, f.qty])).toEqual([['Oil', 3], ['Noodles', 1]]);
+  });
+
+  it('a credit sale counts only what was paid, and the later payment counts on its own day', () => {
+    let s = shopWith();
+    s = recordCheckout(s, [{ productId: 'r', quantity: 1 }], { paid: 5000, method: 'cash', customerName: 'Ada', customerPhone: '0801' }).store;
+    const day = (n: number) => Date.now() + n * 86400000;
+    expect(receivedBetween(s, day(-1), day(1))).toBe(5000);
+    s = addPaymentToPending(s, s.pendingPayments![0].id, 40000, 'transfer');
+    expect(receivedBetween(s, day(-1), day(1))).toBe(45000);
+    const m = monthInsights(s);
+    expect([m.byMethod.cash, m.byMethod.transfer]).toEqual([5000, 40000]);
+  });
+
+  it('a past month uses the staff who worked then', () => {
+    const jan = new Date(2026, 0, 15);
+    const s = base({ storeType: 'provision', businessType: 'provision',
+      staffMembers: [{ id: 'b', name: 'Blessing', role: 'cashier', monthlySalary: 50000, addedAt: new Date(2026, 5, 20).toISOString() }],
+      pastStaff: [{ id: 'a', name: 'Ada', role: 'cashier', monthlySalary: 40000, addedAt: new Date(2025, 0, 1).toISOString(), leftAt: new Date(2026, 4, 1).toISOString() }],
+      expenses: [{ id: 'x', category: 'Salaries', amount: 40000, date: new Date(2026, 1, 1).toISOString(), paidTo: 'a', payMonth: '2026-01', note: 'Wage' }],
+    } as any);
+    expect(monthlyFixedCosts(s, monthWindow(jan))).toBe(40000);
+    expect(monthInsights(s, jan, new Date(2026, 11, 20).getTime()).gaps.join(' ')).not.toMatch(/Blessing|Ada/);
+  });
+
+  it("a provisions shop's month profit takes off its supplies", () => {
+    const jan = new Date(2026, 0, 15);
+    const sales = [{ id: 'a', productId: 'o', productName: 'Oil', quantity: 1, unitPrice: 9000, total: 9000, profit: 10000, date: jan.toISOString(), transactionId: 't' }];
+    const s = base({ storeType: 'provision', businessType: 'provision', sales, expenses: [{ id: 'e', category: 'Consumables', amount: 4000, date: jan.toISOString(), note: 'Nylon bags' }] } as any);
+    expect(monthInsights(s, jan, new Date(2026, 2, 1).getTime()).profit).toBe(6000);
+  });
+
+  it('paying the year\u2019s rent at once is not a bad week or an expense jump', () => {
+    const now = Date.now();
+    const s = base({ storeType: 'provision', businessType: 'provision', profile: { rent: { isRented: true, amount: 720000, frequency: 'yearly' } },
+      expenses: [{ id: 'r', category: 'Rent', amount: 720000, date: new Date(now - 86400000).toISOString() }, { id: 'c', category: 'Utilities', amount: 10000, date: new Date(now - 40 * 86400000).toISOString() }] } as any);
+    expect(storeHealthFigures(s, now).expenses).toBeLessThan(15000);
+    expect(expenseAnalysis(s, ['Restock']).trendPct).toBeLessThan(25);
   });
 });

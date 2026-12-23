@@ -1,5 +1,6 @@
 import { StoreData } from '@/types/store';
 import { daysAgo } from './dates';
+import { unitsCounter } from '@/lib/inventory-sale-math';
 
 // ─── Sales Analysis ───────────────────────────────────────────────────────────
 export interface SalesAnalysis {
@@ -19,10 +20,13 @@ export function analyzeSales(store: StoreData): SalesAnalysis {
   const last30 = store.sales.filter(s => new Date(s.date) >= daysAgo(30));
 
   // Fast movers
+  // In the product's own unit, so forty single noodles are one carton, not forty.
+  const units = unitsCounter(store.products);
+  const names = new Map(store.products.map(p => [p.id, p.name]));
   const tally = new Map<string, { name: string; qty: number; revenue: number }>();
   last30.forEach(s => {
-    const e = tally.get(s.productId) || { name: s.productName, qty: 0, revenue: 0 };
-    e.qty += s.quantity; e.revenue += s.total;
+    const e = tally.get(s.productId) || { name: names.get(s.productId) || s.productName, qty: 0, revenue: 0 };
+    e.qty += units(s); e.revenue += s.total;
     tally.set(s.productId, e);
   });
   const fastMovers = [...tally.values()].sort((a, b) => b.qty - a.qty).slice(0, 5);

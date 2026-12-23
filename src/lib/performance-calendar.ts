@@ -1,5 +1,6 @@
 import { StoreData, Sale } from '@/types/store';
 import { getSalesTargetStatus } from '@/lib/store-data';
+import { unitsCounter } from '@/lib/inventory-sale-math';
 
 export type PerfStatus = 'achieved' | 'nearly' | 'needs_improvement' | 'no_data' | 'future';
 
@@ -68,8 +69,10 @@ export function summarizePeriod(store: StoreData, sales: Sale[], targetAmount: n
   const status: PerfStatus = isFuture ? 'future' : statusFromPercent(percent, sales.length > 0);
 
   const qtyTally = new Map<string, number>();
-  sales.forEach(s => qtyTally.set(s.productName, (qtyTally.get(s.productName) || 0) + s.quantity));
-  const bestSellers = [...qtyTally.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, qty]) => ({ name, qty }));
+  const units = unitsCounter(store.products);
+  const names = new Map(store.products.map(p => [p.id, p.name]));
+  sales.forEach(s => { const name = names.get(s.productId) || s.productName; qtyTally.set(name, (qtyTally.get(name) || 0) + units(s)); });
+  const bestSellers = [...qtyTally.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, qty]) => ({ name, qty: +qty.toFixed(1) }));
 
   const catTally = new Map<string, number>();
   sales.forEach(s => {
@@ -79,7 +82,7 @@ export function summarizePeriod(store: StoreData, sales: Sale[], targetAmount: n
   });
   const topCategories = [...catTally.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([name, revenue]) => ({ name, revenue }));
 
-  return { label, revenue, profit, transactionCount: sales.length, targetAmount, percent, status, bestSellers, topCategories, sales };
+  return { label, revenue, profit, transactionCount: new Set(sales.map(s => s.transactionId || s.id)).size, targetAmount, percent, status, bestSellers, topCategories, sales };
 }
 
 // Rule-based, not a live model call — consistent with the rest of the app's

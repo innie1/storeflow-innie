@@ -1,5 +1,6 @@
 import { StoreData } from '@/types/store';
 import { periodStart, shiftPeriod } from '@/lib/period-report';
+import { unitsCounter } from '@/lib/inventory-sale-math';
 
 // ─── Weekly Recap ──────────────────────────────────────────────────────────
 // A short "how last week went" summary — gated behind Settings > Flow >
@@ -43,15 +44,22 @@ export function generateWeeklyRecap(store: StoreData, now: number = Date.now()):
   const prevRevenue = prevWeekSales.reduce((sum, s) => sum + s.total, 0);
   const revenuePctVsPrevWeek = prevRevenue > 0 ? Math.round(((revenue - prevRevenue) / prevRevenue) * 100) : null;
 
+  // By product, in its own unit: single pieces and cartons of one product are one product.
+  const units = unitsCounter(store.products);
+  const names = new Map(store.products.map(p => [p.id, p.name]));
   const tally = new Map<string, number>();
-  lastWeekSales.forEach(s => tally.set(s.productName, (tally.get(s.productName) || 0) + s.quantity));
+  lastWeekSales.forEach(s => {
+    const name = names.get(s.productId) || s.productName;
+    tally.set(name, (tally.get(name) || 0) + units(s));
+  });
   const best = [...tally.entries()].sort((a, b) => b[1] - a[1])[0];
 
   return {
     weekLabel: `${weekStart.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} – ${new Date(weekEnd.getTime() - 86400000).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`,
     revenue,
     profit,
-    salesCount: lastWeekSales.length,
+    // Customers served, not item lines.
+    salesCount: new Set(lastWeekSales.map(s => s.transactionId || s.id)).size,
     revenuePctVsPrevWeek,
     bestSeller: best ? best[0] : null,
   };

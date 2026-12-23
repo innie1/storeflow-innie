@@ -20,12 +20,16 @@
  * outstanding balances in pendingPayments.
  */
 
-import type { StoreData } from '@/types/store';
+import type { StoreData, Sale, PaymentAllocation, PendingPaymentEvent } from '@/types/store';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { type LocalLaundryRecord } from '@/lib/laundry-offline';
 import { getOperatingExpenses } from '@/lib/store-data';
 import { approvedLabourBetween, PIECE_WORK_CATEGORY } from '@/lib/piece-work';
 import { laundryBalance } from '@/lib/laundry-money';
+import { monthlyRent } from '@/lib/rent';
+
+/** An average month, for spreading a monthly figure over days. */
+const RENT_MONTH = 365 / 12 * 86_400_000;
 
 function timeOf(value: unknown): number {
   const at = new Date(String(value || '')).getTime();
@@ -44,15 +48,35 @@ function inside(at: number, from: number, to: number): boolean {
  * collection each count once, on the day the money changed hands. A bundle
  * nobody has paid for counts nothing here - it is work taken in, and owed.
  */
-export function receivedBetween(store: Pick<StoreData, 'sales'>, from: number, to: number): number {
-  return (store.sales || []).reduce((sum, sale) => (
-    inside(timeOf(sale?.date), from, to) ? sum + (Number(sale.total) || 0) : sum
-  ), 0);
+export function receivedBetween(store: Pick<StoreData, 'sales' | 'pendingPayments'>, from: number, to: number): number {
+  const { counter, online } = receivedByChannel(store, from, to);
+  return counter + online;
+}
+
+/**
+ * What a sale line brought in on its own day. A product shop's sale on credit
+ * is the goods, not the money: only the part paid at the till came in then.
+ * Laundry rows are payments already.
+ */
+export function saleReceived(sale: Sale): PaymentAllocation | null {
+  if (!sale.pendingPaymentId || sale.pendingPaymentId.startsWith('laundry-') || !sale.paymentAllocation) return null;
+  return sale.paymentAllocation;
+}
+
+/** A product shop's later payments on goods sold on credit, by the day they were paid. */
+export function creditRepayments(store: Pick<StoreData, 'pendingPayments'>, from: number, to: number): PendingPaymentEvent[] {
+  return (store.pendingPayments || [])
+    .filter(p => !p.id.startsWith('laundry-'))
+    .flatMap(p => {
+      // The payment at the till is already on the sale lines. Older records did not mark it.
+      const marked = (p.events || []).some(e => e.atCheckout);
+      return (p.events || []).filter((e, i) => !(marked ? e.atCheckout : i === 0 && e.date === p.createdAt) && inside(timeOf(e.date), from, to));
+    });
 }
 
 /** The same money, split by where it came in. */
 export function receivedByChannel(
-  store: Pick<StoreData, 'sales'>,
+  store: Pick<StoreData, 'sales' | 'pendingPayments'>,
   from: number,
   to: number,
 ): { counter: number; online: number } {
@@ -60,10 +84,12 @@ export function receivedByChannel(
   let online = 0;
   for (const sale of store.sales || []) {
     if (!inside(timeOf(sale?.date), from, to)) continue;
-    const amount = Number(sale.total) || 0;
+    const paid = saleReceived(sale);
+    const amount = paid ? paid.cash + paid.bank : Number(sale.total) || 0;
     if (sale.channel === 'online_order') online += amount;
     else counter += amount;
   }
+  for (const event of creditRepayments(store, from, to)) counter += Number(event.amount) || 0;
   return { counter, online };
 }
 
@@ -172,12 +198,16 @@ export function bundleCount(store: Pick<StoreData, 'accessCode'>): number {
  * and counting both would charge the shop twice for the same shirts. The cost
  * estimator follows the same rule, so the two can never disagree.
  */
-export function runningCostsBetween(store: Pick<StoreData, 'expenses' | 'pieceWork'>, from: number, to: number): number {
+export function runningCostsBetween(store: Pick<StoreData, 'expenses' | 'pieceWork' | 'profile'>, from: number, to: number): number {
+  // Rent set in the profile counts as its share of these days, the way the month's
+  // report counts it, so the week a yearly rent is paid is not read as a crisis.
+  const rentShare = monthlyRent(store.profile?.rent);
   const expenses = getOperatingExpenses(store)
     .filter(expense => expense.category !== PIECE_WORK_CATEGORY)
+    .filter(expense => !(rentShare > 0 && expense.category === 'Rent'))
     .filter(expense => inside(timeOf(expense.date), from, to))
     .reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0);
-  return expenses + approvedLabourBetween(store, from, to);
+  return expenses + rentShare * (to - from) / RENT_MONTH + approvedLabourBetween(store, from, to);
 }
 
 export interface WaitingToCollect {
