@@ -174,3 +174,12 @@ describe('the last five', () => {
     expect(expenseAnalysis(s, ['Restock']).trendPct).toBeLessThan(25);
   });
 });
+
+describe('the health card holds still', () => {
+  it('profit after costs is the same figure a moment later', () => {
+    const s = base({ storeType: 'provision', businessType: 'provision', profile: { rent: { isRented: true, amount: 720000, frequency: 'yearly' } } } as any);
+    const now = Date.now();
+    expect(storeHealthFigures(s, now).profit).toBe(storeHealthFigures(s, now + 1234).profit);
+    expect(Number.isInteger(storeHealthFigures(s, now).profit)).toBe(true);
+  });
+});

@@ -207,7 +207,10 @@ export function runningCostsBetween(store: Pick<StoreData, 'expenses' | 'pieceWo
     .filter(expense => !(rentShare > 0 && expense.category === 'Rent'))
     .filter(expense => inside(timeOf(expense.date), from, to))
     .reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0);
-  return expenses + rentShare * (to - from) / RENT_MONTH + approvedLabourBetween(store, from, to);
+  // By whole days and whole naira, so the figure holds still all day instead of
+  // creeping up with the clock (the health card restarted its count each time).
+  const rent = Math.round(rentShare * Math.ceil((to - from) / 86_400_000) * 86_400_000 / RENT_MONTH);
+  return expenses + rent + approvedLabourBetween(store, from, to);
 }
 
 export interface WaitingToCollect {
