@@ -75,10 +75,13 @@ export function payDayInWords(member: Pick<StaffMember, 'payDay'>): string {
 }
 
 /** On a monthly wage, with an amount set. */
-/** Whether this person was on the staff at any time in [start, end). Unknown dates count as yes. */
+/**
+ * Whether this person was on the staff at any time in [start, end). Unknown dates count as yes.
+ * Someone removed the same day they were added (usually to be added again) never worked.
+ */
 export function workedDuring(member: Pick<StaffMember, 'addedAt' | 'leftAt'>, start: number, end: number): boolean {
   const added = Date.parse(member.addedAt || ''), left = Date.parse(member.leftAt || '');
-  return !(added >= end) && !(left < start);
+  return !(added >= end) && !(left < start) && !(left < added);
 }
 
 export function isSalaried(member: StaffMember): boolean {

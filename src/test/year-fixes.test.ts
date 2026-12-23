@@ -183,3 +183,14 @@ describe('the health card holds still', () => {
     expect(Number.isInteger(storeHealthFigures(s, now).profit)).toBe(true);
   });
 });
+
+describe('someone removed and added again the same day', () => {
+  it('is not paid twice in the month', () => {
+    const dec = new Date(2026, 11, 20);
+    const s = base({ storeType: 'laundry', businessType: 'laundry',
+      staffMembers: [{ id: 'p2', name: 'Profit', role: 'manager', payType: 'monthly', monthlySalary: 10000, addedAt: new Date(2026, 11, 14, 9, 27).toISOString() }],
+      pastStaff: [{ id: 'p1', name: 'Profit', role: 'manager', payType: 'monthly', monthlySalary: 10000, addedAt: new Date(2026, 11, 14, 9, 26).toISOString(), leftAt: new Date(2026, 11, 14).toISOString() }],
+    } as any);
+    expect(monthlyFixedCosts(s, monthWindow(dec))).toBe(10000);
+  });
+});
