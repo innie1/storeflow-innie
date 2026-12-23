@@ -29,7 +29,7 @@ export default function ServiceChangeApprovals({ store, persist, currentUser }: 
     <section className="rounded-2xl border border-amber-500/40 bg-amber-500/5 p-3 space-y-3" data-service-change-approvals>
       <p className="text-xs font-black text-amber-600">Waiting for your approval</p>
       {waiting.map(request => (
-        <div key={request.id} className="space-y-1.5 border-t border-amber-500/20 pt-2 first:border-0 first:pt-0">
+        <div key={request.id} data-focus={`price-change:${request.id}`} className="space-y-1.5 border-t border-amber-500/20 pt-2 first:border-0 first:pt-0">
           <p className="text-xs font-bold text-foreground">
             {request._fromStaff.name} wants to change {request.serviceName}
             <span className="font-normal text-muted-foreground">

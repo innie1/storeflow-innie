@@ -218,6 +218,8 @@ export function useIndexScreen() {
     startTransition(() => setTabStateNow(next));
   }, []);
   const [orders, setOrders] = useState<any[]>([]);
+  const ordersRef = useRef(orders);
+  ordersRef.current = orders;
   // Every figure that counts laundry reads the shop's bundles, not only the
   // ones taken in on this phone (src/lib/shop-laundry.ts). Handed over here,
   // before anything below is drawn, each time the orders change.
@@ -1503,6 +1505,12 @@ export function useIndexScreen() {
     // Smart Restock.
     if (typeof lowStockOrFocus === 'string') {
       if (lowStockOrFocus === 'openRestock') setAutoOpenRestock(true);
+      else if (lowStockOrFocus.startsWith('product:')) setFocusProduct({ productId: lowStockOrFocus.slice('product:'.length), intent: 'view' });
+      else if (lowStockOrFocus.startsWith('order:')) {
+        const number = lowStockOrFocus.slice('order:'.length);
+        const order = ordersRef.current.find(o => String(o.order_number) === number);
+        if (order) setFocusOrderId(String(order.id));
+      }
       return;
     }
     // Advice that named a single product sends it along, so the destination

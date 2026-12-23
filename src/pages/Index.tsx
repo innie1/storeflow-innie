@@ -63,6 +63,7 @@ import BarcodeScannerSheet from './index/BarcodeScannerSheet';
 import NewProductPrompt from './index/NewProductPrompt';
 import MoreMenuSheet from './index/MoreMenuSheet';
 import { PinnedBack } from '@/components/BackButton';
+import NoticeFocusBanner from '@/components/NoticeFocusBanner';
 import { useStepBack } from '@/hooks/use-page-back';
 
 export default function Index() {
@@ -313,6 +314,8 @@ export default function Index() {
             />
           )}
 
+          <NoticeFocusBanner tab={tab} />
+
           <Suspense fallback={<ScreenLoading />}>
             <div key={workspaceKey}>
               {/* The exception, kept in one place: a screen holding unsaved
@@ -403,13 +406,7 @@ export default function Index() {
           onClose={() => setShowNotifications(false)}
           onUpdate={setStore}
           onNavigate={(targetTab, param) => {
-            setTab(targetTab as TabId);
-            if (param === 'openRestock') setAutoOpenRestock(true);
-            // A restock alert names one product; open that product instead of
-            // leaving the merchant on the inventory list wondering which.
-            else if (param?.startsWith('product:')) {
-              setFocusProduct({ productId: param.slice('product:'.length), intent: 'view' });
-            }
+            handleNavigate(targetTab as TabId, param);
             setShowNotifications(false);
           }}
         />

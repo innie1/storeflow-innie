@@ -8,6 +8,7 @@ import { visibleNotifications } from '@/lib/notification-gate';
 import { describeWhen, isToday } from '@/lib/notification-time';
 import type { ActingUser } from '@/lib/permissions';
 import MessageIcon from '@/components/MessageIcon';
+import { focusFromNotice, setNoticeFocus } from '@/lib/notice-focus';
 
 interface NotificationDrawerProps {
   store: StoreData;
@@ -95,7 +96,10 @@ export default function NotificationDrawer({ store, onClose, onUpdate, onNavigat
     // actionTab is a plain string on the stored notification. Index renders
     // "That screen isn't available" for anything it does not know, so an
     // unrecognised one is handled rather than fatal.
-    if (onNavigate && n.actionTab) onNavigate(n.actionTab as TabId, n.actionParam);
+    // The screen it opens finds the one item the notice is about and says what changed.
+    const focus = focusFromNotice(n);
+    setNoticeFocus(focus);
+    if (onNavigate && n.actionTab) onNavigate(n.actionTab as TabId, n.actionParam || focus?.key);
     handleClose();
   };
 

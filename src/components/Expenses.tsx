@@ -256,7 +256,7 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
       <p className="font-display font-bold text-sm">Waiting for approval ({waiting.length})</p>
       <p className="text-[10px] text-muted-foreground -mt-1.5">Not counted in your totals until approved.</p>
       {waiting.map(item => (
-        <div key={item.id} className="p-2.5 rounded-lg bg-card border border-border">
+        <div key={item.id} data-focus={`expense:${item.id}`} className="p-2.5 rounded-lg bg-card border border-border">
           <div className="flex items-start justify-between gap-2">
             <div className="min-w-0">
               <p className="font-display font-semibold text-sm truncate"><CategoryIcon category={item.category} />{item.note}</p>

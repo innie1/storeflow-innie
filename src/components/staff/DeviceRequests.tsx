@@ -300,7 +300,7 @@ export default function DeviceRequests({ store, onGoOnline, refreshKey = 0, onSt
       {state === 'offline' && <p className="text-xs text-muted-foreground">No internet. Requests show here when you're online.</p>}
 
       {pending.map(device => (
-        <div key={device.id} className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/5">
+        <div key={device.id} data-focus={`device:${device.id}`} className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/5">
           <p className="text-[11px] font-black uppercase tracking-wider text-amber-600">Wants to join</p>
           <p className="mt-1 font-display font-bold">{device.staff_name}</p>
           <p className="text-xs text-muted-foreground">

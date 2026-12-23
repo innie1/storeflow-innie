@@ -58,6 +58,7 @@ import UndoPaymentSheet from '@/components/UndoPaymentSheet';
 import { queueWorkerUndos, sendWorkerRecords } from '@/lib/staff-session';
 import { LaundryIssuesList, ReportLaundryIssue, type IssueOrder } from '@/components/laundry/LaundryIssues';
 import { LAUNDRY_ISSUES_CHANGED, readLaundryIssueCache, syncLaundryIssues } from '@/lib/laundry-issues';
+import { useNoticeFocus } from '@/lib/notice-focus';
 
 interface Props {
   store: StoreData;
@@ -290,6 +291,22 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
 
   /** Whose work to list. null is everyone. */
   const [recordedBy, setRecordedBy] = useState<string | null>(null);
+
+  // A tapped notification about one bundle: show that bundle, whatever list or search was left on.
+  const noticeFocus = useNoticeFocus();
+  const focusedJob = noticeFocus?.key.startsWith('job:') ? noticeFocus.key.slice(4) : null;
+  const handledJob = useRef<string | null>(null);
+  useEffect(() => {
+    if (!focusedJob) { handledJob.current = null; return; }
+    if (handledJob.current === focusedJob) return;
+    const record = decorated.find(item => item.clientRef === focusedJob);
+    if (!record) return;
+    handledJob.current = focusedJob;
+    setView('records');
+    setFilter('all');
+    setRecordedBy(null);
+    setSearch(record.tagCode);
+  }, [focusedJob, decorated]);
 
   const visibleRecords = useMemo(() => {
     const matchesFilter = (record: DecoratedRecord) => {
@@ -1262,6 +1279,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                   <div
                     key={record.order.id}
                     data-client-ref={record.clientRef}
+                    data-focus={`job:${record.clientRef}`}
                     className={`rounded-2xl border bg-card p-4 text-left transition-colors duration-500 ${
                       justRecorded && record.clientRef === justRecorded
                         ? 'border-primary ring-2 ring-primary/40'

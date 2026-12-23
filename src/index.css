@@ -587,3 +587,11 @@
 .compact-mode .space-y-4 > * + * { margin-top: 0.6rem; }
 .compact-mode .space-y-3 > * + * { margin-top: 0.45rem; }
 .compact-mode .gap-3 { gap: 0.5rem; }
+
+/* The item a tapped notification is about. */
+[data-notice-focused="true"] {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: 2px;
+  box-shadow: 0 0 0 6px hsl(var(--primary) / 0.18);
+  transition: outline-color .4s, box-shadow .4s;
+}
