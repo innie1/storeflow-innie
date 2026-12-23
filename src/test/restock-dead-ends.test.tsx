@@ -79,9 +79,11 @@ describe('a restock notification opens the product it is about', () => {
   });
 
   it('is routed to the product by the shell', () => {
-    const index = readSource('src/pages/Index.tsx');
-    expect(index).toContain("param?.startsWith('product:')");
-    expect(index).toContain('setFocusProduct(');
+    // Both bell drawers hand the notice to the shell's one navigate handler.
+    expect(readSource('src/pages/Index.tsx')).toContain('handleNavigate(targetTab as TabId, param)');
+    const shell = readSource('src/pages/index/useIndexScreen.tsx');
+    expect(shell).toContain("lowStockOrFocus.startsWith('product:')");
+    expect(shell).toContain('setFocusProduct(');
   });
 });
 
