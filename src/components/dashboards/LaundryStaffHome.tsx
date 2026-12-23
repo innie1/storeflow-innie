@@ -52,12 +52,12 @@ export default function LaundryStaffHome({ store, orders = [], onNavigate, curre
       {seesJobs && (
         <section className="grid grid-cols-2 gap-2">
           {[
-            { key: 'wash', label: 'To wash', value: toWash, filter: 'active', tone: 'text-foreground' },
-            { key: 'ready', label: 'Ready for pickup', value: board.ready, filter: 'ready', tone: 'text-success' },
+            { key: 'wash', label: 'To wash', mark: '🫧', value: toWash, filter: 'active', tone: 'text-sky-300', edge: 'border-sky-500/40' },
+            { key: 'ready', label: 'Ready for pickup', mark: '✅', value: board.ready, filter: 'ready', tone: 'text-success', edge: 'border-emerald-500/40' },
           ].map(tile => (
             <button key={tile.key} type="button" onClick={() => openLaundryList(onNavigate, tile.filter)}
-              className="rounded-2xl border border-border bg-card p-4 text-left active:bg-surface-2">
-              <span className="block text-xs text-muted-foreground">{tile.label}</span>
+              className={`rounded-2xl border-2 ${tile.edge} bg-card p-4 text-left active:bg-surface-2`}>
+              <span className="block text-xs text-muted-foreground"><span aria-hidden="true">{tile.mark} </span>{tile.label}</span>
               <span className={`block font-display font-bold text-2xl mt-1 ${tile.value > 0 ? tile.tone : 'text-muted-foreground'}`}>{tile.value}</span>
             </button>
           ))}
@@ -74,13 +74,13 @@ export default function LaundryStaffHome({ store, orders = [], onNavigate, curre
           )}
           {may('customers' as TabId) && (
             <button type="button" onClick={() => onNavigate('customers')}
-              className="h-12 rounded-2xl border border-border bg-card font-display font-bold flex items-center justify-center gap-1.5">
+              className="h-12 rounded-2xl border-2 border-sky-500/50 bg-card text-sky-200 font-display font-bold flex items-center justify-center gap-1.5">
               <Search className="w-4 h-4" /> Find customer
             </button>
           )}
           {may('expenses' as TabId) && (
             <button type="button" onClick={() => { requestExpenseForm(); onNavigate('expenses'); }}
-              className="h-12 rounded-2xl border border-border bg-card font-display font-bold flex items-center justify-center gap-1.5 last:odd:col-span-2">
+              className="h-12 rounded-2xl border-2 border-rose-400/50 bg-card text-rose-200 font-display font-bold flex items-center justify-center gap-1.5 last:odd:col-span-2">
               <Wallet className="w-4 h-4" /> Record expense
             </button>
           )}

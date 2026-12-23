@@ -61,7 +61,7 @@ export function monthlyPieceProfit(store: StoreData, bundles: Bundle[], now: num
   if (costs.pieces !== pieces || costs.learning || costs.spend <= costs.guessedSpend) {
     return { reason: 'Record running costs before estimating profit.' };
   }
-  const fixed = monthlyFixedCosts(store, month);
+  const fixed = monthlyFixedCosts(store, month, now);
   const variable = Math.round(costs.spend);
   const total = Math.round(fixed) + variable;
   const profit = value - total;

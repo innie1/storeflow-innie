@@ -12,6 +12,7 @@ import { stockCoverLabel, inventoryIntelligence } from './stock';
 import { expenseAnalysis, pricingAlerts } from './costs';
 import { getProductInsightBadges } from './insights';
 import { healthScore } from './health';
+import { packWord } from '@/lib/inventory-sale-math';
 import { isServiceFirstBusiness } from '@/lib/business-runtime';
 
 // ─── Business Advice ──────────────────────────────────────────────────────────
@@ -103,14 +104,14 @@ export function generateAdvice(store: StoreData, orders: any[] = []): AdviceCard
         icon: '🚨',
         title: isOut ? `Restock ${f.product.name} (Sold Out)` : `Restock ${f.product.name} NOW`,
         detail: isOut
-          ? `Out of Stock: ${f.product.name} is completely sold out. Restock at least ${f.restockQty} units immediately to recover lost revenue.`
-          : `${stockCoverLabel(f)}. Order at least ${f.restockQty} units.`,
+          ? `Out of Stock: ${f.product.name} is completely sold out. Restock at least ${f.restockQty} ${packWord(f.product, f.restockQty)} immediately to recover lost revenue.`
+          : `${stockCoverLabel(f)}. Order at least ${f.restockQty} ${packWord(f.product, f.restockQty)}.`,
         priority: 'critical',
         goTo: 'inventory',
         focus: { productId: f.product.id, productName: f.product.name, intent: 'restock' },
         autoFix: {
           type: 'generate_purchase_order',
-          summary: `Create a draft purchase order for ${f.restockQty} units of ${f.product.name}`,
+          summary: `Create a draft purchase order for ${f.restockQty} ${packWord(f.product, f.restockQty)} of ${f.product.name}`,
           payload: { items: [{ productId: f.product.id, name: f.product.name, qty: f.restockQty, costPrice: f.product.costPrice }] },
         },
       });
@@ -252,13 +253,13 @@ export function generateAdvice(store: StoreData, orders: any[] = []): AdviceCard
       const f = soonStock[0];
       advice.push({
         id: `soon-${f.product.id}`, icon: '📦', title: `Order ${f.product.name} this week`,
-        detail: `${stockCoverLabel(f)}. Restock ${f.restockQty} units to avoid a gap.`,
+        detail: `${stockCoverLabel(f)}. Restock ${f.restockQty} ${packWord(f.product, f.restockQty)} to avoid a gap.`,
         priority: 'medium',
         goTo: 'inventory',
         focus: { productId: f.product.id, productName: f.product.name, intent: 'restock' },
         autoFix: {
           type: 'generate_purchase_order',
-          summary: `Create a draft purchase order for ${f.restockQty} units of ${f.product.name}`,
+          summary: `Create a draft purchase order for ${f.restockQty} ${packWord(f.product, f.restockQty)} of ${f.product.name}`,
           payload: { items: [{ productId: f.product.id, name: f.product.name, qty: f.restockQty, costPrice: f.product.costPrice }] },
         },
       });

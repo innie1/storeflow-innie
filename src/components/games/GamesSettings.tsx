@@ -47,6 +47,9 @@ export default function GamesSettings({ store, onUpdate }: GamesSettingsProps) {
     if (raw === '') return;
     const price = Number(raw);
     if (!Number.isFinite(price) || price < 0) return;
+    // ₦15 for ₦1,500 went through without a word. Far from the old price, ask once.
+    const old = (store.games || []).find(g => g.id === id)?.price || 0;
+    if (old > 0 && (price < old / 10 || price > old * 10) && !window.confirm(`Change the price from ₦${old.toLocaleString()} to ₦${price.toLocaleString()}?`)) return;
     onUpdate(updateGame(store, id, { price }));
   };
 

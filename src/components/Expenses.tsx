@@ -46,6 +46,8 @@ const CATEGORY_ICON: Record<ExpenseCategory, LucideIcon> = {
   // not per month.
   'Piece work': Shirt,
   Transport: Truck,
+  // Stock lost or a debt forgiven: booked by the app, no money moved.
+  Losses: Receipt,
   Other: Receipt,
 };
 

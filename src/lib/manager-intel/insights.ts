@@ -1,6 +1,7 @@
 import { StoreData, Product } from '@/types/store';
 import { getLowStockThreshold } from '@/lib/settings';
 import { productMarkup } from '@/lib/pricing-math';
+import { cartonsSold } from '@/lib/inventory-sale-math';
 import { daysAgo, daysBetween, isStoreOnboarding } from './dates';
 import { dailySeries } from './forecast';
 import { expenseAnalysis, rentAnalysis } from './costs';
@@ -182,7 +183,7 @@ export interface Recommendation {
 export function forecastDaysRemaining(store: StoreData, p: Product): number {
   const totalSold = store.sales
     .filter(s => s.productId === p.id && new Date(s.date) >= daysAgo(13))
-    .reduce((sum, s) => sum + s.quantity, 0);
+    .reduce((sum, s) => sum + cartonsSold(s, p), 0);
   const perDay = totalSold / 14;
   if (perDay <= 0) return Infinity;
   return Math.floor(p.quantity / perDay);

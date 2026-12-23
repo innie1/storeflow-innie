@@ -111,7 +111,8 @@ export function monthReport(store: StoreData, at: Date = new Date()): MonthRepor
   const pieces = records.reduce((sum, record) => sum + (Number(record.pieceCount) || 0), 0);
   const jobs = records.length;
 
-  const fixedCosts = monthlyFixedCosts(store, window);
+  // Wages so far this month, a day at a time; a finished month carries all of them.
+  const fixedCosts = monthlyFixedCosts(store, window, Math.min(Date.now(), window.end));
   const estimate = estimateUnitCost(store, window.daysInMonth, window.end, window.start);
   const perPiece = estimate.perPiece;
   const targetState = breakEven(store, at);

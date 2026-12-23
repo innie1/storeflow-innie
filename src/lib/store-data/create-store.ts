@@ -5,13 +5,13 @@ import { upsertStoreIndex } from './store-index';
 import { shopStorage } from '@/lib/shop-storage';
 
 export const DEFAULT_GAMES: Omit<GameService, 'id'>[] = [
-  { name: 'PlayStation', icon: '🎮', price: 500, enabled: false, order: 0 },
-  { name: 'Snooker', icon: '🎱', price: 1000, enabled: false, order: 1 },
-  { name: 'Xbox', icon: '🎮', price: 500, enabled: false, order: 2 },
-  { name: 'Table Tennis', icon: '🏓', price: 300, enabled: false, order: 3 },
-  { name: 'Darts', icon: '🎯', price: 200, enabled: false, order: 4 },
-  { name: 'Karaoke', icon: '🎤', price: 1500, enabled: false, order: 5 },
-  { name: 'VR Games', icon: '🥽', price: 2000, enabled: false, order: 6 },
+  { name: 'PlayStation', icon: '🎮', price: 500, enabled: true, order: 0 },
+  { name: 'Snooker', icon: '🎱', price: 1000, enabled: true, order: 1 },
+  { name: 'Xbox', icon: '🎮', price: 500, enabled: true, order: 2 },
+  { name: 'Table Tennis', icon: '🏓', price: 300, enabled: true, order: 3 },
+  { name: 'Darts', icon: '🎯', price: 200, enabled: true, order: 4 },
+  { name: 'Karaoke', icon: '🎤', price: 1500, enabled: true, order: 5 },
+  { name: 'VR Games', icon: '🥽', price: 2000, enabled: true, order: 6 },
 ];
 
 export function createStore(storeName: string, category: StoreCategory = 'retail', retailType?: string, logoStyle?: string, storeTypeOverride?: StoreType, uiMode: 'simple' | 'full' = 'simple'): StoreData {

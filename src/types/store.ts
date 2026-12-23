@@ -76,6 +76,9 @@ export type PaymentMethod = 'cash' | 'transfer' | 'pos' | 'mixed';
 export interface PaymentAllocation { cash: number; bank: number; }
 
 export interface Sale {
+  /** A return: the sale line it takes back, and why. Its quantity and money are negative. */
+  returnOf?: string;
+  returnReason?: string;
   saleType?: 'carton' | 'single';
   stockQuantity?: number; // historical stock-unit deduction
   baseQuantity?: number; // pieces for packs; native units otherwise
@@ -214,7 +217,7 @@ export interface PendingPayment {
  * target treat a variable cost as a fixed one and set it far too high in a
  * quiet month.
  */
-export type ExpenseCategory = 'Restock' | 'Consumables' | 'Rent' | 'Utilities' | 'Salaries' | 'Piece work' | 'Transport' | 'Other';
+export type ExpenseCategory = 'Restock' | 'Consumables' | 'Rent' | 'Utilities' | 'Salaries' | 'Piece work' | 'Transport' | 'Losses' | 'Other';
 
 /** A supply a service shop buys and uses up. */
 export interface SupplyItem {
@@ -268,6 +271,8 @@ export interface Expense {
    * recorded before this existed was taken from cash.
    */
   paidFrom?: ExpensePaidFrom;
+  /** What this expense actually took from each balance, so a delete gives back exactly that. */
+  takenFrom?: Partial<Record<'cashBalance' | 'bankBalance' | 'walletBalance', number>>;
   /**
    * The worker who spent it, when it was not the owner. Absent means the
    * owner, which is who recorded every expense before staff could.

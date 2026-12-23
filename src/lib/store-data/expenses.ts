@@ -1,22 +1,21 @@
 import { enterExpenses, logExpense } from '../expense-log';
 import { StoreData, Expense } from '@/types/store';
 import { generateId } from './ids';
-import { EXPENSE_BALANCE_FIELD } from './money';
+import { returnExpenseMoney, takeExpenseMoney } from './money';
 import { saveStore } from './load-save';
 import { pushTrash } from './trash';
 
 export function addExpense(store: StoreData, expense: Omit<Expense, 'id' | 'source'>, actorName?: string, actorRole?: string, logAction?: string, options?: { deferSave?: boolean; expenseId?: string }): StoreData {
+  const { balances, takenFrom } = takeExpenseMoney(store, expense.paidFrom, expense.amount);
   const newExpense: Expense = {
     ...expense,
     id: options?.expenseId ?? generateId(),
     source: 'manual',
+    takenFrom,
   };
 
-  const field = EXPENSE_BALANCE_FIELD[expense.paidFrom || 'cash'];
-  const newBalance = Math.max(0, (store[field] ?? 0) - expense.amount);
-
   const updated = enterExpenses(
-    { ...store, [field]: Math.round(newBalance * 100) / 100 },
+    { ...store, ...balances },
     [newExpense],
     {
       ...(actorName ? { actor: { name: actorName, role: actorRole || 'owner' } } : {}),
@@ -31,16 +30,25 @@ export function deleteExpense(store: StoreData, id: string): StoreData {
   const expense = (store.expenses || []).find(e => e.id === id);
   if (!expense) return store;
 
-  // Back to the balance it left, not always to cash.
-  const field = EXPENSE_BALANCE_FIELD[expense.paidFrom || 'cash'];
-  const newBalance = (store[field] ?? 0) + expense.amount;
-
+  // Back to where it came from, and only what it took.
   const updated = logExpense({
     ...store,
     expenses: (store.expenses || []).filter(e => e.id !== id),
-    [field]: Math.round(newBalance * 100) / 100,
+    ...returnExpenseMoney(store, expense),
     trash: pushTrash(store, 'expense', expense),
   }, 'Deleted', expense);
   saveStore(updated);
   return updated;
+}
+
+/**
+ * Book a loss against profit: stock that went missing or spoilt, or a debt
+ * written off. It is a cost - the month really is worse - but no money left
+ * the drawer, so no balance moves and deleting it gives nothing back.
+ */
+export function recordLoss(store: StoreData, amount: number, reason: string, actorName?: string): StoreData {
+  const value = Math.round((Number(amount) || 0) * 100) / 100;
+  if (!(value > 0)) return store;
+  const loss: Expense = { id: generateId(), date: new Date().toISOString(), amount: value, category: 'Losses', note: reason, source: 'manual', takenFrom: {} };
+  return enterExpenses(store, [loss], actorName ? { actor: { name: actorName, role: 'owner' } } : {});
 }

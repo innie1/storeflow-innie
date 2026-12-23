@@ -9,7 +9,7 @@ import RevenueCard from '@/components/RevenueCard';
 import { isServiceShop } from '@/lib/flow-service-brain';
 import FlowStrategyCard from '@/components/FlowStrategyCard';
 import CelebrationRibbon from '@/components/CelebrationRibbon';
-import { getBusinessTemplate, isBusinessTabAllowed } from '@/lib/business-runtime';
+import { getBusinessTemplate, hasBusinessModule, isBusinessTabAllowed, isServiceFirstBusiness } from '@/lib/business-runtime';
 import { getLaundryActionView, requestLaundryWorkspace } from '@/lib/laundry-workspace';
 import { requestExpenseForm } from '@/lib/expense-shortcut';
 import { CalendarClock, DollarSign, Gamepad2, Receipt, Shirt, Sparkles, Tag, Users, Briefcase, Wallet } from 'lucide-react';
@@ -34,8 +34,10 @@ export default function BusinessSimpleHome({ store, onNavigate, currentUser, ord
   const primary = isLaundry ? 'Record Laundry' : template.labels.primaryAction;
   const noun = template.labels.offeringNoun;
 
+  // Walk-in trades take the money at the till; Orders is the customer app's inbox.
+  const tillFirst = hasBusinessModule(store, 'sales') && !isAppointment && (isServiceFirstBusiness(store) || ['gas_filling', 'cyber_cafe'].includes(template.type));
   const candidateActions: { label: string; icon: ReactNode; tab: TabId }[] = [
-    { label: primary, icon: isLaundry ? <Shirt className="w-6 h-6" /> : <Sparkles className="w-6 h-6" />, tab: isLaundry ? ('laundry-records' as TabId) : isSession ? 'games-dashboard' : 'orders' },
+    { label: primary, icon: isLaundry ? <Shirt className="w-6 h-6" /> : <Sparkles className="w-6 h-6" />, tab: isLaundry ? ('laundry-records' as TabId) : isSession && template.type === 'games' ? 'games-dashboard' : tillFirst ? 'sales' : 'orders' },
     { label: noun + (noun.endsWith('s') ? '' : 's'), icon: <Tag className="w-6 h-6" />, tab: 'inventory' },
     /*
      * Appointments and Sessions only.
@@ -50,7 +52,7 @@ export default function BusinessSimpleHome({ store, onNavigate, currentUser, ord
       : isSession
         ? [{ label: 'Sessions', icon: <Gamepad2 className="w-6 h-6" />, tab: 'games-dashboard' as TabId }]
         : []),
-    ...(isLaundry ? [{ label: 'Laundry Records', icon: <Receipt className="w-6 h-6" />, tab: 'laundry-records' as TabId }] : [{ label: 'Sales', icon: <DollarSign className="w-6 h-6" />, tab: 'sales' as TabId }]),
+    ...(isLaundry ? [{ label: 'Laundry Records', icon: <Receipt className="w-6 h-6" />, tab: 'laundry-records' as TabId }] : [{ label: isServiceFirstBusiness(store) ? 'Record Payment' : 'Sales', icon: <DollarSign className="w-6 h-6" />, tab: 'sales' as TabId }]),
     // The expense book had no door on Home: it was under More, so an owner
     // looking at this screen reasonably concluded the app could not record
     // spending at all. Workers have their own Record Expense button above;

@@ -71,8 +71,8 @@ export default function ExportSheet({ store, onClose }: { store: StoreData; onCl
       heading('OVERVIEW');
       row('Gross Revenue', `\u20a6${stats.totalRevenue.toLocaleString()}`);
       row('Total Expenses', `\u20a6${stats.totalExpenses.toLocaleString()}`);
-      row('Business Balance', `\u20a6${stats.netIncome.toLocaleString()}`, true);
-      row('Net Profit', `\u20a6${stats.totalProfit.toLocaleString()}`, true);
+      row('Profit on sales (before costs)', `\u20a6${stats.totalProfit.toLocaleString()}`, true);
+      row('Net Profit (after costs)', `\u20a6${stats.netProfit.toLocaleString()}`, true);
       row('Inventory Value', `\u20a6${stats.inventoryValue.toLocaleString()}`);
       row('Total Sales', `${stats.totalSales}`);
       row('Products', `${stats.totalProducts}`);

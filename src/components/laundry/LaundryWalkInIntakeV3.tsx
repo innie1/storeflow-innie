@@ -161,6 +161,23 @@ function promisedInHours(hours: number): string {
   return local.toISOString().slice(0, 16);
 }
 
+/**
+ * Each service its own colour and mark, so a worker sees which one is picked
+ * without reading: Full Service is never mistaken for Ironing.
+ */
+const SERVICE_LOOKS = [
+  { icon: '🧺', on: 'border-amber-500 bg-amber-500/15 text-amber-200', off: 'border-amber-500/30 bg-surface-2' },
+  { icon: '🫧', on: 'border-sky-500 bg-sky-500/15 text-sky-200', off: 'border-sky-500/30 bg-surface-2' },
+  { icon: '👔', on: 'border-emerald-500 bg-emerald-500/15 text-emerald-200', off: 'border-emerald-500/30 bg-surface-2' },
+  { icon: '✨', on: 'border-rose-400 bg-rose-400/15 text-rose-200', off: 'border-rose-400/30 bg-surface-2' },
+  { icon: '⚡', on: 'border-orange-400 bg-orange-400/15 text-orange-200', off: 'border-orange-400/30 bg-surface-2' },
+];
+function serviceLook(name: string, index: number) {
+  const n = name.toLowerCase();
+  const known = n.includes('full') || (n.includes('wash') && n.includes('iron')) ? 0 : n.includes('wash') ? 1 : n.includes('iron') ? 2 : n.includes('dry') ? 3 : n.includes('express') ? 4 : -1;
+  return SERVICE_LOOKS[known >= 0 ? known : Math.max(0, index) % SERVICE_LOOKS.length];
+}
+
 function activePreset(promisedFor: string, chips: { hours: number }[]): number | null {
   if (!promisedFor) return null;
   const target = new Date(promisedFor).getTime();
@@ -323,9 +340,23 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
     [store, selectedService, selections, billingQuantity],
   );
 
+  /*
+   * The service the shop uses most, picked by default and again after every
+   * save. It used to stay on whatever was picked last, so a worker who did one
+   * ironing job then took the next Full Service bundle in as ironing.
+   */
+  const usualServiceId = useMemo(() => {
+    const counts = new Map<string, number>();
+    try {
+      for (const record of shopLaundryRecords(String(store.accessCode || '')).slice(-200)) counts.set(String(record.serviceId), (counts.get(String(record.serviceId)) || 0) + 1);
+    } catch { /* nothing readable yet */ }
+    const ranked = [...services].sort((a, b) => (counts.get(String(b.id)) || 0) - (counts.get(String(a.id)) || 0));
+    return ranked[0] ? String(ranked[0].id) : '';
+  }, [services, store.accessCode]);
+
   useEffect(() => {
-    if (!selectedServiceId && services[0]) setSelectedServiceId(String(services[0].id));
-  }, [selectedServiceId, services]);
+    if (!selectedServiceId && usualServiceId) setSelectedServiceId(usualServiceId);
+  }, [selectedServiceId, usualServiceId]);
 
   useEffect(() => {
     if (!selectedService || promisedTouched) return;
@@ -372,6 +403,7 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
   }, [created, store.accessCode]);
 
   const reset = () => {
+    setSelectedServiceId(usualServiceId);
     // Everything belonging to the previous customer/order must start clean.
     // The due date is the one intentional exception: promisedFor and
     // promisedTouched stay untouched until the merchant changes them.
@@ -1061,7 +1093,7 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
               <p className="text-[11px] uppercase font-black text-muted-foreground">2. Service</p>
               {services.length === 0 ? <div className="p-3 rounded-xl border border-primary/25 bg-primary/5 text-xs text-muted-foreground">No services yet. {onOpenPriceList
                 ? <button type="button" onClick={onOpenPriceList} className="mt-2 block w-full rounded-xl bg-primary px-4 py-2.5 font-bold text-primary-foreground">Open Price List</button>
-                : 'Add them in Price List first.'}</div> : <div className="grid grid-cols-2 gap-2">{services.map(service => { const active = String(service.id) === String(selectedService?.id); const servicePricing = getStoredServicePricing(service); return <button key={service.id} type="button" onClick={() => { setSelectedServiceId(String(service.id)); setPriceTouched(false); }} className={`px-3 py-2.5 rounded-xl border text-left ${active ? 'border-primary bg-primary/10' : 'border-border bg-surface-2'}`}><p className="text-xs font-black truncate">{service.name}</p><p className="text-[10px] text-muted-foreground mt-0.5 truncate">{servicePricing === 'per_piece' ? 'By clothing item' : `₦${Number(service.sellingPrice || 0).toLocaleString()} ${getServicePricingLabel(servicePricing).unitLabel}`}</p></button>; })}</div>}
+                : 'Add them in Price List first.'}</div> : <div className="grid grid-cols-2 gap-2">{services.map((service, index) => { const active = String(service.id) === String(selectedService?.id); const servicePricing = getStoredServicePricing(service); const look = serviceLook(service.name, index); return <button key={service.id} type="button" onClick={() => { setSelectedServiceId(String(service.id)); setPriceTouched(false); }} className={`px-3 py-2.5 rounded-xl border-2 text-left ${active ? look.on : look.off}`}><p className="text-xs font-black truncate">{look.icon} {service.name}{String(service.id) === usualServiceId && <span className="ml-1 text-[9px] font-bold opacity-70">usual</span>}</p><p className="text-[10px] text-muted-foreground mt-0.5 truncate">{servicePricing === 'per_piece' ? 'By clothing item' : `₦${Number(service.sellingPrice || 0).toLocaleString()} ${getServicePricingLabel(servicePricing).unitLabel}`}</p></button>; })}</div>}
             </section>
 
             <section className="space-y-2 text-left">
@@ -1244,6 +1276,7 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
 
             <div className="shrink-0 border-t border-border p-4 flex items-center gap-3">
               <div className="min-w-0"><p className="text-[10px] uppercase font-black text-muted-foreground">{pieceCount} {pieceCount === 1 ? 'piece' : 'pieces'}</p><p className="font-display font-black text-lg leading-tight">₦{(Number(totalPrice) || 0).toLocaleString()}</p></div>
+              {selectedService && <span className={`shrink-0 rounded-lg border-2 px-2 py-1 text-[11px] font-black ${serviceLook(selectedService.name, services.findIndex(s => s.id === selectedService.id)).on}`}>{serviceLook(selectedService.name, 0).icon} {selectedService.name}</span>}
               <button disabled={!canSave || saving} onClick={saveIntake} className={`flex-1 py-3.5 rounded-xl font-display font-black text-sm disabled:opacity-40 ${practice ? 'bg-amber-500 text-black' : 'bg-primary text-primary-foreground'}`}>{saving ? 'Saving…' : saveLabel}</button>
             </div>
           </>}

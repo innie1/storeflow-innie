@@ -6,7 +6,7 @@ import { format, startOfDay, startOfMonth, subDays } from 'date-fns';
 import { rangeWindow } from '@/lib/revenue-window';
 import { StoreData, Sale, Expense, Restock, type UndoReason, type UndonePayment } from '@/types/store';
 import UndoPaymentSheet from '@/components/UndoPaymentSheet';
-import { clearSales, deleteSale, deleteExpense, getTrash, saveStoreDurably } from '@/lib/store-data';
+import { clearSales, deleteSale, deleteExpense, getTrash, saveStoreDurably, returnSaleItem } from '@/lib/store-data';
 import ShareHistorySheet from '@/components/ShareHistorySheet';
 import { showToast } from '@/components/Toast';
 import SaleReceipt from '@/components/SaleReceipt';
@@ -114,6 +114,7 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
   const [viewEntry, setViewEntry] = useState<HistorySheetItem | null>(null);
   const [confirmClear, setConfirmClear] = useState(false);
   const [confirmDelId, setConfirmDelId] = useState<HistoryEntry | null>(null);
+  const [returnFor, setReturnFor] = useState<{ sale: Sale; qty: string; reason: string; from: 'cash' | 'bank' } | null>(null);
   const [reversing, setReversing] = useState(false);
   const reversal = !!confirmDelId && isLaundryReceipt(confirmDelId);
   const [showTrash, setShowTrash] = useState(false);
@@ -697,11 +698,33 @@ export default function SalesHistory({ store, onUpdate, currentUser }: SalesHist
               if (entry) { setViewEntry(null); setConfirmDelId(entry); }
             },
           } : undefined}
+          onReturn={mayDelete ? sale => { setViewEntry(null); setReturnFor({ sale, qty: '1', reason: '', from: 'cash' }); } : undefined}
           onReceipt={viewEntry.kind === 'expense' ? undefined : () => {
             setViewReceipt(viewEntry.kind === 'laundry' ? viewEntry.sale : viewEntry.sales);
             setViewEntry(null);
           }}
         />
+      )}
+
+      {returnFor && (
+        <div role="dialog" aria-label="Take back an item" className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/50" onClick={() => setReturnFor(null)}>
+          <div className="w-full max-w-sm rounded-t-2xl sm:rounded-2xl bg-card p-4 space-y-3" onClick={e => e.stopPropagation()}>
+            <p className="font-display font-bold">Take back {returnFor.sale.productName}</p>
+            <p className="text-xs text-muted-foreground">The rest of the sale stays as it was. The item goes back on the shelf and the money comes out today.</p>
+            <label className="block text-sm">How many<input type="number" min="0" value={returnFor.qty} onChange={e => setReturnFor({ ...returnFor, qty: e.target.value })} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2" /></label>
+            <label className="block text-sm">Why it came back<input value={returnFor.reason} placeholder="Spoilt, wrong size, customer changed mind" onChange={e => setReturnFor({ ...returnFor, reason: e.target.value })} className="mt-1 w-full rounded-lg border border-border bg-background px-3 py-2" /></label>
+            <div className="flex gap-2 text-sm">
+              {(['cash', 'bank'] as const).map(from => (
+                <button key={from} type="button" onClick={() => setReturnFor({ ...returnFor, from })} className={`flex-1 rounded-lg border px-3 py-2 ${returnFor.from === from ? 'border-primary text-primary font-bold' : 'border-border'}`}>Refund from {from}</button>
+              ))}
+            </div>
+            <button type="button" className="w-full rounded-lg bg-primary px-3 py-2 font-bold text-primary-foreground" onClick={() => {
+              const result = returnSaleItem(store, returnFor.sale.id, Number(returnFor.qty), returnFor.reason, returnFor.from, (currentUser as { name?: string } | null)?.name);
+              if (result.error) return showToast(result.error, 'error');
+              onUpdate(result.store); setReturnFor(null); showToast('Taken back. The rest of the sale is kept.');
+            }}>Take back</button>
+          </div>
+        </div>
       )}
 
       {viewReceipt && (

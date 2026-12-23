@@ -218,3 +218,52 @@ export function clearSales(store: StoreData): StoreData {
   saveStore(updated);
   return updated;
 }
+
+/**
+ * Take back part of one sale line: one spoilt tin out of a basket of three.
+ *
+ * Deleting was the only way, and it removed the whole basket and rewrote the
+ * month it was sold in. A return is its own line, dated today, with negative
+ * quantity and money: the stock goes back on the shelf, the refund comes out of
+ * the drawer or the bank, and the original sale and its month stay as they were.
+ */
+export function returnSaleItem(
+  store: StoreData,
+  saleId: string,
+  quantity: number,
+  reason: string,
+  refundFrom: 'cash' | 'bank' = 'cash',
+  actorName?: string,
+): { store: StoreData; error?: string } {
+  const sale = store.sales.find(s => s.id === saleId);
+  if (!sale || sale.returnOf) return { store, error: 'Choose the sale to take back.' };
+  if (sale.pendingPaymentId) return { store, error: 'This was sold on credit. Settle or write off the debt first.' };
+  const returned = store.sales.filter(s => s.returnOf === sale.id).reduce((sum, s) => sum - s.quantity, 0);
+  const left = sale.quantity - returned;
+  if (!Number.isFinite(quantity) || quantity <= 0 || quantity > left + 1e-8) return { store, error: `You can take back up to ${left}.` };
+  if (!reason.trim()) return { store, error: 'Say why it came back.' };
+  const share = quantity / sale.quantity;
+  const product = store.products.find(p => p.id === sale.productId);
+  const stockBack = (sale.stockQuantity ?? (product ? historicalUnits(sale, product) / packSize(product) : sale.quantity)) * share;
+  const refund = money(sale.total * share);
+  const line: Sale = {
+    id: generateId(), productId: sale.productId, productName: `${sale.productName} (Return)`,
+    quantity: -stockPrecision(quantity), unitPrice: sale.unitPrice, total: -refund, profit: -money(sale.profit * share),
+    date: new Date().toISOString(), returnOf: sale.id, returnReason: reason.trim(), paymentMethod: refundFrom === 'bank' ? 'transfer' : 'cash',
+    paymentAllocation: refundFrom === 'bank' ? { cash: 0, bank: -refund } : { cash: -refund, bank: 0 },
+    ...(sale.baseQuantity !== undefined ? { baseQuantity: -sale.baseQuantity * share } : {}),
+    ...(sale.stockQuantity !== undefined ? { stockQuantity: -sale.stockQuantity * share } : {}),
+    customerId: sale.customerId,
+  };
+  const field = refundFrom === 'bank' ? 'bankBalance' : 'cashBalance';
+  let updated: StoreData = {
+    ...store,
+    sales: [line, ...store.sales],
+    products: store.products.map(p => p.id === sale.productId && !p.isService ? { ...p, quantity: stockPrecision(p.quantity + stockBack) } : p),
+    [field]: money((store[field] ?? 0) - refund),
+  };
+  if (product && !product.isService) updated = recordInventoryMovement(updated, product.id, 'Return', stockBack, actorName, 'Return');
+  if (actorName) updated = recordActivityLog(updated, actorName, undefined, `Took back ${quantity} × ${sale.productName}: ${reason.trim()}`);
+  saveStore(updated);
+  return { store: updated };
+}

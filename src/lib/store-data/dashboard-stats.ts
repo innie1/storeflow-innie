@@ -22,12 +22,16 @@ export function getDashboardStats(store: StoreData) {
   const totalProducts = activeProducts.length;
   const threshold = getLowStockThreshold();
   const lowStockProducts = activeProducts.filter(p => p.quantity <= threshold);
-  const totalSales = store.sales.length;
+  // Customers served, not item lines: one basket of three items is one sale.
+  const totalSales = new Set(store.sales.map(s => s.transactionId || s.id)).size;
   // A worker's phone is never sent cost prices, so a missing one counts as nothing rather than NaN.
   const inventoryValue = store.products.reduce((sum, p) => sum + (Number(p.costPrice) || 0) * (Number(p.quantity) || 0), 0);
   const totalExpenses = sumOperatingExpenses(store);
   const stockPurchases = sumStockPurchases(store);
   const savingsSaved = totalSavings(store);
   const netIncome = totalRevenue - totalExpenses - savingsSaved;
-  return { totalRevenue, totalProfit, totalProducts, lowStockProducts, totalSales, inventoryValue, totalExpenses, stockPurchases, netIncome };
+  // What the shop actually made: profit on what was sold, less the running costs.
+  // netIncome above never takes off what the goods cost, so it is not a profit.
+  const netProfit = totalProfit - totalExpenses;
+  return { totalRevenue, totalProfit, netProfit, totalProducts, lowStockProducts, totalSales, inventoryValue, totalExpenses, stockPurchases, netIncome };
 }

@@ -22,6 +22,14 @@ export function historicalUnits(sale: Sale, product?: Product): number {
   if (sale.baseQuantity !== undefined) return sale.baseQuantity;
   return sale.productName.endsWith(' (Single)') ? sale.quantity : sale.quantity * (product ? packSize(product) : 1);
 }
+/** A sale in the product's own stock unit: a single noodle is 1/40 of a carton, not a carton. */
+export function cartonsSold(sale: Sale, product: Product): number {
+  return historicalUnits(sale, product) / packSize(product);
+}
+/** "cartons" for a product kept in cartons, "units" for anything else. */
+export function packWord(product: Product, n: number): string {
+  return packSize(product) > 1 ? (n === 1 ? 'carton' : 'cartons') : 'units';
+}
 export function paymentAllocation(amount: number, method: PaymentMethod, split?: PaymentAllocation): PaymentAllocation {
   if (!Number.isFinite(amount) || amount < 0) throw new Error('Enter a valid payment amount.');
   if (method === 'mixed') {

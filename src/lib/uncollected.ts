@@ -51,6 +51,10 @@ export interface UncollectedBundle {
   /** When this phone last sent a reminder for it, or null. */
   lastRemindedAt: number | null;
   reminders: number;
+  /** Past the shop's own limit (or this bundle's own date): time for a last call. */
+  unclaimed: boolean;
+  /** The date the owner gave this one bundle, if any. */
+  keepUntil?: string;
 }
 
 export interface Uncollected {
@@ -66,6 +70,9 @@ export interface Uncollected {
   longWaiting: number;
   /** Days the longest has waited. */
   longestDays: number;
+  /** Past the shop's limit, or past the date the owner gave them. */
+  unclaimed: number;
+  unclaimedDays: number;
 }
 
 /**
@@ -136,6 +143,34 @@ export function noteCollectionReminder(
   return next;
 }
 
+/* ── Unclaimed: the owner's own limit, and their own date for one bundle ── */
+
+/** Days on the shelf before a bundle counts as unclaimed, unless the owner sets their own. */
+export const DEFAULT_UNCLAIMED_DAYS = 30;
+const unclaimedDaysKey = (code: string) => `storeflow_unclaimed_days_${String(code || '').trim().toUpperCase()}`;
+const unclaimedKey = (code: string) => `storeflow_unclaimed_${String(code || '').trim().toUpperCase()}`;
+type UnclaimedNotes = Record<string, { keepUntil?: string; closedAt?: string }>;
+
+export function unclaimedDays(accessCode: string): number {
+  const days = Number(shopStorage.getItem(unclaimedDaysKey(accessCode)));
+  return Number.isInteger(days) && days > 0 ? days : DEFAULT_UNCLAIMED_DAYS;
+}
+export function setUnclaimedDays(accessCode: string, days: number): void {
+  if (Number.isInteger(days) && days > 0) shopStorage.setItem(unclaimedDaysKey(accessCode), String(days));
+}
+function unclaimedNotes(accessCode: string): UnclaimedNotes {
+  try { return JSON.parse(shopStorage.getItem(unclaimedKey(accessCode)) || '{}') || {}; } catch { return {}; }
+}
+function saveUnclaimed(accessCode: string, clientRef: string, change: { keepUntil?: string; closedAt?: string }): void {
+  const notes = unclaimedNotes(accessCode);
+  notes[clientRef] = { ...notes[clientRef], ...change };
+  try { shopStorage.setItem(unclaimedKey(accessCode), JSON.stringify(notes)); } catch { /* storage full */ }
+}
+/** The customer asked for more time: this bundle waits until the owner's date. */
+export function keepBundleUntil(accessCode: string, clientRef: string, date: string): void { saveUnclaimed(accessCode, clientRef, { keepUntil: date }); }
+/** Off the waiting list. What the customer owes stays on record. */
+export function closeUnclaimed(accessCode: string, clientRef: string, now = Date.now()): void { saveUnclaimed(accessCode, clientRef, { closedAt: new Date(now).toISOString() }); }
+
 /* ── The list ───────────────────────────────────────────────────────────── */
 
 export function uncollectedBundles(
@@ -146,6 +181,8 @@ export function uncollectedBundles(
   let records: LocalLaundryRecord[] = [];
   try { records = accessCode ? shopLaundryRecords(accessCode) : []; } catch { /* none readable */ }
   const notes = accessCode ? collectionReminders(accessCode) : {};
+  const limit = accessCode ? unclaimedDays(accessCode) : DEFAULT_UNCLAIMED_DAYS;
+  const kept = accessCode ? unclaimedNotes(accessCode) : {};
 
   const balances = new Map((store.pendingPayments || []).map(invoice => [invoice.id, invoice.balance]));
   const list: UncollectedBundle[] = records
@@ -156,6 +193,8 @@ export function uncollectedBundles(
      * the deliveries list instead.
      */
     .filter(record => record.fulfillment !== 'delivery')
+    // Closed out as unclaimed: off the shelf list, the debt still on the books.
+    .filter(record => !kept[record.clientRef]?.closedAt)
     .map(record => {
       const pickups = mergeLaundryPickups(readLaundryPickups(record.pickups));
       const garments = (record.garments || []).map(g => ({ garment: String(g.garmentType || 'Item'), quantity: g.quantity }));
@@ -181,6 +220,10 @@ export function uncollectedBundles(
         daysWaiting: daysBetween(since, now),
         lastRemindedAt: Number.isFinite(reminded) ? reminded : null,
         reminders: note?.count || 0,
+        keepUntil: kept[record.clientRef]?.keepUntil,
+        unclaimed: kept[record.clientRef]?.keepUntil
+          ? now > Date.parse(`${kept[record.clientRef]!.keepUntil}T23:59:59`)
+          : daysBetween(since, now) >= limit,
       };
     })
     .filter(bundle => !bundle.originalPieces || bundle.pieceCount > 0)
@@ -195,6 +238,8 @@ export function uncollectedBundles(
     toPayCount: list.filter(bundle => bundle.balance > 0).length,
     longWaiting: list.filter(bundle => bundle.daysWaiting >= LONG_WAIT_DAYS).length,
     longestDays: list.length ? list[0].daysWaiting : 0,
+    unclaimed: list.filter(bundle => bundle.unclaimed).length,
+    unclaimedDays: limit,
   };
 }
 

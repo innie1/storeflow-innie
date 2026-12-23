@@ -76,7 +76,7 @@ export function historyReportFile(storeName: string, period: string, rows: Histo
 export function exportROICSV(store: StoreData) {
   const stats = getDashboardStats(store);
   const totalInvested = getTotalInvestment(store);
-  const roi = totalInvested > 0 ? (stats.netIncome / totalInvested) * 100 : 0;
+  const roi = totalInvested > 0 ? (stats.netProfit / totalInvested) * 100 : 0;
 
   const rows: (string | number)[][] = [
     ['Metric', 'Value'],
@@ -84,9 +84,9 @@ export function exportROICSV(store: StoreData) {
     ['Generated', new Date().toLocaleString()],
     ['Total Invested', totalInvested],
     ['Total Revenue', stats.totalRevenue],
-    ['Total Net Profit', stats.totalProfit],
+    ['Profit on sales (before costs)', stats.totalProfit],
     ['Total Expenses', stats.totalExpenses],
-    ['Business Balance', stats.netIncome],
+    ['Net Profit (after costs)', stats.netProfit],
     ['ROI %', roi.toFixed(2)],
     [],
     ['Investment Date', 'Type', 'Amount', 'Note'],
@@ -105,7 +105,7 @@ export function exportROIPDF(store: StoreData) {
   const doc = new jsPDF();
   const stats = getDashboardStats(store);
   const totalInvested = getTotalInvestment(store);
-  const roi = totalInvested > 0 ? (stats.netIncome / totalInvested) * 100 : 0;
+  const roi = totalInvested > 0 ? (stats.netProfit / totalInvested) * 100 : 0;
   const margin = 14;
   let y = 18;
 
@@ -126,9 +126,9 @@ export function exportROIPDF(store: StoreData) {
   const lines = [
     `Total Invested:   NGN ${totalInvested.toLocaleString()}`,
     `Total Revenue:    NGN ${stats.totalRevenue.toLocaleString()}`,
-    `Total Net Profit: NGN ${stats.totalProfit.toLocaleString()}`,
+    `Profit on sales (before costs): NGN ${stats.totalProfit.toLocaleString()}`,
     `Total Expenses:   NGN ${stats.totalExpenses.toLocaleString()}`,
-    `Business Balance: NGN ${stats.netIncome.toLocaleString()}`,
+    `Net Profit (after costs): NGN ${stats.netProfit.toLocaleString()}`,
     `Inventory Value:  NGN ${stats.inventoryValue.toLocaleString()}`,
   ];
   lines.forEach(l => { doc.text(l, margin, y); y += 6; });

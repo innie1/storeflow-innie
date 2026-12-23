@@ -20,6 +20,11 @@ export function isStockPurchase(expense: Pick<Expense, 'category' | 'source'>): 
   return expense.source === 'restock' || expense.category === 'Restock';
 }
 
+/** Stock gone missing or spoilt, or a debt forgiven: a cost to profit, but no money left the shop. */
+export function isLoss(expense: Pick<Expense, 'category'>): boolean {
+  return expense.category === 'Losses';
+}
+
 /** Expenses that are genuinely the cost of running the shop. */
 export function getOperatingExpenses(store: Pick<StoreData, 'expenses'>): Expense[] {
   return (store.expenses || []).filter(expense => !isStockPurchase(expense));
@@ -65,7 +70,8 @@ export function getAvailableBalance(store: StoreData): number {
     .reduce((sum, sale) => sum + (Number(sale.total) || 0), 0)
     + (store.pendingPayments || []).reduce((sum, payment) => sum + (Number(payment.paid) || 0), 0);
 
-  const running = sumOperatingExpenses(store);
+  // Losses cost profit but no money changed hands, so they never come off the balance.
+  const running = getOperatingExpenses(store).filter(e => !isLoss(e)).reduce((sum, e) => sum + e.amount, 0);
 
   // Which stock purchases came out of the till. A restock records the answer
   // the merchant gave; anything older than that field, or bought before there
@@ -159,3 +165,39 @@ export const EXPENSE_BALANCE_FIELD: Record<ExpensePaidFrom, 'cashBalance' | 'ban
   bank: 'bankBalance',
   wallet: 'walletBalance',
 };
+
+type BalanceField = 'cashBalance' | 'bankBalance' | 'walletBalance';
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/**
+ * Take an expense out of the shop's money.
+ *
+ * It used to come off the chosen account and stop at ₦0, so a ₦300,000 rent
+ * "from cash" with ₦100,000 in the drawer left the other ₦200,000 still sitting
+ * in the bank on paper. Now the rest comes from the bank, then the wallet; no
+ * balance goes below zero. What was taken
+ * from where is kept on the expense, so deleting it gives back exactly that.
+ */
+export function takeExpenseMoney(store: StoreData, paidFrom: ExpensePaidFrom | undefined, amount: number) {
+  const first = EXPENSE_BALANCE_FIELD[paidFrom || 'cash'];
+  const order = [first, ...(['cashBalance', 'bankBalance', 'walletBalance'] as BalanceField[]).filter(f => f !== first)];
+  const takenFrom: Partial<Record<BalanceField, number>> = {};
+  let left = Math.max(0, Number(amount) || 0);
+  for (const field of order) {
+    const take = Math.min(Math.max(0, store[field] ?? 0), left);
+    if (take > 0) { takenFrom[field] = r2(take); left -= take; }
+  }
+  // Anything nothing covers is money the books never knew about: no balance goes below zero for it.
+  // The chosen account is always written, as it always was, even when it held nothing.
+  const balances: Partial<Record<BalanceField, number>> = { [first]: r2(Math.max(0, store[first] ?? 0) - (takenFrom[first] || 0)) };
+  for (const [field, take] of Object.entries(takenFrom) as [BalanceField, number][]) balances[field] = r2((store[field] ?? 0) - take);
+  return { balances, takenFrom };
+}
+
+/** Put back what an expense took: exactly what it took, from where it took it. */
+export function returnExpenseMoney(store: StoreData, expense: Expense) {
+  const takenFrom = expense.takenFrom || { [EXPENSE_BALANCE_FIELD[expense.paidFrom || 'cash']]: expense.amount };
+  const balances: Partial<Record<BalanceField, number>> = {};
+  for (const [field, take] of Object.entries(takenFrom) as [BalanceField, number][]) balances[field] = r2((store[field] ?? 0) + (Number(take) || 0));
+  return balances;
+}

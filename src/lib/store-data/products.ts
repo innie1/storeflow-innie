@@ -5,6 +5,7 @@ import { recordInventoryMovement } from './inventory-movements';
 import { generateId } from './ids';
 import { saveStore } from './load-save';
 import { pushTrash } from './trash';
+import { recordLoss } from './expenses';
 
 export function addProduct(store: StoreData, product: Omit<Product, 'id'>, actorName?: string, actorRole?: string): StoreData {
   const id = generateId();
@@ -93,6 +94,8 @@ export function updateProduct(store: StoreData, id: string, updates: Partial<Pro
       actorName,
       'Manual'
     );
+    // Taking stock off by hand (spoilt, expired, damaged) is a loss at cost. A price-only edit never gets here.
+    if (diff < 0 && !oldProd.isService) updated = recordLoss(updated, -diff * (Number(oldProd.costPrice) || 0), `Stock removed: ${pName}`, actorName);
   }
   saveStore(updated);
   return updated;

@@ -127,7 +127,7 @@ export function monthInsights(store: StoreData, at: Date = new Date(), now: numb
   const units = (list: Visit[]) => sum(list, visit => sum(visit.lines, line => line.units));
 
   const report = monthReport(store, at);
-  const fixed = laundry ? report.fixedCosts : monthlyFixedCosts(store, window);
+  const fixed = laundry ? report.fixedCosts : monthlyFixedCosts(store, window, until);
   const profit = laundry ? report.profit : sum(month, visit => sum(visit.lines, line => line.profit || 0)) - fixed;
 
   // Payments by how they came in.

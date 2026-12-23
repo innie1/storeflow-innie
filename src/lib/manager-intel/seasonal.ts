@@ -1,4 +1,5 @@
 import { StoreData } from '@/types/store';
+import { hasBusinessModule } from '@/lib/business-runtime';
 import { productMarkup } from '@/lib/pricing-math';
 import { daysAgo } from './dates';
 
@@ -82,6 +83,8 @@ export function getSeasonalPredictions(store: StoreData): SeasonalPrediction[] {
 
   const service = serviceSeasonalPredictions(store, currentMonth);
   if (service) return service;
+  // Stock tips (Milo, soft drinks, macaroni) are for shops that hold stock, not a barber or a snooker hall.
+  if (!hasBusinessModule(store, 'inventory') || hasBusinessModule(store, 'metering')) return [];
 
   const predictions: SeasonalPrediction[] = [];
 
@@ -192,10 +195,12 @@ export function serviceWeatherInsight(store: StoreData, month: number): WeatherI
   };
 }
 
-export function getWeatherInsights(store: StoreData, at: Date = new Date()): WeatherInsight {
+export function getWeatherInsights(store: StoreData, at: Date = new Date()): WeatherInsight | null {
   const month = at.getMonth(); // 0-11
   const service = serviceWeatherInsight(store, month);
   if (service) return service;
+  // A gas point sells one thing; drinks and skincare are not its business either.
+  if (!hasBusinessModule(store, 'inventory') || hasBusinessModule(store, 'metering')) return null;
 
   if (month === 10 || month === 11 || month === 0 || month === 1) {
     // Nov–Feb: Harmattan / cool dry season

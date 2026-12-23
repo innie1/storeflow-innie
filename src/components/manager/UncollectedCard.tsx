@@ -9,6 +9,9 @@ import {
   remindedInWords,
   remindedRecently,
   uncollectedBundles,
+  keepBundleUntil,
+  closeUnclaimed,
+  setUnclaimedDays,
   waitingInWords,
   type UncollectedBundle,
 } from '@/lib/uncollected';
@@ -33,6 +36,7 @@ export default function UncollectedCard({ store, onNavigate }: { store: StoreDat
   const version = useShopLaundryVersion();
   const [sent, setSent] = useState(0);
   const [showAll, setShowAll] = useState(false);
+  const code = String(store.accessCode || '');
   const waiting = useMemo(() => uncollectedBundles(store), [store, version, sent]);
   if (waiting.count === 0) return null;
 
@@ -49,6 +53,14 @@ export default function UncollectedCard({ store, onNavigate }: { store: StoreDat
       <div>
         <h3 className="font-display font-bold text-sm flex items-center gap-1.5"><PackageCheck className="w-4 h-4" /> Ready and not collected</h3>
         <p className="text-[11px] text-muted-foreground">Finished clothes still on your shelf, longest waiting first</p>
+        <label className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          Unclaimed after
+          <input type="number" min={1} defaultValue={waiting.unclaimedDays} aria-label="Days before a bundle is unclaimed"
+            onBlur={e => { setUnclaimedDays(code, Math.round(Number(e.target.value))); setSent(n => n + 1); }}
+            className="w-14 rounded-md border border-border bg-background px-1.5 py-0.5 text-foreground" />
+          days
+        </label>
+        {waiting.unclaimed > 0 && <p className="text-[11px] font-semibold text-destructive mt-1">{waiting.unclaimed} unclaimed: send a last call, give a new date, or close it out</p>}
       </div>
 
       <div className="grid grid-cols-3 gap-2">
@@ -78,6 +90,18 @@ export default function UncollectedCard({ store, onNavigate }: { store: StoreDat
                   <span className="text-muted-foreground"> · {bundle.balance > 0 ? `${naira(bundle.balance)} to pay` : 'Paid'}</span>
                 </p>
                 {told && <p className="text-[11px] text-muted-foreground mt-0.5">{told}</p>}
+                {(bundle.unclaimed || bundle.keepUntil) && (
+                  <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
+                    {bundle.unclaimed && <span className="font-semibold text-destructive">Unclaimed</span>}
+                    <label className="flex items-center gap-1 text-muted-foreground">Keep until
+                      <input type="date" defaultValue={bundle.keepUntil} onChange={e => { if (e.target.value) { keepBundleUntil(code, bundle.clientRef, e.target.value); setSent(n => n + 1); } }}
+                        className="rounded-md border border-border bg-background px-1 py-0.5 text-foreground" />
+                    </label>
+                    {bundle.unclaimed && (
+                      <button type="button" onClick={() => { closeUnclaimed(code, bundle.clientRef); setSent(n => n + 1); }} className="font-semibold text-primary">Close out</button>
+                    )}
+                  </div>
+                )}
                 {!phone && <p className="text-[11px] text-muted-foreground mt-0.5">No phone number: WhatsApp will ask who to send it to</p>}
               </div>
               <div className="flex items-center gap-1.5 shrink-0">

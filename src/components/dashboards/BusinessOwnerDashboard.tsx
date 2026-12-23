@@ -123,8 +123,10 @@ export default function BusinessOwnerDashboard({ store, orders = [], onNavigate,
     );
   }
 
-  const today = new Date().toISOString().slice(0, 10);
-  const todaySales = (store.sales || []).filter(s => s.date?.slice(0, 10) === today);
+  // Today by the shop's own clock: slicing the UTC date put 00:00-00:59 Lagos time in yesterday.
+  const today = new Date().toDateString();
+  const isToday = (date?: string) => !!date && new Date(date).toDateString() === today;
+  const todaySales = (store.sales || []).filter(s => isToday(s.date));
   const revenue = todaySales.reduce((sum, s) => sum + Number(s.total || 0), 0);
   /**
    * How many services this shop actually offers.
@@ -141,10 +143,7 @@ export default function BusinessOwnerDashboard({ store, orders = [], onNavigate,
     ? template.labels.offeringNoun
     : `${template.labels.offeringNoun}s`;
   const gameCount = (store.games || []).filter(g => g.enabled).length || (store.games || []).length;
-  const todaySessions = (store.gameSessions || []).filter(s => s.date?.slice(0, 10) === today).length;
-  const todaySessionRevenue = (store.gameSessions || [])
-    .filter(s => s.date?.slice(0, 10) === today)
-    .reduce((sum, s) => sum + Number(s.amount || 0), 0);
+  const todaySessions = (store.gameSessions || []).filter(s => isToday(s.date)).length;
 
   const stats = isLaundry
     ? [
@@ -165,7 +164,7 @@ export default function BusinessOwnerDashboard({ store, orders = [], onNavigate,
         ]
       : store.storeType === 'games'
         ? [
-            { label: 'Today Revenue', value: `₦${(revenue + todaySessionRevenue).toLocaleString()}`, icon: '💰' },
+            { label: 'Today Revenue', value: `₦${revenue.toLocaleString()}`, icon: '💰' },
             { label: 'Games', value: String(gameCount), icon: '🎮' },
             { label: 'Sessions Today', value: String(todaySessions), icon: '⏱️' },
           ]

@@ -108,7 +108,7 @@ export function canOpenTab(tabId: string, user: ActingUser | null | undefined): 
     case 'manager':
       return tabId !== 'settings' && tabId !== 'activity-log';
     case 'cashier':
-      return ['dashboard', 'sales', 'history', 'cash-drawer', 'communication-center'].includes(tabId);
+      return ['dashboard', 'games-dashboard', 'games-history', 'sales', 'history', 'cash-drawer', 'communication-center'].includes(tabId);
     // The shop floor: take the work in, move it along, hand it back, and look
     // up whoever dropped it off. No prices, no takings, no staff, no settings.
     //
@@ -116,7 +116,7 @@ export function canOpenTab(tabId: string, user: ActingUser | null | undefined): 
     // takings for every period and a delete control on each row. Records
     // covers everything an attendant actually needs to look up.
     case 'attendant':
-      return ['dashboard', 'orders', 'laundry-records', 'customers', 'communication-center'].includes(tabId);
+      return ['dashboard', 'games-dashboard', 'games-history', 'orders', 'laundry-records', 'customers', 'communication-center'].includes(tabId);
     case 'inventory':
       return ['dashboard', 'inventory', 'suppliers', 'marketplace', 'wishlist', 'communication-center'].includes(tabId);
     // The money roles need the ledger they report on.
@@ -127,7 +127,7 @@ export function canOpenTab(tabId: string, user: ActingUser | null | undefined): 
     // two open only for a supervisor the owner has trusted with the money.
     case 'supervisor':
       if (tabId === 'history' || tabId === 'cash-drawer') return can(user, 'money');
-      return ['dashboard', 'orders', 'laundry-records', 'customers', 'staff', 'communication-center'].includes(tabId);
+      return ['dashboard', 'games-dashboard', 'games-history', 'orders', 'laundry-records', 'customers', 'staff', 'communication-center'].includes(tabId);
     case 'custom': {
       if (tabId === 'dashboard') return true;
       // "Sales access" has to mean taking work in at a service business too,

@@ -42,9 +42,11 @@ interface Props {
   /** Opens the customer's receipt, where it can be printed or sent on WhatsApp. */
   onReceipt?: () => void;
   correction?: { label: string; onClick: () => void };
+  /** Take back part of one line, leaving the rest of the sale as it was. */
+  onReturn?: (sale: Sale) => void;
 }
 
-export default function HistoryEntrySheet({ item, onClose, onReceipt, correction }: Props) {
+export default function HistoryEntrySheet({ item, onClose, onReceipt, correction, onReturn }: Props) {
   let title = '';
   let subtitle = '';
   let rows: React.ReactNode = null;
@@ -87,7 +89,13 @@ export default function HistoryEntrySheet({ item, onClose, onReceipt, correction
     rows = (
       <>
         {sales.map(s => (
-          <Row key={s.id} label={`${s.quantity} × ${s.productName}`} value={naira(s.total)} />
+          <div key={s.id}>
+            <Row label={`${s.quantity} × ${s.productName}`} value={naira(s.total)} />
+            {s.returnReason && <p className="px-4 -mt-1 text-xs text-muted-foreground">Why: {s.returnReason}</p>}
+            {onReturn && !s.returnOf && !s.pendingPaymentId && (
+              <button type="button" onClick={() => onReturn(s)} className="mx-4 -mt-1 mb-1 min-h-8 text-xs font-bold text-primary">Take back</button>
+            )}
+          </div>
         ))}
         {before > total && <Row label="Discount" value={`−${naira(before - total)}`} />}
         <Row label="Total" value={naira(total)} strong tone="good" />

@@ -8,6 +8,7 @@ import {
   paymentAllocation,
 } from '@/lib/inventory-sale-math';
 import type { PaymentAllocation } from '@/types/store';
+import { recordLoss } from './expenses';
 import { Sale, StoreData, Customer } from '@/types/store';
 import { countDebtors } from '@/lib/customer-key';
 import type { PendingPayment, PaymentMethod } from '@/types/store';
@@ -31,11 +32,16 @@ export function recordCheckout(
     dueDate?: string; discount?: number; actorName?: string; actorRole?: string; deferSave?: boolean;
     /** What the customer handed over, when it is more than the goods cost. */
     tendered?: number;
+    /** Owner only: the day it was really sold, up to 30 days back, for sales written on paper. */
+    date?: string;
   }
 ): { store: StoreData; sales: Sale[]; pending?: PendingPayment; error?: string; subtotal: number; total: number; discount: number; paid: number; balance: number; tendered?: number; changeGiven?: number } {
   const failed = (error: string) => ({ store, sales: [] as Sale[], error, subtotal: 0, total: 0, discount: 0, paid: 0, balance: 0 });
   try {
     if (!items.length) return failed('Add an item before checkout.');
+    const soldAt = opts.date ? new Date(opts.date).getTime() : NaN;
+    if (opts.date && !(soldAt <= Date.now() && soldAt >= Date.now() - 31 * 86_400_000)) return failed('A sale can be dated up to 30 days back.');
+    if (opts.date && opts.actorRole && opts.actorRole !== 'owner') return failed('Only the owner can date a sale in the past.');
     if (!Number.isFinite(opts.paid) || opts.paid < 0 || !Number.isFinite(opts.discount ?? 0) || (opts.discount ?? 0) < 0) return failed('Check the payment and discount amounts.');
     const needed = new Map<string, number>();
     for (const item of items) {
@@ -98,11 +104,11 @@ export function recordCheckout(
       const cash = last ? remainingCash : Math.min(remainingCash, Math.floor(allocation.cash * 100 * saleTotal / (total || 1)));
       const bank = last ? remainingBank : Math.min(remainingBank, Math.floor(allocation.bank * 100 * saleTotal / (total || 1)));
       remainingCash -= cash; remainingBank -= bank;
-      return { ...sale, total: saleTotal, profit: money(sale.profit - discountCents / 100), customerId, pendingPaymentId: pendingId, paymentMethod: opts.method, paymentAllocation: { cash: cash / 100, bank: bank / 100 } };
+      return { ...sale, ...(opts.date ? { date: new Date(soldAt).toISOString() } : {}), total: saleTotal, profit: money(sale.profit - discountCents / 100), customerId, pendingPaymentId: pendingId, paymentMethod: opts.method, paymentAllocation: { cash: cash / 100, bank: bank / 100 } };
     });
     // Once per checkout, on the row that opens it - see Sale.amountTendered.
     if (changeGiven > 0 && sales.length) sales[0] = { ...sales[0], amountTendered: tendered, changeGiven };
-    const now = new Date().toISOString();
+    const now = opts.date ? new Date(soldAt).toISOString() : new Date().toISOString();
     const pending: PendingPayment | undefined = pendingId ? {
       id: pendingId, customerId, customerName: customerName!, customerPhone: opts.customerPhone || customer?.phone,
       customerNote: opts.customerNote, dueDate: opts.dueDate, createdAt: now,
@@ -181,6 +187,13 @@ export function deletePendingPayment(store: StoreData, id: string): StoreData {
     customers: (store.customers || []).map(c => candidates.length === 1 && c.id === candidates[0].id ? { ...c, outstandingDebt: money(Math.max(0, c.outstandingDebt - pending.balance)) } : c),
     pendingPayments: (store.pendingPayments || []).map(p => p.id === id ? { ...p, writtenOffAmount: money((p.writtenOffAmount || 0) + p.balance), writtenOffAt: new Date().toISOString(), balance: 0, status: 'written_off' } : p),
   };
+  // A sale on credit already counted as sold; forgiving it takes the unpaid part off profit.
+  // Laundry counts only money received, so a forgiven bundle was never in its profit.
+  if (!id.startsWith('laundry-')) {
+    const forgiven = recordLoss(updated, pending.balance, `Debt written off: ${pending.customerName}`);
+    saveStore(forgiven);
+    return forgiven;
+  }
   saveStore(updated);
   return updated;
 }

@@ -1,6 +1,7 @@
-import { StoreData, Product } from '@/types/store';
+import { StoreData, Product, Sale } from '@/types/store';
 import { getLowStockThreshold } from '@/lib/settings';
 import { daysAgo } from './dates';
+import { cartonsSold } from '@/lib/inventory-sale-math';
 
 // ─── Inventory Intelligence ───────────────────────────────────────────────────
 export interface StockForecast {
@@ -89,15 +90,22 @@ export const RECENT_DEMAND_DAYS = 60;
 
 export function computeStockForecasts(store: StoreData): StockForecast[] {
   const threshold = getLowStockThreshold();
+  // Only the last 60 days matter here, grouped once rather than scanned per product.
+  const since14 = daysAgo(13).getTime();
+  const since60 = daysAgo(RECENT_DEMAND_DAYS - 1).getTime();
+  const recent = new Map<string, { at: number; sale: Sale }[]>();
+  for (const sale of store.sales) {
+    const at = new Date(sale.date).getTime();
+    if (!(at >= since60)) continue;
+    const list = recent.get(sale.productId);
+    if (list) list.push({ at, sale }); else recent.set(sale.productId, [{ at, sale }]);
+  }
   return store.products
     .filter(p => !p.discontinued)
     .map(p => {
-      const sold14 = store.sales
-        .filter(s => s.productId === p.id && new Date(s.date) >= daysAgo(13))
-        .reduce((sum, s) => sum + s.quantity, 0);
-      const sold60 = store.sales
-        .filter(s => s.productId === p.id && new Date(s.date) >= daysAgo(RECENT_DEMAND_DAYS - 1))
-        .reduce((sum, s) => sum + s.quantity, 0);
+      const rows = recent.get(p.id) || [];
+      const sold14 = rows.reduce((sum, r) => sum + (r.at >= since14 ? cartonsSold(r.sale, p) : 0), 0);
+      const sold60 = rows.reduce((sum, r) => sum + cartonsSold(r.sale, p), 0);
       const perDay = sold14 / 14;
       const hasVelocity = perDay > 0;
       // This asked whether the product had EVER sold, so one sale months back

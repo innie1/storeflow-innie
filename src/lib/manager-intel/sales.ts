@@ -31,7 +31,8 @@ export function analyzeSales(store: StoreData): SalesAnalysis {
   const soldIds = new Set(last30.map(s => s.productId));
   const slowMovers: SalesAnalysis['slowMovers'] = [];
   const neverSold: SalesAnalysis['neverSold'] = [];
-  store.products.filter(p => !p.discontinued).forEach(p => {
+  // A service (a haircut, a wash) is not stock on a shelf, so it can never be "never sold" stock.
+  store.products.filter(p => !p.discontinued && !p.isService).forEach(p => {
     const daysInStock = p.addedAt ? Math.floor((Date.now() - new Date(p.addedAt).getTime()) / 86400000) : 0;
     if (!soldIds.has(p.id)) {
       if (daysInStock > 7) neverSold.push({ id: p.id, name: p.name, daysInStock, costPrice: p.costPrice, quantity: p.quantity });
@@ -73,7 +74,9 @@ export function analyzeSales(store: StoreData): SalesAnalysis {
   // Top day (by revenue in last 30d)
   const dayTotals = new Map<string, number>();
   last30.forEach(s => {
-    const day = s.date.split('T')[0];
+    // The shop's own day: the UTC date put sales after midnight on the day before.
+    const at = new Date(s.date);
+    const day = `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
     dayTotals.set(day, (dayTotals.get(day) || 0) + s.total);
   });
   let topDay = '', topDayRevenue = 0;

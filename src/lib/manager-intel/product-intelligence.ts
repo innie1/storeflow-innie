@@ -2,6 +2,7 @@ import { StoreData, Product } from '@/types/store';
 import { daysAgo } from './dates';
 import { stockCoverLabel, inventoryIntelligence } from './stock';
 import { pricingAlerts } from './costs';
+import { packWord } from '@/lib/inventory-sale-math';
 
 // ─── Product Intelligence ───────────────────────────────────────────────────
 export interface ProductIntelligence {
@@ -55,7 +56,7 @@ export function getProductIntelligence(store: StoreData, productId: string): Pro
   if (stockEntry) {
     recommendations.push(stockEntry.product.quantity === 0
       ? 'Out of stock — restock to recover lost sales.'
-      : `${stockCoverLabel(stockEntry)} — order ${stockEntry.restockQty} units.`);
+      : `${stockCoverLabel(stockEntry)} — order ${stockEntry.restockQty} ${packWord(stockEntry.product, stockEntry.restockQty)}.`);
   }
   if (product.reorderLevel != null && product.quantity <= product.reorderLevel) {
     recommendations.push(`At or below its reorder level (${product.reorderLevel}).`);

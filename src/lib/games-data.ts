@@ -1,4 +1,4 @@
-import { StoreData, GameService, GameSession } from '@/types/store';
+import { StoreData, GameService, GameSession, Sale, PaymentMethod } from '@/types/store';
 import { saveStore } from '@/lib/store-data';
 
 function gid(): string {
@@ -112,19 +112,21 @@ export function moveGame(store: StoreData, id: string, dir: -1 | 1): StoreData {
   return updated;
 }
 
-export function recordGameSession(store: StoreData, gameId: string, opts: { players?: number; duration?: number; notes?: string; amount?: number } = {}): StoreData {
+export function recordGameSession(store: StoreData, gameId: string, opts: { players?: number; duration?: number; notes?: string; amount?: number; paymentMethod?: PaymentMethod } = {}): StoreData {
   const game = (store.games || []).find(g => g.id === gameId);
   if (!game) return store;
   const players = Math.max(1, Math.round(opts.players ?? 1));
   const amount = opts.amount ?? game.price * players;
   const session: GameSession = { id: gid(), gameId, gameName: game.name, amount, players, duration: opts.duration, notes: opts.notes?.trim() || undefined, date: new Date().toISOString() };
-  const updated = { ...store, gameSessions: [session, ...(store.gameSessions || [])] };
+  // The money also goes in the sales book, which every report, forecast and export reads.
+  const sale: Sale = { id: `game-${session.id}`, productId: `game-${gameId}`, productName: game.name, quantity: players, unitPrice: players ? amount / players : amount, total: amount, profit: amount, date: session.date, paymentMethod: opts.paymentMethod };
+  const updated = { ...store, gameSessions: [session, ...(store.gameSessions || [])], sales: [...(store.sales || []), sale] };
   saveStore(updated);
   return updated;
 }
 
 export function deleteSession(store: StoreData, id: string): StoreData {
-  const updated = { ...store, gameSessions: (store.gameSessions || []).filter(s => s.id !== id) };
+  const updated = { ...store, gameSessions: (store.gameSessions || []).filter(s => s.id !== id), sales: (store.sales || []).filter(s => s.id !== `game-${id}`) };
   saveStore(updated);
   return updated;
 }
@@ -146,9 +148,12 @@ export function getAnalytics(store: StoreData) {
   const all = store.gameSessions || [];
   const now = Date.now();
   const day = 24 * 60 * 60 * 1000;
-  const dayTotal = all.filter(s => now - new Date(s.date).getTime() < day).reduce((a, s) => a + s.amount, 0);
-  const weekTotal = all.filter(s => now - new Date(s.date).getTime() < 7 * day).reduce((a, s) => a + s.amount, 0);
-  const monthTotal = all.filter(s => now - new Date(s.date).getTime() < 30 * day).reduce((a, s) => a + s.amount, 0);
+  // Calendar windows: "Today" from midnight, "This Month" from the 1st, as on every other screen.
+  const monthStart = (() => { const d = new Date(now); return new Date(d.getFullYear(), d.getMonth(), 1).getTime(); })();
+  const since = (from: number) => all.filter(s => { const t = new Date(s.date).getTime(); return t >= from && t <= now; }).reduce((a, s) => a + s.amount, 0);
+  const dayTotal = since(startOfDay());
+  const weekTotal = since(startOfDay() - 6 * day);
+  const monthTotal = since(monthStart);
   const byGame = new Map<string, { name: string; sessions: number; players: number; revenue: number }>();
   all.forEach(s => { const cur = byGame.get(s.gameId) || { name: s.gameName, sessions: 0, players: 0, revenue: 0 }; cur.sessions += 1; cur.players += s.players; cur.revenue += s.amount; byGame.set(s.gameId, cur); });
   const games = Array.from(byGame.values());

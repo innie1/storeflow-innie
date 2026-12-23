@@ -55,7 +55,9 @@ export interface BusinessTemplate {
 }
 
 const commerce: BusinessModule[] = ['customers', 'finance', 'reports', 'staff'];
-const serviceCommerce: BusinessModule[] = ['orders', ...commerce, 'queue'];
+// 'sales' gives service trades a counter: a walk-in's cut or wash is recorded and paid there,
+// so it reaches every report. Without it a barber's takings were ₦0 all year.
+const serviceCommerce: BusinessModule[] = ['orders', 'sales', ...commerce, 'queue'];
 
 export const BUSINESS_TEMPLATES: Record<string, BusinessTemplate> = {
   provision: {

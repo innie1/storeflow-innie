@@ -1,6 +1,7 @@
 import { stockPrecision, packSize, stockBase, saleUnits } from '@/lib/inventory-sale-math';
 import { StoreData } from '@/types/store';
 import { recordInventoryMovement } from './inventory-movements';
+import { recordLoss } from './expenses';
 import { generateId } from './ids';
 import { loadStore, saveStore } from './load-save';
 
@@ -20,7 +21,10 @@ export function recordStockCountAudit(store: StoreData, productId: string, produ
   const updatedProducts = store.products.map(p => p.id === productId ? { ...p, quantity: actual } : p);
 
   if (!Number.isFinite(actual) || actual < 0) throw new Error('Enter a valid stock count.');
-  const updated = recordInventoryMovement({ ...store, products: updatedProducts, stockCountAudits: [auditEntry, ...(store.stockCountAudits || [])] }, productId, 'Adjustment', variance, 'Staff', 'Stock count');
+  let updated = recordInventoryMovement({ ...store, products: updatedProducts, stockCountAudits: [auditEntry, ...(store.stockCountAudits || [])] }, productId, 'Adjustment', variance, 'Staff', 'Stock count');
+  // A count that comes up short is stock the shop paid for and lost: it comes off profit, at cost.
+  const product = store.products.find(p => p.id === productId);
+  if (variance < 0 && product) updated = recordLoss(updated, -variance * (Number(product.costPrice) || 0), `Stock count short: ${productName}`);
   saveStore(updated);
   return updated;
 }

@@ -38,19 +38,27 @@ export function syncProductPerformance(store: StoreData): StoreData {
     }
   });
 
-  const updatedProducts = store.products.map(p => {
-    const productSales = sales.filter(s => s.productId === p.id);
-    const unitsSold = productSales.reduce((sum, s) => sum + historicalUnits(s, p), 0);
-    const totalRevenue = productSales.reduce((sum, s) => sum + s.total, 0);
-    const totalProfit = productSales.reduce((sum, s) => sum + s.profit, 0);
+  // One pass over the sales, not one per product: a year of a busy shop made
+  // every checkout re-read every sale for every product.
+  const byProduct = new Map<string, typeof sales>();
+  for (const sale of sales) {
+    const list = byProduct.get(sale.productId);
+    if (list) list.push(sale); else byProduct.set(sale.productId, [sale]);
+  }
 
+  const updatedProducts = store.products.map(p => {
+    const productSales = byProduct.get(p.id) || [];
+    let unitsSold = 0, totalRevenue = 0, totalProfit = 0;
     let firstSaleAt = p.first_sale_at;
     let lastSoldAt = p.last_sold_at;
-
-    if (productSales.length > 0) {
-      const sortedSales = [...productSales].sort((a, b) => new Date(a.date).getTime() - new Date(b.date).getTime());
-      firstSaleAt = sortedSales[0].date;
-      lastSoldAt = sortedSales[sortedSales.length - 1].date;
+    let first = Infinity, last = -Infinity;
+    for (const s of productSales) {
+      unitsSold += historicalUnits(s, p);
+      totalRevenue += s.total;
+      totalProfit += s.profit;
+      const t = new Date(s.date).getTime();
+      if (t < first) { first = t; firstSaleAt = s.date; }
+      if (t >= last) { last = t; lastSoldAt = s.date; }
     }
 
     let restockCount = p.restock_count;

@@ -77,6 +77,8 @@ interface SalesProps {
   currentUser?: any;
 }
 
+const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+
 export default function Sales({ store, onUpdate, managerSettings, isActive = true, currentUser }: SalesProps) {
   const [selectedDetailProduct, setSelectedDetailProduct] = useState<Product | null>(null);
   const [search, setSearch] = useState('');
@@ -144,6 +146,8 @@ export default function Sales({ store, onUpdate, managerSettings, isActive = tru
    */
   const directory = useMemo(() => knownCustomers(store), [store]);
   const [customerName, setCustomerName] = useState('');
+  // Owner only: the day it was really sold, for sales written on paper while the phone was off.
+  const [soldOn, setSoldOn] = useState('');
   const [customerId, setCustomerId] = useState<string | undefined>();
   const [mixedCash, setMixedCash] = useState('');
   const confirming = useRef(false);
@@ -487,8 +491,10 @@ export default function Sales({ store, onUpdate, managerSettings, isActive = tru
         customerNote: saveAs === 'pending' ? customerNote.trim() || undefined : undefined,
         actorName: currentUser?.name,
         actorRole: currentUser?.role,
+        date: soldOn && soldOn !== localDay(new Date()) ? new Date(`${soldOn}T12:00:00`).toISOString() : undefined,
       });
     if (result.error) { confirming.current = false; return showToast(result.error, 'error'); }
+    setSoldOn('');
     onUpdate(result.store);
     if (result.sales.length > 0) {
       playSoldSound();
@@ -1107,6 +1113,14 @@ export default function Sales({ store, onUpdate, managerSettings, isActive = tru
                     </button>
                   </div>
                 </div>
+              )}
+
+              {currentUser?.role === 'owner' && (
+                <label className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                  <span>Sold on another day? (up to 30 days back)</span>
+                  <input type="date" value={soldOn} max={localDay(new Date())} min={localDay(new Date(Date.now() - 30 * 86_400_000))}
+                    onChange={e => setSoldOn(e.target.value)} className="rounded-md border border-border bg-background px-2 py-1 text-foreground" />
+                </label>
               )}
 
               {/* Customer */}

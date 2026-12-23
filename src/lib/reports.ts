@@ -22,8 +22,8 @@ export function generatePerformanceSummary(store: StoreData): string {
   r += `💰 OVERVIEW\n`;
   r += `Gross Revenue: ₦${stats.totalRevenue.toLocaleString()}\n`;
   r += `Total Expenses: ₦${stats.totalExpenses.toLocaleString()}\n`;
-  r += `Business Balance: ₦${stats.netIncome.toLocaleString()}\n`;
-  r += `Net Profit: ₦${stats.totalProfit.toLocaleString()}\n`;
+  r += `Profit on sales (before costs): ₦${stats.totalProfit.toLocaleString()}\n`;
+  r += `Net Profit (after costs): ₦${stats.netProfit.toLocaleString()}\n`;
   r += `Inventory Value: ₦${stats.inventoryValue.toLocaleString()}\n`;
   r += `Total Sales: ${stats.totalSales}\n`;
   r += `Products: ${stats.totalProducts}\n\n`;
@@ -54,7 +54,7 @@ export function generatePerformanceSummary(store: StoreData): string {
   if (stats.lowStockProducts.length > 0) {
     r += `⚠️ LOW STOCK (${stats.lowStockProducts.length})\n------------------------------\n`;
     stats.lowStockProducts.slice(0, 10).forEach(p => {
-      r += `${p.name}: only ${p.quantity} left!\n`;
+      r += `${p.name}: only ${Math.round(p.quantity * 100) / 100} left!\n`;
     });
     if (stats.lowStockProducts.length > 10) r += `+${stats.lowStockProducts.length - 10} more\n`;
   }
@@ -80,8 +80,8 @@ export function generateFullTextReport(store: StoreData): string {
   lines.push(`💰 OVERVIEW`);
   lines.push(`Gross Revenue: ₦${stats.totalRevenue.toLocaleString()}`);
   lines.push(`Total Expenses: ₦${stats.totalExpenses.toLocaleString()}`);
-  lines.push(`Business Balance: ₦${stats.netIncome.toLocaleString()}`);
-  lines.push(`Net Profit: ₦${stats.totalProfit.toLocaleString()}`);
+  lines.push(`Profit on sales (before costs): ₦${stats.totalProfit.toLocaleString()}`);
+  lines.push(`Net Profit (after costs): ₦${stats.netProfit.toLocaleString()}`);
   lines.push(`Inventory Value: ₦${stats.inventoryValue.toLocaleString()}`);
   lines.push(`Cash Balance: ₦${(store.cashBalance || 0).toLocaleString()}`);
   lines.push(`Bank Balance: ₦${(store.bankBalance || 0).toLocaleString()}`);

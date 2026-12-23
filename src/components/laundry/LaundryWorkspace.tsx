@@ -1551,6 +1551,18 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                           Folding, or find the stage dropdown and work out that
                           it jumps. This is the stage that changes what anyone
                           can do next, so it gets its own button. */}
+                      {/* One tap at the counter: the customer is here and the work was done
+                          but never marked. Ready is filled in first (with its packing, so
+                          cost per piece still counts), then the usual hand-over and payment. */}
+                      {!LAUNDRY_SETTLED_STAGES.includes(record.stage) && record.clientRef && !record.pickups.length && (
+                        <button
+                          onClick={async () => { await changeStage(record, 'ready'); await changeStage({ ...record, stage: 'ready' }, 'collected'); }}
+                          disabled={busy || Boolean(record.order._pickupSyncError)}
+                          className="h-10 px-3 rounded-xl bg-emerald-600 text-white text-xs font-display font-black disabled:opacity-40"
+                        >
+                          Hand over now
+                        </button>
+                      )}
                       {!LAUNDRY_SETTLED_STAGES.includes(record.stage) && next?.id !== 'ready' && (
                         <button
                           onClick={() => changeStage(record, 'ready')}

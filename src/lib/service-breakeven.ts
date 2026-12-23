@@ -92,7 +92,7 @@ function inWindow(dateish: unknown, window: MonthWindow): boolean {
  * recorded as spending, because charging a shop twice for the same rent is as
  * wrong as not charging it at all.
  */
-export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthWindow()): number {
+export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthWindow(), upTo?: number): number {
   const rent = store.profile?.rent;
   const profileRentSet = !!rent?.isRented && Number(rent.amount) > 0;
   const isRent = (expense: { category?: string; note?: string }) =>
@@ -160,8 +160,15 @@ export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthW
     .filter(expense => expense.category === 'Salaries')
     .filter(expense => (expense.payMonth ? expense.payMonth === thisMonth : inWindow(expense.date, window)))
     .reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0);
+  /*
+   * With `upTo`, wages are counted a day at a time: a ₦50,000 wage is ₦25,000
+   * by the middle of the month, so profit so far is honest before payday. A
+   * wage actually paid settles it - the larger of the two counts, never both.
+   * Without `upTo` (the target) the whole month's wage is owed.
+   */
+  const share = upTo === undefined ? 1 : Math.min(1, Math.max(0, (upTo - window.start) / (window.end - window.start)));
   // What the wages come to: the settings, or more if more was paid.
-  const wages = Math.max(payroll, salariesPaid);
+  const wages = Math.max(payroll * share, salariesPaid);
 
   /*
    * Rent from the shop's own profile.
