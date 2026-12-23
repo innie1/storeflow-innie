@@ -10,7 +10,7 @@ import type { StoreAccessState } from './useStoreAccess';
  */
 export default function SetupSecurityStep({ s }: { s: StoreAccessState }) {
   const {
-    setMode, loadingAuth, ownerPassword, setOwnerPassword, confirmPassword, setConfirmPassword,
+    loadingAuth, ownerPassword, setOwnerPassword, confirmPassword, setConfirmPassword,
     showPassword, setShowPassword, recoveryEmail, setRecoveryEmail, recoveryPhone, setRecoveryPhone,
     ownerName, setOwnerName, recoveryQuestion, setRecoveryQuestion, recoveryAnswer,
     setRecoveryAnswer, generatedRecoveryKey, handleSaveSecurity, handleSkipSecurity,
@@ -177,13 +177,6 @@ export default function SetupSecurityStep({ s }: { s: StoreAccessState }) {
         className="w-full p-2 text-muted-foreground text-xs hover:text-foreground text-center cursor-pointer"
       >
         Skip for now — I'll set this up later
-      </button>
-      <button
-        type="button"
-        onClick={() => setMode('create')}
-        className="w-full p-2 text-muted-foreground text-xs hover:text-foreground text-center cursor-pointer"
-      >
-        ← Back to my code
       </button>
     </form>
   );

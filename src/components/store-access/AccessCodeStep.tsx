@@ -72,9 +72,6 @@ export default function AccessCodeStep({ s }: { s: StoreAccessState }) {
           <Cloud className="w-3.5 h-3.5" /> Or Login with Email
         </button>
       </div>
-      <button onClick={() => setMode('access-choice')} className="w-full p-2 text-muted-foreground text-sm hover:text-foreground text-center cursor-pointer">
-        ← Back
-      </button>
     </div>
   );
 }

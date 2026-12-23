@@ -51,7 +51,6 @@ import LaundrySyncAgent from '@/components/laundry/LaundrySyncAgent';
 
 
 // Games tabs
-import { ChevronLeft } from 'lucide-react';
 import ScrollLock from '@/components/ScrollLock';
 import { RENDERABLE_TABS, isTabAllowed } from './index/navigation';
 import { useIndexScreen, type IndexScreenReady } from './index/useIndexScreen';
@@ -63,12 +62,13 @@ import BottomNav from './index/BottomNav';
 import BarcodeScannerSheet from './index/BarcodeScannerSheet';
 import NewProductPrompt from './index/NewProductPrompt';
 import MoreMenuSheet from './index/MoreMenuSheet';
-import { useHeaderHeight } from '@/hooks/use-header-height';
+import { PinnedBack } from '@/components/BackButton';
+import { useStepBack } from '@/hooks/use-page-back';
 
 export default function Index() {
   const s = useIndexScreen();
   // Back stays pinned under the top bar while the page scrolls.
-  const headerHeight = useHeaderHeight();
+  const stepBack = useStepBack();
   const {
     store, setStore, locked, setLocked, settingsSubView, setSettingsSubView, autoOpenRestock,
     setAutoOpenRestock, currentUser, tab, orders, focusOrderId, setFocusOrderId, notificationAct,
@@ -292,8 +292,7 @@ export default function Index() {
               or an iPhone there is no hardware back, and nobody should have to
               guess. */}
           {tab !== 'dashboard' && (
-            <div className="sticky z-20 w-fit py-1 -mb-2" style={{ top: headerHeight }} data-back-bar>
-            <button
+            <PinnedBack
               /*
                * Up one level while there is one, out to the dashboard at the
                * top.
@@ -305,14 +304,13 @@ export default function Index() {
                * so going back through history is what "up one level" means
                * there - and the hardware back button already did the right
                * thing, which is why the two disagreed.
+               *
+               * A page with steps of its own (an old audit, a lesson) says
+               * what one step back is; see use-page-back.
                */
-              onClick={() => { if (settingsSubView) window.history.back(); else setTab('dashboard'); }}
-              aria-label={settingsSubView ? 'Back' : 'Back to dashboard'}
-              className="-ml-1 flex w-fit items-center gap-1 h-8 pl-1.5 pr-3 rounded-full text-sm font-display font-semibold text-foreground bg-card/95 border border-border shadow-sm hover:bg-surface-2 active:scale-95 transition"
-            >
-              <ChevronLeft className="w-5 h-5" /> Back
-            </button>
-            </div>
+              onClick={() => { if (stepBack) stepBack(); else if (settingsSubView) window.history.back(); else setTab('dashboard'); }}
+              label={stepBack || settingsSubView ? 'Back' : 'Back to dashboard'}
+            />
           )}
 
           <Suspense fallback={<ScreenLoading />}>

@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
-import { ChevronLeft, Edit, MessageCircle, Phone, Trash2 } from 'lucide-react';
+import { Edit, MessageCircle, Phone, Trash2 } from 'lucide-react';
+import BackButton from '@/components/BackButton';
 import type { Customer, StoreData } from '@/types/store';
 import { customerHistory, impactLine } from '@/lib/customer-history';
 import ScrollLock from '@/components/ScrollLock';
@@ -54,9 +55,7 @@ export default function CustomerSheet({
     <div className="fixed inset-0 z-[75] bg-background flex flex-col" role="dialog" aria-label={customer.name}>
       <ScrollLock />
       <div className="shrink-0 flex items-center gap-2 border-b border-border p-4">
-        <button onClick={onClose} aria-label="Back to customers" className="w-9 h-9 rounded-xl bg-surface-2 flex items-center justify-center shrink-0">
-          <ChevronLeft className="w-4 h-4" />
-        </button>
+        <BackButton onClick={onClose} label="Back to customers" />
         <div className="min-w-0 flex-1">
           <h3 className="font-display font-black text-base truncate">{customer.name}</h3>
           <p className="text-[11px] text-muted-foreground truncate">{customer.phone || 'No number yet'}</p>

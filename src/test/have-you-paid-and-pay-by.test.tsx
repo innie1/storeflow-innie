@@ -126,10 +126,9 @@ describe('pay by: when an order should be paid', () => {
 
 describe('the screens', () => {
   it('Back is only the button: no bar across the screen', () => {
-    const index = readSource('src/pages/Index.tsx');
-    expect(index).toContain('className="sticky z-20 w-fit py-1 -mb-2" style={{ top: headerHeight }} data-back-bar');
-    const analytics = readSource('src/components/analytics/BusinessAnalytics.tsx');
-    expect(analytics).toContain('className="sticky z-20 w-fit py-1.5 -mt-2 -mb-2" style={{ top: pinTop }} data-back-bar');
+    expect(readSource('src/components/BackButton.tsx')).toContain('className={`sticky z-20 w-fit py-1 -mb-2 -ml-1 ${className}`} style={pinned} data-back-bar');
+    expect(readSource('src/pages/Index.tsx')).toContain('<PinnedBack');
+    expect(readSource('src/components/analytics/BusinessAnalytics.tsx')).toContain('<PinnedBack');
   });
 
   it('every sheet with a bar on top closes when the bar is pulled down', () => {

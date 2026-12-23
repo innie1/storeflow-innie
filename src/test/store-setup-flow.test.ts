@@ -47,8 +47,9 @@ describe('one decision per screen', () => {
   });
 
   it('lets a merchant go back a question at a time', () => {
-    expect(access).toContain("onClick={() => setCreateStep('name')}");
-    expect(access).toContain("onClick={() => setCreateStep('type')}");
+    // The one Back at the top of signing in knows the questions, in order.
+    expect(access).toContain("if (createStep === 'logo') return () => setCreateStep('type');");
+    expect(access).toContain("if (createStep === 'type') return () => setCreateStep('name');");
   });
 
   it('asks about the shop by name once it knows it', () => {

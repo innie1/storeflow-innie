@@ -73,13 +73,6 @@ export default function PasswordLoginStep({ s }: { s: StoreAccessState }) {
       <button type="submit" className="w-full p-3 rounded-lg bg-primary text-primary-foreground font-display font-bold hover:opacity-90 transition-opacity cursor-pointer">
         Login to Store
       </button>
-      <button
-        type="button"
-        onClick={() => setMode('login-select')}
-        className="w-full p-2 text-muted-foreground text-sm hover:text-foreground text-center cursor-pointer"
-      >
-        ← Back to Profiles
-      </button>
     </form>
   );
 }

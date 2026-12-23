@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { Check, ChevronLeft, X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
+import BackButton from '@/components/BackButton';
 import type { StaffMember, StoreData } from '@/types/store';
 import { saveStore } from '@/lib/store-data';
 import { showToast } from '@/components/Toast';
@@ -95,13 +96,7 @@ export default function RecordWork({ store, worker, onUpdate, onClose, showMoney
       <div className="shrink-0 flex items-center justify-between gap-3 border-b border-border p-4">
         <div className="flex items-center gap-2 min-w-0">
           {step !== 'task' && (
-            <button
-              onClick={() => (step === 'items' ? (setJob(null), setCounts({})) : setTask(null))}
-              aria-label="Back"
-              className="w-9 h-9 rounded-xl bg-surface-2 flex items-center justify-center shrink-0"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
+            <BackButton onClick={() => (step === 'items' ? (setJob(null), setCounts({})) : setTask(null))} />
           )}
           <div className="min-w-0">
             <p className="text-[10px] uppercase text-primary font-black">Record work</p>

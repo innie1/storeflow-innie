@@ -67,13 +67,6 @@ export default function AuthLoginStep({ s }: { s: StoreAccessState }) {
         </button>
       </div>
       
-      <button
-        type="button"
-        onClick={() => setMode('access-choice')}
-        className="w-full text-center text-xs text-muted-foreground hover:text-foreground mt-2"
-      >
-        ← Back to Sign In Options
-      </button>
     </form>
   );
 }

@@ -7,7 +7,7 @@ import type { StoreAccessState } from './useStoreAccess';
  */
 export default function AuthStoreCreateStep({ s }: { s: StoreAccessState }) {
   const {
-    setMode, loadingAuth, userStores, storeName, setStoreName, setCategory, setRetailType,
+    loadingAuth, storeName, setStoreName, setCategory, setRetailType,
     businessType, setBusinessType, selectedLogoStyle, setSelectedLogoStyle, setAccessMood,
     ownerPassword, setOwnerPassword, BUSINESS_CHOICES, businessCategory, handleCreateCloudStore,
   } = s;
@@ -75,15 +75,6 @@ export default function AuthStoreCreateStep({ s }: { s: StoreAccessState }) {
       >
         {loadingAuth ? 'Creating Cloud Store...' : 'Create Cloud Store'}
       </button>
-
-      {userStores.length > 0 && (
-        <button
-          onClick={() => setMode('auth-store-select')}
-          className="w-full text-center text-xs text-muted-foreground hover:text-foreground mt-2 animate-fade-in"
-        >
-          ← Back to Store List
-        </button>
-      )}
     </div>
   );
 }

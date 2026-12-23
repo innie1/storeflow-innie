@@ -6,7 +6,7 @@ import type { StoreAccessState } from './useStoreAccess';
  */
 export default function RecoveryStep({ s }: { s: StoreAccessState }) {
   const {
-    setMode, loadedStore, recoveryMode, setRecoveryMode, answeredQuestion, setAnsweredQuestion,
+    loadedStore, recoveryMode, setRecoveryMode, answeredQuestion, setAnsweredQuestion,
     enteredKey, setEnteredKey, inputCode, setInputCode, newPassVal, setNewPassVal,
     confirmNewPassVal, setConfirmNewPassVal, recoveryMethodSelected, handleTriggerSimulatedCode,
     handleVerifyAnswer, handleVerifyRecoveryKey, handleVerifyCode, handleResetPassword,
@@ -56,12 +56,6 @@ export default function RecoveryStep({ s }: { s: StoreAccessState }) {
             </div>
           </button>
 
-          <button
-            onClick={() => setMode('login-password')}
-            className="w-full p-2.5 text-muted-foreground text-xs text-center hover:text-foreground cursor-pointer mt-2"
-          >
-            ← Back to Password Login
-          </button>
         </div>
       )}
 

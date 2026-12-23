@@ -8,7 +8,7 @@ import type { StoreAccessState } from './useStoreAccess';
  */
 export default function CreateStoreStep({ s }: { s: StoreAccessState }) {
   const {
-    setMode, storeName, setStoreName, setCategory, setRetailType, businessType, setBusinessType,
+    storeName, setStoreName, setCategory, setRetailType, businessType, setBusinessType,
     selectedLogoStyle, setSelectedLogoStyle, setAccessMood, createStep, setCreateStep,
     setPickedType, setPickedLogo, BUSINESS_CHOICES, businessCategory, handleCreate,
   } = s;
@@ -35,9 +35,6 @@ export default function CreateStoreStep({ s }: { s: StoreAccessState }) {
             className="w-full p-3 rounded-lg bg-primary text-primary-foreground font-display font-bold disabled:opacity-40 transition-opacity cursor-pointer"
           >
             Continue
-          </button>
-          <button onClick={() => setMode('create-choice')} className="w-full p-2 text-muted-foreground text-sm hover:text-foreground cursor-pointer">
-            ← Back
           </button>
         </>
       )}
@@ -71,9 +68,6 @@ export default function CreateStoreStep({ s }: { s: StoreAccessState }) {
               ))}
             </div>
           </div>
-          <button onClick={() => setCreateStep('name')} className="w-full p-2 text-muted-foreground text-sm hover:text-foreground cursor-pointer">
-            ← Back
-          </button>
         </>
       )}
 
@@ -99,9 +93,6 @@ export default function CreateStoreStep({ s }: { s: StoreAccessState }) {
           </div>
           <button onClick={handleCreate} className="w-full p-3 rounded-lg bg-primary text-primary-foreground font-display font-bold hover:opacity-90 transition-opacity cursor-pointer">
             Create Store
-          </button>
-          <button onClick={() => setCreateStep('type')} className="w-full p-2 text-muted-foreground text-sm hover:text-foreground cursor-pointer">
-            ← Back
           </button>
         </>
       )}

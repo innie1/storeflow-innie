@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { AlertTriangle, ArrowLeft, CheckCircle2, Clock, KeyRound, Smartphone, XCircle } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Clock, KeyRound, Smartphone, XCircle } from 'lucide-react';
 import {
   deviceLabel, identifyWorker, issueRecoveryCode, joinErrorText, joinStatus, normaliseRecoveryCode, readJoin,
   recoverAccess, redeemCode, requestAccess, writeJoin, type JoinRecord, type StaffMatch,
@@ -176,10 +176,6 @@ export default function JoinStore({ onBack, initialStoreRef = '' }: Props) {
 
   return (
     <div className="space-y-4 text-left animate-fade-in">
-      <button type="button" onClick={onBack} className="flex items-center gap-1 text-sm text-muted-foreground hover:text-foreground">
-        <ArrowLeft className="w-4 h-4" /> Back
-      </button>
-
       {elsewhere && (step === 'details' || step === 'recover') && (
         <div role="alert" className="p-3 rounded-xl border border-amber-500/40 bg-amber-500/10 text-sm space-y-2">
           <p className="flex gap-2 font-semibold">

@@ -8,7 +8,7 @@ import { useShopLaundryVersion } from '@/hooks/use-shop-laundry';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
 
 import { isServiceFirstBusiness } from '@/lib/business-runtime';
-import { ArrowLeft, BarChart3, CheckCircle2, ChevronRight, Clock, Eye, Globe2, RefreshCw, ShoppingBag, UserPlus, UserRound, Users, X, XCircle, type LucideIcon } from 'lucide-react';
+import { BarChart3, CheckCircle2, ChevronRight, Clock, Eye, Globe2, RefreshCw, ShoppingBag, UserPlus, UserRound, Users, X, XCircle, type LucideIcon } from 'lucide-react';
 import HandoverList from '@/components/laundry/HandoverList';
 import { speedWindow, customerOf } from '@/lib/manager-intel';
 import { CustomersCard, TopCustomersCard } from '@/components/manager/ServiceFiguresCards';
@@ -21,7 +21,7 @@ import LaundryFlowCard from '@/components/laundry/LaundryFlowCard';
 import PeriodCompare from '@/components/laundry/PeriodCompare';
 import AverageJobCard from '@/components/manager/AverageJobCard';
 import DateField from '@/components/DateField';
-import { useHeaderHeight } from '@/hooks/use-header-height';
+import { PinnedBack } from '@/components/BackButton';
 
 // Calendar stretches, the same as the Revenue card: Monday to now, the 1st to now.
 type Range = 'week' | 'month' | 'all';
@@ -103,7 +103,6 @@ function walkInOrders(store: StoreData): AnyRecord[] {
 export default function BusinessAnalytics({ store, onBack }: { store: StoreData; onBack?: () => void }) {
   // The back arrow stays in reach while the page scrolls, just under the
   // app's own top bar: no scrolling all the way up to leave.
-  const pinTop = useHeaderHeight();
   const [range, setRange] = useState<Range>('month');
   const isLaundry = String(store.businessType || store.storeType || '').toLowerCase() === 'laundry';
   // A laundry opens on its weeks: this week against last, and any week before.
@@ -434,13 +433,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
 
   return (
     <div className="animate-fade-in space-y-4 pb-8">
-      {onBack && (
-        <div className="sticky z-20 w-fit py-1.5 -mt-2 -mb-2" style={{ top: pinTop }} data-back-bar>
-          <button onClick={onBack} aria-label="Back to home" className="w-8 h-8 rounded-lg border border-border bg-card shadow-sm flex items-center justify-center active:scale-95 transition">
-            <ArrowLeft className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+      {onBack && <PinnedBack onClick={onBack} label="Back to home" className="-mt-2" />}
 
       <div className="flex flex-wrap gap-2">
         {([['week', 'This week'], ['month', 'This month'], ['all', 'Lifetime']] as [Range, string][]).map(([id, label]) => <button key={id} onClick={() => setRange(id)} className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap border ${range === id ? 'bg-primary text-primary-foreground border-primary' : 'bg-card border-border'}`}>{label}</button>)}

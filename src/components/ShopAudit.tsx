@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { ClipboardCheck, Check, X, ChevronLeft, ChevronRight, Banknote, Shirt, Package, UserRound, Receipt, KeyRound, Search, Plus } from 'lucide-react';
+import { usePageBack } from '@/hooks/use-page-back';
 import type { ShopAudit as Audit, ShopAuditPerson, ShopAuditReason, ShopAuditSignature, StoreData } from '@/types/store';
 import {
   AUDIT_REASONS, auditPeople, auditProblems, auditReportText, auditSteps, auditUnchecked, cashDifference, codeMatches,
@@ -127,6 +128,15 @@ export default function ShopAudit({ store, onUpdate, currentUser }: { store: Sto
 
   useEffect(() => { writeDraft(store.accessCode, audit); }, [store.accessCode, audit]);
 
+  // One step back, for the Back pinned at the top of the page.
+  const mayAudit = (role === 'owner' || role === 'manager') && !store.staffDevice;
+  usePageBack(!mayAudit ? null
+    : done ? () => setDone(null)
+    : !audit ? (viewing ? () => setViewing(null) : null)
+    : signing ? () => setSigning(false)
+    : stepIndex > 0 ? () => setStepIndex(i => i - 1)
+    : null);
+
   if (role !== 'owner' && role !== 'manager') {
     return <p className="text-xs text-muted-foreground p-4 rounded-2xl bg-card shadow-card">Only the owner or a manager can audit the shop.</p>;
   }
@@ -160,7 +170,6 @@ export default function ShopAudit({ store, onUpdate, currentUser }: { store: Sto
     return viewing
       ? (
         <div className="space-y-3 animate-fade-in">
-          <button type="button" onClick={() => setViewing(null)} className="flex items-center gap-1 text-xs font-display font-semibold text-primary"><ChevronLeft className="w-4 h-4" /> All audits</button>
           <AuditResult store={store} audit={viewing} />
         </div>
       )
@@ -171,7 +180,7 @@ export default function ShopAudit({ store, onUpdate, currentUser }: { store: Sto
   const step = steps[Math.min(stepIndex, steps.length - 1)];
 
   if (signing) {
-    return <SignCard store={store} audit={audit} onBack={() => setSigning(false)} onChange={setAudit}
+    return <SignCard store={store} audit={audit} onChange={setAudit}
       onSaved={signed => { setAudit(null); setSigning(false); setDone(signed); }} onUpdate={onUpdate} />;
   }
 
@@ -460,8 +469,8 @@ function ThingsStep({ audit, change }: { audit: Audit; change: Change }) {
   );
 }
 
-function SignCard({ store, audit, onBack, onChange, onSaved, onUpdate }: {
-  store: StoreData; audit: Audit; onBack: () => void; onChange: (audit: Audit) => void; onSaved: (audit: Audit) => void; onUpdate: (store: StoreData) => void;
+function SignCard({ store, audit, onChange, onSaved, onUpdate }: {
+  store: StoreData; audit: Audit; onChange: (audit: Audit) => void; onSaved: (audit: Audit) => void; onUpdate: (store: StoreData) => void;
 }) {
   const [codes, setCodes] = useState<Record<string, string>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
@@ -510,7 +519,6 @@ function SignCard({ store, audit, onBack, onChange, onSaved, onUpdate }: {
 
   return (
     <div className="space-y-3 animate-fade-in">
-      <button type="button" onClick={onBack} className="flex items-center gap-1 text-xs font-display font-semibold text-primary"><ChevronLeft className="w-4 h-4" /> Back to counting</button>
       <div className="p-3.5 rounded-2xl bg-card shadow-card space-y-3">
         <h3 className="font-display font-bold text-base">Check and sign</h3>
         {problems.length

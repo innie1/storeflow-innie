@@ -10,15 +10,14 @@ describe('the space the owner asked to win back', () => {
   });
 
   it('every page: Back sits close to what is under it, and stays at the top while scrolling', () => {
-    const index = readSource('src/pages/Index.tsx');
-    expect(index).toMatch(/className="sticky z-20[^"]*-mb-2[^"]*" style=\{\{ top: headerHeight \}\} data-back-bar/);
+    expect(readSource('src/components/BackButton.tsx')).toMatch(/className=\{`sticky z-20[^`]*-mb-2[^`]*`\} style=\{pinned\} data-back-bar/);
+    expect(readSource('src/pages/Index.tsx')).toContain('<PinnedBack');
   });
 
-  it('Analysis: no title; a small back arrow pinned at the top; the period buttons scroll as before', () => {
+  it('Analysis: no title; the same Back as every page pinned at the top; the period buttons scroll as before', () => {
     const analytics = readSource('src/components/analytics/BusinessAnalytics.tsx');
     expect(analytics).not.toContain('>Analysis</h1>');
-    expect(analytics).toMatch(/className="sticky z-20[^"]*" style=\{\{ top: pinTop \}\} data-back-bar/);
-    expect(analytics).toContain('className="w-8 h-8 rounded-lg');
+    expect(analytics).toContain('<PinnedBack onClick={onBack}');
     expect(analytics).not.toContain('data-period-bar');
     expect(readSource('src/components/dashboards/BusinessOwnerDashboard.tsx')).toContain('<BusinessAnalytics store={store} onBack={() => setShowAnalysis(false)} />');
     for (const nav of ['src/pages/index/BottomNav.tsx', 'src/pages/index/DesktopSidebar.tsx']) {

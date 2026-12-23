@@ -3,9 +3,10 @@ import { isServiceFirstBusiness } from '@/lib/business-runtime';
 import { StoreData } from '@/types/store';
 import { saveStore } from '@/lib/store-data';
 import { 
-  GraduationCap, BookOpen, CheckCircle, Award, PlayCircle, Coins, ChevronRight, ArrowLeft
+  GraduationCap, BookOpen, CheckCircle, Award, PlayCircle, Coins, ChevronRight
 } from 'lucide-react';
 import { showToast } from '@/components/Toast';
+import { usePageBack } from '@/hooks/use-page-back';
 
 interface AcademyProps {
   store: StoreData;
@@ -159,6 +160,7 @@ export default function Academy({ store, onUpdate }: AcademyProps) {
     !(lesson.productShopOnly && isService) && !(lesson.serviceShopOnly && !isService)
   ));
   const [activeLesson, setActiveLesson] = useState<Lesson | null>(null);
+  usePageBack(activeLesson ? () => setActiveLesson(null) : null);
   const [selectedOption, setSelectedOption] = useState<number | null>(null);
   const [quizSubmitted, setQuizSubmitted] = useState(false);
   const [quizSuccess, setQuizSuccess] = useState(false);
@@ -204,13 +206,6 @@ export default function Academy({ store, onUpdate }: AcademyProps) {
     const lessonDone = isCompleted(activeLesson.id);
     return (
       <div className="space-y-6 text-left">
-        <button 
-          onClick={() => setActiveLesson(null)}
-          className="flex items-center gap-1 text-xs text-muted-foreground hover:text-primary transition-colors font-semibold"
-        >
-          <ArrowLeft className="w-3.5 h-3.5" /> Back to Academy
-        </button>
-
         <div className="bg-background border border-border rounded-2xl p-6 space-y-6 max-w-3xl mx-auto shadow-sm">
           {/* Header */}
           <div className="space-y-1.5 border-b border-border pb-4">

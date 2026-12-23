@@ -92,13 +92,6 @@ export default function AuthSignupStep({ s }: { s: StoreAccessState }) {
         </button>
       </div>
 
-      <button
-        type="button"
-        onClick={() => setMode('create-choice')}
-        className="w-full text-center text-xs text-muted-foreground hover:text-foreground mt-2"
-      >
-        ← Back to Setup Options
-      </button>
     </form>
   );
 }

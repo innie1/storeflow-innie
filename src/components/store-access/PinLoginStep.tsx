@@ -5,7 +5,7 @@ import type { StoreAccessState } from './useStoreAccess';
  * Signing in to a shop with a PIN.
  */
 export default function PinLoginStep({ s }: { s: StoreAccessState }) {
-  const { setMode, selectedUser, pinBuffer, setPinBuffer, handlePinKeyPress } = s;
+  const { selectedUser, pinBuffer, setPinBuffer, handlePinKeyPress } = s;
   return (
     <div className="space-y-4 text-left">
       <h3 className="font-display font-bold text-sm text-foreground flex items-center gap-2">
@@ -58,12 +58,6 @@ export default function PinLoginStep({ s }: { s: StoreAccessState }) {
         </button>
       </div>
 
-      <button
-        onClick={() => setMode('login-select')}
-        className="w-full mt-4 p-2 text-muted-foreground text-sm hover:text-foreground text-center cursor-pointer"
-      >
-        ← Back to Profiles
-      </button>
     </div>
   );
 }

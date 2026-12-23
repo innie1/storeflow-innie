@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
-import { ArrowLeft, CalendarDays, ChevronDown, Copy, MessageCircle, Share2 } from 'lucide-react';
+import { CalendarDays, ChevronDown, Copy, MessageCircle, Share2 } from 'lucide-react';
+import BackButton from '@/components/BackButton';
 import type { StoreData } from '@/types/store';
 import { useShopLaundryVersion } from '@/hooks/use-shop-laundry';
 import { shopLaundryRecords } from '@/lib/shop-laundry';
@@ -84,10 +85,8 @@ export default function WorkerReportSheet({ store, person, sendTo, onClose, orde
         className="flex min-h-0 w-full max-w-md flex-col bg-background sm:max-h-[92dvh] sm:rounded-2xl sm:border sm:border-border"
         onClick={event => event.stopPropagation()}
       >
-        <header className="flex shrink-0 items-center gap-2 border-b border-border px-3 py-2">
-          <button type="button" onClick={sharing ? () => setSharing(false) : onClose} aria-label="Back" className="grid h-11 w-11 shrink-0 place-items-center rounded-lg hover:bg-surface-2">
-            <ArrowLeft className="h-5 w-5" />
-          </button>
+        <header className="flex shrink-0 items-center gap-2 border-b border-border px-4 py-3">
+          <BackButton onClick={sharing ? () => setSharing(false) : onClose} />
           <h3 className="min-w-0 break-words font-display text-xl font-bold">{sharing ? 'Share report' : `${person.name}’s activity`}</h3>
         </header>
 

@@ -1,6 +1,7 @@
 import { lazy, Suspense } from 'react';
 import Mascot from '@/components/Mascot';
 import { Users, Cloud } from 'lucide-react';
+import BackButton from '@/components/BackButton';
 import JoinStore from '@/components/staff/JoinStore';
 import WorkerSignIn from '@/components/staff/WorkerSignIn';
 import { readJoin } from '@/lib/staff-join';
@@ -32,11 +33,49 @@ export default function StoreAccess(props: StoreAccessProps) {
   const {
     onStoreLoaded, invitedRef, askSwitch, setAskSwitch, mode, setMode, dropInvite, flowMessage,
     flowMsgKey, newCode, setNewCode, accessMood, loadedStore, selectedUser, showQRScanner,
-    handleSkipSecurity, handleSelectLoginProfile, profiles,
+    handleSkipSecurity, handleSelectLoginProfile, profiles, createStep, setCreateStep, userStores,
+    recoveryMode, setRecoveryMode,
   } = s;
+
+  const leaveJoin = () => { dropInvite(); setMode('choose'); };
+
+  /*
+   * One step back from wherever signing in has got to, or null where there is
+   * nothing to go back to. Each step used to carry its own "Back" in small grey
+   * words under the form, in slightly different places and sizes.
+   */
+  const back: (() => void) | null = (() => {
+    switch (mode) {
+      case 'join': return leaveJoin;
+      case 'create-choice':
+      case 'access-choice': return () => setMode('choose');
+      case 'auth-login':
+      case 'access': return () => setMode('access-choice');
+      case 'auth-signup': return () => setMode('create-choice');
+      case 'auth-store-create': return userStores.length > 0 ? () => setMode('auth-store-select') : null;
+      case 'create':
+        if (newCode) return () => setNewCode('');
+        if (createStep === 'logo') return () => setCreateStep('type');
+        if (createStep === 'type') return () => setCreateStep('name');
+        return () => setMode('create-choice');
+      case 'setup-security': return () => setMode('create');
+      case 'login-select': return () => setMode('access');
+      case 'login-password':
+      case 'login-pin': return () => setMode('login-select');
+      case 'recovery':
+        if (recoveryMode === 'options') return () => setMode('login-password');
+        return recoveryMode === 'reset-pass' ? null : () => setRecoveryMode('options');
+      default: return null;
+    }
+  })();
 
   return (
     <div className="w-full min-h-screen overflow-y-auto flex flex-col items-center justify-center p-4 py-8">
+      {back && (
+        <div className="fixed z-20" style={{ top: 'max(0.75rem, env(safe-area-inset-top))', left: 'max(0.75rem, env(safe-area-inset-left))' }} data-back-bar>
+          <BackButton onClick={back} />
+        </div>
+      )}
       <div className="w-full max-w-md animate-fade-in my-auto">
         <div className="flex flex-col items-center text-center mb-6">
           <Mascot
@@ -86,7 +125,7 @@ export default function StoreAccess(props: StoreAccessProps) {
           </button>
         )}
 
-        {mode === 'join' && <JoinStore onBack={() => { dropInvite(); setMode('choose'); }} initialStoreRef={invitedRef} />}
+        {mode === 'join' && <JoinStore onBack={leaveJoin} initialStoreRef={invitedRef} />}
 
         {askSwitch && invitedRef && (
           <InviteSwitchPrompt
@@ -121,9 +160,6 @@ export default function StoreAccess(props: StoreAccessProps) {
               </span>
             </button>
 
-            <button onClick={() => setMode('choose')} className="w-full p-2 text-muted-foreground text-sm hover:text-foreground cursor-pointer">
-              ← Back
-            </button>
           </div>
         )}
 
@@ -150,9 +186,6 @@ export default function StoreAccess(props: StoreAccessProps) {
               </span>
             </button>
 
-            <button onClick={() => setMode('choose')} className="w-full p-2 text-muted-foreground text-sm hover:text-foreground cursor-pointer">
-              ← Back
-            </button>
           </div>
         )}
 
@@ -182,9 +215,6 @@ export default function StoreAccess(props: StoreAccessProps) {
             </button>
             <button onClick={handleSkipSecurity} className="w-full p-2 text-muted-foreground text-xs hover:text-foreground cursor-pointer">
               Skip for now — go to my store
-            </button>
-            <button onClick={() => setNewCode('')} className="w-full p-2 text-muted-foreground text-xs hover:text-foreground text-center cursor-pointer">
-              ← Back to change store details
             </button>
           </div>
         )}
@@ -217,9 +247,6 @@ export default function StoreAccess(props: StoreAccessProps) {
                 </button>
               ))}
             </div>
-            <button onClick={() => setMode('access')} className="w-full p-2 text-muted-foreground text-sm hover:text-foreground text-center cursor-pointer">
-              ← Back to Access Code
-            </button>
           </div>
         )}
 
