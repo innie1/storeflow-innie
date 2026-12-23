@@ -108,6 +108,18 @@ it('shows only the one prepaid duvet left on shelf B2 after a retried pickup', (
   expect(screen.getByText('Still here · 1')).toBeTruthy();
   expect(screen.getByText('Order balance · ₦0')).toBeTruthy();
 });
+it('says what waits for pickup on one short row, and fills the row of a last box left alone', () => {
+  records.push({ ...order('a','Ada','2026-12-08'), workflowStage:'ready', pieceCount:3 });
+  const store=shop();
+  store.pendingPayments=[{id:'laundry-a',balance:600,paid:400} as any];
+  render(<BusinessAnalytics store={store}/>);
+  const waiting=screen.getByRole('button',{name:/Waiting to be collected/});
+  expect(waiting.textContent).toBe('Waiting to be collectedReady for pickup now · ₦600 owed3 pieces');
+  const boxes=[...waiting.parentElement!.children];
+  const narrow=boxes.filter(box => box !== waiting);
+  expect(narrow.length % 2).toBe(1);
+  expect(narrow.filter(box => box.className.includes('col-span-2'))).toEqual([boxes[boxes.length-1]]);
+});
 it('counts people served once across visits, excluding saved contacts without orders', () => {
   records.push(order('a','Ada','2026-12-01'), order('b','Ada','2026-12-09'));
   const store=shop();

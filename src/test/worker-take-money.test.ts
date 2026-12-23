@@ -131,7 +131,9 @@ describe('on a worker’s phone, from the button to the cloud', () => {
 describe('the counter’s Take button', () => {
   it('marks what it takes as a later payment', () => {
     const source = readSource('src/components/laundry/LaundryWorkspace.tsx');
-    expect(source).toMatch(/const paymentFor = \{[^}]*laterPayment: true,/);
+    // The details live in one helper since 5876d6b, shared by every way of paying.
+    expect(source).toMatch(/const paymentDetails = useCallback\(\(record: DecoratedRecord\) => \(\{[^}]*laterPayment: true,/);
+    expect(source).toMatch(/const paymentFor = paymentDetails\(record\);/);
     expect(source).toMatch(/\{ \.\.\.paymentFor, amountPaid: paying, method \}/);
   });
 });

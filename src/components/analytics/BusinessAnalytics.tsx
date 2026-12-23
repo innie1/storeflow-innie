@@ -328,8 +328,9 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
       value: remaining + (remaining === 1 ? ' piece' : ' pieces') + (pickup.list.some(b => !b.originalPieces) ? ' + unknown' : ''),
       icon: ShoppingBag,
       period: 'Ready for pickup now',
-      openLabel: 'Balance owed on ' + (pickup.count === 1 ? 'this order' : 'these orders') + ' · ' +
-        (pickup.list.some(b => b.balanceUnknown) ? (pickup.toPay ? money(pickup.toPay) + ' + unknown' : 'Unknown') : money(pickup.toPay)),
+      openLabel: pickup.list.some(b => b.balanceUnknown)
+        ? (pickup.toPay ? money(pickup.toPay) + ' + unknown owed' : 'balance unknown')
+        : money(pickup.toPay) + ' owed',
       onOpen: () => setShowPickup(true),
     } : {
       label: 'Waiting to be collected',
@@ -389,6 +390,10 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
     ...(isLaundry ? laundryCards : isService ? serviceCards : retailCards),
   ];
 
+  // On a phone the boxes sit in twos, and the pickup box takes a whole row. A
+  // last box left on its own fills its row, so there is no hole beside it.
+  const lastBoxAlone = (pickup ? cards.filter(card => card.label !== 'Waiting to be collected') : cards).length % 2 === 1;
+
   const whereTheWorkComesFrom = (analytics.online.orders > 0 || analytics.scans > 0) && (
           <section className="rounded-2xl border border-border bg-card p-5">
             <h2 className="font-display font-bold">Where the work comes from</h2>
@@ -446,14 +451,15 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
       {isLaundry && <LaundryFlowCard store={store} range={range} now={now} />}
 
       <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        {cards.map(({ label, value, icon: Icon, period: stretch, onOpen, openLabel }) => {
+        {cards.map(({ label, value, icon: Icon, period: stretch, onOpen, openLabel }, index) => {
           if (pickup && label === 'Waiting to be collected') {
             return <button key={label} type="button" onClick={onOpen}
-              className="col-span-2 rounded-2xl border border-primary bg-card p-4 text-left">
-              <h3 className="font-display text-base font-bold">{label}</h3>
-              <span className="mt-2 flex items-center justify-between text-2xl font-black text-primary">{value}<ChevronRight aria-hidden /></span>
-              <p className="text-sm text-muted-foreground">{stretch}</p>
-              <p className="mt-3 border-t border-border pt-3 text-sm font-bold">{openLabel}</p>
+              className="col-span-2 rounded-2xl border border-primary bg-card px-4 py-3 text-left flex items-center justify-between gap-3">
+              <span className="min-w-0">
+                <span className="block text-sm font-semibold text-foreground">{label}</span>
+                <span className="block text-xs text-muted-foreground mt-0.5">{stretch} · <span className="whitespace-nowrap">{openLabel}</span></span>
+              </span>
+              <span className="shrink-0 max-w-[50%] flex items-center gap-1 text-right font-display text-lg font-black text-primary">{value}<ChevronRight className="w-4 h-4 shrink-0" aria-hidden /></span>
             </button>;
           }
           const inside = (
@@ -463,14 +469,16 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
                 {onOpen && <ChevronRight className="w-4 h-4 text-muted-foreground" />}
               </span>
               <p className="font-display font-black text-2xl mt-2">{value}</p>
-              <p className="text-[11px] text-muted-foreground mt-1 leading-tight">{label}</p>
-              {stretch && <p className="text-[10px] text-muted-foreground/70 mt-0.5">{stretch}</p>}
-              {onOpen && <p className="text-[10px] text-primary font-bold mt-1">{openLabel || 'See more'}</p>}
+              <p className="text-sm font-semibold text-foreground mt-1 leading-tight">{label}</p>
+              {stretch && <p className="text-xs text-muted-foreground mt-0.5">{stretch}</p>}
+              {onOpen && <p className="text-xs text-primary font-bold mt-auto pt-1">{openLabel || 'See more'}</p>}
             </>
           );
+          const wide = lastBoxAlone && index === cards.length - 1 ? ' col-span-2 md:col-span-1' : '';
+          // A button centres what is in it, so boxes side by side did not line up.
           return onOpen
-            ? <button key={label} type="button" onClick={onOpen} className="rounded-2xl border border-border bg-card p-4 text-left active:bg-surface-2 transition-colors">{inside}</button>
-            : <div key={label} className="rounded-2xl border border-border bg-card p-4">{inside}</div>;
+            ? <button key={label} type="button" onClick={onOpen} className={`flex flex-col items-stretch justify-start rounded-2xl border border-border bg-card p-4 text-left active:bg-surface-2 transition-colors${wide}`}>{inside}</button>
+            : <div key={label} className={`rounded-2xl border border-border bg-card p-4${wide}`}>{inside}</div>;
         })}
       </div>
 
