@@ -93,6 +93,11 @@ function inWindow(dateish: unknown, window: MonthWindow): boolean {
  * recorded as spending, because charging a shop twice for the same rent is as
  * wrong as not charging it at all.
  */
+/** True for a month that ended before the shop came into the app: there is nothing to report. */
+export function beforeShopStarted(store: Pick<StoreData, 'createdAt'>, window: MonthWindow): boolean {
+  return Date.parse(String(store.createdAt || '')) >= window.end;
+}
+
 export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthWindow(), upTo?: number): number {
   const rent = store.profile?.rent;
   const profileRentSet = !!rent?.isRented && Number(rent.amount) > 0;
@@ -199,8 +204,17 @@ export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthW
   // yearly, because that is what the form showed when it was filled in.
   const profileRent = profileRentSet && rent ? monthlyRent(rent) : 0;
 
-  // A month that ended before the shop was in the app owes no rent or wages here: nothing was recorded then.
-  if (Date.parse(String(store.createdAt || '')) >= window.end) return Math.max(0, spent + salariesPaid);
+  /*
+   * Only from the day the shop came into the app. A month before that owes no
+   * rent or wages here, and the first month carries only its days from then on.
+   */
+  const opened = Date.parse(String(store.createdAt || ''));
+  if (opened >= window.end) return Math.max(0, spent + salariesPaid);
+  if (opened > window.start) {
+    const part = (window.end - opened) / (window.end - window.start);
+    const sinceOpen = upTo === undefined ? part : Math.max(0, (upTo - opened) / (window.end - window.start));
+    return Math.max(0, spent + upcoming + Math.max(payroll * Math.min(sinceOpen, part), salariesPaid) + profileRent * part);
+  }
   return Math.max(0, spent + upcoming + wages + profileRent);
 }
 

@@ -203,3 +203,11 @@ describe('months before the shop was in the app', () => {
     expect(monthlyFixedCosts(s, monthWindow(new Date(2026, 10, 15)))).toBe(75000);
   });
 });
+
+describe('the month the shop came into the app', () => {
+  it('carries rent and wages only from that day', () => {
+    const s = base({ storeType: 'laundry', businessType: 'laundry', createdAt: new Date(2026, 9, 12).toISOString(),
+      profile: { rent: { isRented: true, amount: 300000 } }, staffMembers: [{ id: 'd', name: 'Destiny', role: 'manager', payType: 'salary_piece', monthlySalary: 50000 }] } as any);
+    expect(Math.round(monthlyFixedCosts(s, monthWindow(new Date(2026, 9, 15))))).toBe(Math.round(75000 * 20 / 31));
+  });
+});

@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { useShopLaundryVersion } from '@/hooks/use-shop-laundry';
 import { change, monthInsights, verdict, type Compared } from '@/lib/month-insights';
 import type { ManagerState } from './useManager';
+import { beforeShopStarted, monthWindow } from '@/lib/service-breakeven';
 
 /**
  * One month on one page, the way an accountant would go through it: what came
@@ -47,6 +48,8 @@ export default function ReportTab({ s }: { s: ManagerState }) {
   const version = useShopLaundryVersion();
   const at = useMemo(() => { const now = new Date(); return new Date(now.getFullYear(), now.getMonth() - back, 15); }, [back]);
   const r = useMemo(() => monthInsights(store, at), [store, at, version]);
+  // A month before the shop came into the app has nothing to count, so it shows no profit or loss.
+  const notStarted = beforeShopStarted(store, monthWindow(at));
 
   const prev = r.sameDays ? `${r.previousLabel}, same days` : r.previousLabel;
   const unit = r.laundry ? 'pieces' : 'items';
@@ -57,7 +60,7 @@ export default function ReportTab({ s }: { s: ManagerState }) {
   return (
     <div className="space-y-3 animate-fade-in text-left">
       <div className="flex items-center justify-between gap-2">
-        <button aria-label="Earlier month" disabled={back >= MAX_BACK} onClick={() => setBack(value => value + 1)}
+        <button aria-label="Earlier month" disabled={back >= MAX_BACK || notStarted} onClick={() => setBack(value => value + 1)}
           className="w-9 h-9 rounded-full border border-border bg-card flex items-center justify-center disabled:opacity-30">
           <ChevronLeft className="w-4 h-4" />
         </button>
@@ -71,6 +74,11 @@ export default function ReportTab({ s }: { s: ManagerState }) {
         </button>
       </div>
 
+      {notStarted ? (
+        <Section title="Shop not started yet">
+          <p className="text-xs text-foreground leading-relaxed">Your shop wasn't in StoreFlow this month, so there is nothing to count: no sales, no rent, no wages.</p>
+        </Section>
+      ) : <>
       <Section title="In short">
         <p className={`font-display font-black text-2xl tabular-nums ${!r.report.costsLearning && r.profit < 0 ? 'text-destructive' : 'text-foreground'}`}>
           {r.report.costsLearning ? 'Costs still being learnt' : naira(r.profit)}
@@ -183,6 +191,7 @@ export default function ReportTab({ s }: { s: ManagerState }) {
           <p className="text-[10px] text-muted-foreground mt-2">The figures above are only as right as what was recorded.</p>
         </Section>
       )}
+      </>}
     </div>
   );
 }
