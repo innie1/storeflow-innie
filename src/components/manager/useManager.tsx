@@ -25,6 +25,7 @@ import { showToast } from '@/components/Toast';
 import { executeAutoFix, AutoFixSpec } from '@/lib/auto-fix';
 import { logPrediction } from '@/lib/prediction-log';
 import { ManagerProps, ManagerTab } from './model';
+import { isWorkerCopy } from '@/lib/staff-session';
 import type { MascotMood } from '@/components/Mascot';
 
 /**
@@ -256,6 +257,8 @@ export function useManager(props: ManagerProps) {
   };
   const tabs: { id: ManagerTab; label: string; badge?: number }[] = [
     { id: 'overview', label: 'Overview' },
+    // Money only: a worker's phone has no expenses or wages to report on.
+    ...(isWorkerCopy(store) ? [] : [{ id: 'report' as const, label: 'Report' }]),
     { id: 'predictions', label: 'Forecasts' },
     { id: 'analysis', label: 'Analysis' },
     { id: 'advice', label: 'Advice', badge: settings.businessAdvice ? (generateAdvice(store, orders).filter(a => (a.priority === 'critical' || a.priority === 'high') && !seenAdviceIds.has(a.id)).length || undefined) : undefined },

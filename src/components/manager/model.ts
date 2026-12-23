@@ -9,4 +9,4 @@ export interface ManagerProps {
   onNavigate?: (tab: TabId, focus?: ProductFocus | string) => void;
 }
 
-export type ManagerTab = 'overview' | 'predictions' | 'analysis' | 'advice';
+export type ManagerTab = 'overview' | 'report' | 'predictions' | 'analysis' | 'advice';

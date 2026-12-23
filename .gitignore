@@ -35,3 +35,5 @@ supabase/.temp/
 
 # TypeScript incremental build artifacts
 *.tsbuildinfo
+preview/
+preview-dist/

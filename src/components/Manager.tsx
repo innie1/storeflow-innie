@@ -17,6 +17,7 @@ import OverviewTab from './manager/OverviewTab';
 import PredictionsTab from './manager/PredictionsTab';
 import AnalysisTab from './manager/AnalysisTab';
 import AdviceTab from './manager/AdviceTab';
+import ReportTab from './manager/ReportTab';
 
 // ─── Main Manager ─────────────────────────────────────────────────────────────
 export default function Manager(props: ManagerProps) {
@@ -141,6 +142,8 @@ export default function Manager(props: ManagerProps) {
 
       {/* ─── OVERVIEW ─────────────────────────────────────────────────────── */}
       {tab === 'overview' && <OverviewTab s={s} />}
+
+      {tab === 'report' && <ReportTab s={s} />}
 
       {/* ─── PREDICTIONS ──────────────────────────────────────────────────── */}
       {tab === 'predictions' && <PredictionsTab s={s} />}
