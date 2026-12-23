@@ -194,3 +194,12 @@ describe('someone removed and added again the same day', () => {
     expect(monthlyFixedCosts(s, monthWindow(dec))).toBe(10000);
   });
 });
+
+describe('months before the shop was in the app', () => {
+  it('carry no rent or wages', () => {
+    const s = base({ storeType: 'laundry', businessType: 'laundry', createdAt: new Date(2026, 9, 12).toISOString(),
+      profile: { rent: { isRented: true, amount: 300000 } }, staffMembers: [{ id: 'd', name: 'Destiny', role: 'manager', payType: 'salary_piece', monthlySalary: 50000 }] } as any);
+    expect(monthlyFixedCosts(s, monthWindow(new Date(2026, 8, 15)))).toBe(0);
+    expect(monthlyFixedCosts(s, monthWindow(new Date(2026, 10, 15)))).toBe(75000);
+  });
+});

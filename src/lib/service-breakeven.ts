@@ -199,6 +199,8 @@ export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthW
   // yearly, because that is what the form showed when it was filled in.
   const profileRent = profileRentSet && rent ? monthlyRent(rent) : 0;
 
+  // A month that ended before the shop was in the app owes no rent or wages here: nothing was recorded then.
+  if (Date.parse(String(store.createdAt || '')) >= window.end) return Math.max(0, spent + salariesPaid);
   return Math.max(0, spent + upcoming + wages + profileRent);
 }
 
