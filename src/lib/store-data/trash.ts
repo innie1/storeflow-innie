@@ -4,7 +4,7 @@ import { Product, Sale, StoreData, Expense, TrashItem, TrashKind } from '@/types
 import { TRASH_RETENTION_MS } from './keys';
 import { recordInventoryMovement, syncProductPerformance } from './inventory-movements';
 import { generateId } from './ids';
-import { takeExpenseMoney } from './money';
+import { outsideMoneyFor, takeExpenseMoney } from './money';
 import { saveStore } from './load-save';
 
 export function pushTrash(store: StoreData, kind: TrashKind, payload: Product | Sale | Expense): TrashItem[] {
@@ -67,9 +67,9 @@ export function restoreTrashItem(store: StoreData, trashId: string): StoreData {
       const original = e.recordedBy ? e : { ...e, recordedBy: { staffId: 'owner', name: 'Owner', role: 'owner' } };
       // Deleting gave the money back to the balance it came from, so putting
       // the expense back takes it out again - or the balance stays too high.
-      const { balances, takenFrom } = e.category === 'Losses' ? { balances: {}, takenFrom: {} } : takeExpenseMoney(updated, e.paidFrom, e.amount);
+      const { balances, takenFrom, uncovered } = e.category === 'Losses' ? { balances: {}, takenFrom: {}, uncovered: 0 } : takeExpenseMoney(updated, e.paidFrom, e.amount);
       updated = enterExpenses(
-        { ...updated, ...balances },
+        { ...updated, ...balances, ...(uncovered > 0 ? { balanceAdjustments: [...(updated.balanceAdjustments || []), outsideMoneyFor(e.id, e.paidFrom, uncovered)] } : {}) },
         [{ ...original, takenFrom }],
         { action: restored => `Restored expense: ${describeExpense(restored)}` },
       );

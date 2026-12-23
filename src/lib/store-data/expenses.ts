@@ -1,12 +1,12 @@
 import { enterExpenses, logExpense } from '../expense-log';
 import { StoreData, Expense } from '@/types/store';
 import { generateId } from './ids';
-import { returnExpenseMoney, takeExpenseMoney } from './money';
+import { outsideMoneyFor, returnExpenseMoney, takeExpenseMoney } from './money';
 import { saveStore } from './load-save';
 import { pushTrash } from './trash';
 
 export function addExpense(store: StoreData, expense: Omit<Expense, 'id' | 'source'>, actorName?: string, actorRole?: string, logAction?: string, options?: { deferSave?: boolean; expenseId?: string }): StoreData {
-  const { balances, takenFrom } = takeExpenseMoney(store, expense.paidFrom, expense.amount);
+  const { balances, takenFrom, uncovered } = takeExpenseMoney(store, expense.paidFrom, expense.amount);
   const newExpense: Expense = {
     ...expense,
     id: options?.expenseId ?? generateId(),
@@ -15,7 +15,7 @@ export function addExpense(store: StoreData, expense: Omit<Expense, 'id' | 'sour
   };
 
   const updated = enterExpenses(
-    { ...store, ...balances },
+    { ...store, ...balances, ...(uncovered > 0 ? { balanceAdjustments: [...(store.balanceAdjustments || []), outsideMoneyFor(newExpense.id, expense.paidFrom, uncovered, actorName)] } : {}) },
     [newExpense],
     {
       ...(actorName ? { actor: { name: actorName, role: actorRole || 'owner' } } : {}),
@@ -35,6 +35,7 @@ export function deleteExpense(store: StoreData, id: string): StoreData {
     ...store,
     expenses: (store.expenses || []).filter(e => e.id !== id),
     ...returnExpenseMoney(store, expense),
+    balanceAdjustments: (store.balanceAdjustments || []).filter(a => a.id !== `outside-${id}`),
     trash: pushTrash(store, 'expense', expense),
   }, 'Deleted', expense);
   saveStore(updated);

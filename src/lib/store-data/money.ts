@@ -187,11 +187,24 @@ export function takeExpenseMoney(store: StoreData, paidFrom: ExpensePaidFrom | u
     const take = Math.min(Math.max(0, store[field] ?? 0), left);
     if (take > 0) { takenFrom[field] = r2(take); left -= take; }
   }
-  // Anything nothing covers is money the books never knew about: no balance goes below zero for it.
+  // Anything nothing covers came from outside the app (the owner's pocket). No balance goes below zero;
+  // the caller books it as money brought in, so the books still add up.
+  const uncovered = r2(left);
   // The chosen account is always written, as it always was, even when it held nothing.
-  const balances: Partial<Record<BalanceField, number>> = { [first]: r2(Math.max(0, store[first] ?? 0) - (takenFrom[first] || 0)) };
+  // A balance already below zero (a restock the drawer couldn't cover) stays where it is: resetting it to 0 made money up.
+  const balances: Partial<Record<BalanceField, number>> = { [first]: r2((store[first] ?? 0) - (takenFrom[first] || 0)) };
   for (const [field, take] of Object.entries(takenFrom) as [BalanceField, number][]) balances[field] = r2((store[field] ?? 0) - take);
-  return { balances, takenFrom };
+  return { balances, takenFrom, uncovered };
+}
+
+/**
+ * The part of a bill nothing in the app could cover was paid with money from
+ * outside it. Booked as money brought in, so the balances and the records agree;
+ * deleting the expense removes it again. Its id is tied to the expense.
+ */
+export function outsideMoneyFor(expenseId: string, paidFrom: ExpensePaidFrom | undefined, amount: number, actorName?: string): BalanceAdjustment {
+  return { id: `outside-${expenseId}`, date: new Date().toISOString(), account: paidFrom || 'cash', from: 0, to: 0, difference: r2(amount),
+    reason: 'Paid with money from outside the app', ...(actorName ? { actorName } : {}) };
 }
 
 /** Put back what an expense took: exactly what it took, from where it took it. */

@@ -97,3 +97,22 @@ describe('losses come off profit, not off the cash', () => {
     expect(getAvailableBalance(s)).toBe(getAvailableBalance(credit.store));
   });
 });
+
+describe('a bill paid with money from outside the app', () => {
+  it('is booked as money brought in, so the balances and the records agree, and delete undoes both', () => {
+    let s = addExpense(base({ cashBalance: 100000, bankBalance: 0, walletBalance: 0, sales: [{ id: 'x', productId: 'p', productName: 'P', quantity: 1, unitPrice: 100000, total: 100000, profit: 100000, date: new Date().toISOString() }] } as any), { amount: 150000, category: 'Rent', date: new Date().toISOString(), paidFrom: 'cash' } as any);
+    expect(s.cashBalance).toBe(0);
+    expect(getAvailableBalance(s)).toBe(0);
+    s = deleteExpense(s, s.expenses![0].id);
+    expect(s.cashBalance).toBe(100000);
+    expect(getAvailableBalance(s)).toBe(100000);
+  });
+});
+
+describe('a negative cash balance is never reset to zero', () => {
+  it('a bill after a restock the drawer could not cover makes no money up', () => {
+    let s = addExpense(base({ cashBalance: -42000, bankBalance: 0, walletBalance: 0 } as any), { amount: 8000, category: 'Utilities', date: new Date().toISOString(), paidFrom: 'cash' } as any);
+    expect(s.cashBalance).toBe(-42000);
+    expect(getAvailableBalance(s)).toBe(0 - 8000 + 8000);
+  });
+});
