@@ -181,9 +181,20 @@ export function generateAdvice(store: StoreData, orders: any[] = []): AdviceCard
     }
   }
 
-  // High: soaring expenses
-  if (ea.trendPct > 20 && ea.totalLast30 > 0) {
-    advice.push({ id: 'exp-rise', icon: '🧾', title: `${ea.largestCategory} spending up ${ea.trendPct.toFixed(0)}%`, detail: `Your ${ea.largestCategory.toLowerCase()} expenses grew significantly this month. Review and cut where possible.`, priority: 'high' });
+  // High: one cost that really rose, measured against its own last 30 days.
+  // A cost with nothing recorded before is not a rise: it was missing, and
+  // naming the biggest cost beside the rise in all costs blamed the wrong thing.
+  const rose = ea.byCat
+    .filter(c => c.prev > 0 && c.total > c.prev * 1.2)
+    .sort((a, b) => (b.total - b.prev) - (a.total - a.prev))[0];
+  if (rose) {
+    const pct = ((rose.total - rose.prev) / rose.prev) * 100;
+    advice.push({ id: 'exp-rise', icon: '🧾', title: `${rose.category} spending up ${pct.toFixed(0)}%`, detail: `₦${Math.round(rose.total).toLocaleString()} in the last 30 days, against ₦${Math.round(rose.prev).toLocaleString()} the 30 days before. Review and cut where possible.`, priority: 'high' });
+  }
+  // Wages paid this month with none recorded the month before were left out, not raised.
+  const wages = ea.byCat.find(c => c.category === 'Salaries');
+  if (wages && wages.prev === 0 && (store.staffMembers || []).some(m => Number(m.monthlySalary) > 0)) {
+    advice.push({ id: 'wages-missing', icon: '🧾', title: 'Last month\'s wages aren\'t recorded', detail: 'Record the salaries you paid last month, so your costs and profit compare month to month.', priority: 'medium' });
   }
 
   // High: underpriced products

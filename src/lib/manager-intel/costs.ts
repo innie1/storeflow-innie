@@ -5,7 +5,7 @@ import { dailySeries } from './forecast';
 
 // ─── Expense Analysis ─────────────────────────────────────────────────────────
 export interface ExpenseAnalysis {
-  byCat: { category: string; total: number; count: number; pct: number; trend: 'up' | 'down' | 'flat' }[];
+  byCat: { category: string; total: number; count: number; pct: number; trend: 'up' | 'down' | 'flat'; prev: number }[];
   totalLast30: number;
   totalPrev30: number;
   trendPct: number;
@@ -38,7 +38,7 @@ export function expenseAnalysis(store: StoreData, excludeCategories: string[] = 
   const byCat = [...catMap.entries()].map(([category, { total, count }]) => {
     const prev = prevCatMap.get(category) || 0;
     const trend: 'up' | 'down' | 'flat' = prev > 0 ? (total > prev * 1.1 ? 'up' : total < prev * 0.9 ? 'down' : 'flat') : 'flat';
-    return { category, total, count, pct: totalLast30 > 0 ? Math.round((total / totalLast30) * 100) : 0, trend };
+    return { category, total, count, pct: totalLast30 > 0 ? Math.round((total / totalLast30) * 100) : 0, trend, prev };
   }).sort((a, b) => b.total - a.total);
 
   return { byCat, totalLast30, totalPrev30, trendPct, largestCategory: byCat[0]?.category || '' };
