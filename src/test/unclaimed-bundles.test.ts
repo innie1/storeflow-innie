@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { StoreData } from '@/types/store';
 import { createLocalLaundryRecord, setLocalLaundryStage } from '@/lib/laundry-offline';
-import { uncollectedBundles, setUnclaimedDays, keepBundleUntil, closeUnclaimed } from '@/lib/uncollected';
+import { uncollectedBundles, setUnclaimedDays, keepBundleUntil, closeUnclaimed, setStorageFee } from '@/lib/uncollected';
 
 const CODE = 'UNCL';
 const shop = { accessCode: CODE, pendingPayments: [] } as unknown as StoreData;
@@ -23,5 +23,16 @@ describe('unclaimed clothes', () => {
     expect(uncollectedBundles(shop, Date.now() + 40 * DAY).unclaimed).toBe(0);
     closeUnclaimed(CODE, r.clientRef);
     expect(uncollectedBundles(shop).count).toBe(0);
+  });
+  it('a storage fee is off until the owner turns it on, then counts a day at a time after their days or date', () => {
+    const r = ready();
+    expect(uncollectedBundles(shop, Date.now() + 40 * DAY).storageFees).toBe(0);
+    setStorageFee(CODE, { on: true, amount: 200, afterDays: 14 });
+    expect(uncollectedBundles(shop, Date.now() + 10 * DAY).storageFees).toBe(0);
+    expect(uncollectedBundles(shop, Date.now() + 16.5 * DAY).list[0].storageFee).toBe(600);
+    keepBundleUntil(CODE, r.clientRef, new Date(Date.now() + 20 * DAY).toISOString().slice(0, 10));
+    expect(uncollectedBundles(shop, Date.now() + 16.5 * DAY).storageFees).toBe(0);
+    setStorageFee(CODE, { on: false });
+    expect(uncollectedBundles(shop, Date.now() + 60 * DAY).storageFees).toBe(0);
   });
 });

@@ -12,6 +12,7 @@ import {
   keepBundleUntil,
   closeUnclaimed,
   setUnclaimedDays,
+  setStorageFee,
   waitingInWords,
   type UncollectedBundle,
 } from '@/lib/uncollected';
@@ -60,6 +61,23 @@ export default function UncollectedCard({ store, onNavigate }: { store: StoreDat
             className="w-14 rounded-md border border-border bg-background px-1.5 py-0.5 text-foreground" />
           days
         </label>
+        <label className="mt-1 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <input type="checkbox" checked={waiting.fee.on} onChange={e => { setStorageFee(code, { on: e.target.checked }); setSent(n => n + 1); }} />
+          Charge a storage fee
+        </label>
+        {waiting.fee.on && (
+          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground">
+            ₦<input type="number" min={0} defaultValue={waiting.fee.amount || ''} placeholder="0" aria-label="Storage fee a day"
+              onBlur={e => { setStorageFee(code, { amount: Math.max(0, Math.round(Number(e.target.value) || 0)) }); setSent(n => n + 1); }}
+              className="w-20 rounded-md border border-border bg-background px-1.5 py-0.5 text-foreground" />
+            a day, after
+            <input type="number" min={0} defaultValue={waiting.fee.afterDays} aria-label="Days on the shelf before the fee starts"
+              onBlur={e => { const days = Math.round(Number(e.target.value)); if (days >= 0) { setStorageFee(code, { afterDays: days }); setSent(n => n + 1); } }}
+              className="w-14 rounded-md border border-border bg-background px-1.5 py-0.5 text-foreground" />
+            days on the shelf
+            {waiting.storageFees > 0 && <span className="font-semibold text-foreground">· {naira(waiting.storageFees)} in fees so far</span>}
+          </div>
+        )}
         {waiting.unclaimed > 0 && <p className="text-[11px] font-semibold text-destructive mt-1">{waiting.unclaimed} unclaimed: send a last call, give a new date, or close it out</p>}
       </div>
 
@@ -89,8 +107,9 @@ export default function UncollectedCard({ store, onNavigate }: { store: StoreDat
                   <span className={long ? 'text-destructive font-semibold' : 'text-foreground'}>{waitingInWords(bundle.daysWaiting)}</span>
                   <span className="text-muted-foreground"> · {bundle.balance > 0 ? `${naira(bundle.balance)} to pay` : 'Paid'}</span>
                 </p>
+                {bundle.storageFee > 0 && <p className="text-[11px] font-semibold text-amber-600 mt-0.5">Storage fee so far {naira(bundle.storageFee)}</p>}
                 {told && <p className="text-[11px] text-muted-foreground mt-0.5">{told}</p>}
-                {(bundle.unclaimed || bundle.keepUntil) && (
+                {(bundle.unclaimed || bundle.keepUntil || waiting.fee.on) && (
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px]">
                     {bundle.unclaimed && <span className="font-semibold text-destructive">Unclaimed</span>}
                     <label className="flex items-center gap-1 text-muted-foreground">Keep until

@@ -55,6 +55,8 @@ export interface UncollectedBundle {
   unclaimed: boolean;
   /** The date the owner gave this one bundle, if any. */
   keepUntil?: string;
+  /** Storage fee so far, when the shop charges one. */
+  storageFee: number;
 }
 
 export interface Uncollected {
@@ -73,6 +75,9 @@ export interface Uncollected {
   /** Past the shop's limit, or past the date the owner gave them. */
   unclaimed: number;
   unclaimedDays: number;
+  /** The shop's own storage fee setting, and what it comes to on these bundles. */
+  fee: StorageFee;
+  storageFees: number;
 }
 
 /**
@@ -167,6 +172,28 @@ function saveUnclaimed(accessCode: string, clientRef: string, change: { keepUnti
   try { shopStorage.setItem(unclaimedKey(accessCode), JSON.stringify(notes)); } catch { /* storage full */ }
 }
 /** The customer asked for more time: this bundle waits until the owner's date. */
+/**
+ * The shop's own storage fee: off unless the owner turns it on. A fee a day,
+ * starting after the owner's number of days on the shelf, or after the date
+ * they gave one bundle. It is shown, never added to the bill by itself.
+ */
+export interface StorageFee { on: boolean; amount: number; afterDays: number }
+const feeKey = (code: string) => `storeflow_storage_fee_${String(code || '').trim().toUpperCase()}`;
+export function storageFee(accessCode: string): StorageFee {
+  try {
+    const saved = JSON.parse(shopStorage.getItem(feeKey(accessCode)) || '{}') || {};
+    return { on: saved.on === true, amount: Math.max(0, Number(saved.amount) || 0), afterDays: Number.isInteger(saved.afterDays) && saved.afterDays >= 0 ? saved.afterDays : unclaimedDays(accessCode) };
+  } catch { return { on: false, amount: 0, afterDays: unclaimedDays(accessCode) }; }
+}
+export function setStorageFee(accessCode: string, change: Partial<StorageFee>): void {
+  try { shopStorage.setItem(feeKey(accessCode), JSON.stringify({ ...storageFee(accessCode), ...change })); } catch { /* storage full */ }
+}
+function feeSoFar(fee: StorageFee, since: number, keepUntil: string | undefined, now: number): number {
+  if (!fee.on || fee.amount <= 0) return 0;
+  const start = keepUntil ? Date.parse(`${keepUntil}T23:59:59`) : since + fee.afterDays * 86_400_000;
+  return now > start ? Math.ceil((now - start) / 86_400_000) * fee.amount : 0;
+}
+
 export function keepBundleUntil(accessCode: string, clientRef: string, date: string): void { saveUnclaimed(accessCode, clientRef, { keepUntil: date }); }
 /** Off the waiting list. What the customer owes stays on record. */
 export function closeUnclaimed(accessCode: string, clientRef: string, now = Date.now()): void { saveUnclaimed(accessCode, clientRef, { closedAt: new Date(now).toISOString() }); }
@@ -183,6 +210,7 @@ export function uncollectedBundles(
   const notes = accessCode ? collectionReminders(accessCode) : {};
   const limit = accessCode ? unclaimedDays(accessCode) : DEFAULT_UNCLAIMED_DAYS;
   const kept = accessCode ? unclaimedNotes(accessCode) : {};
+  const fee = accessCode ? storageFee(accessCode) : { on: false, amount: 0, afterDays: limit };
 
   const balances = new Map((store.pendingPayments || []).map(invoice => [invoice.id, invoice.balance]));
   const list: UncollectedBundle[] = records
@@ -224,6 +252,7 @@ export function uncollectedBundles(
         unclaimed: kept[record.clientRef]?.keepUntil
           ? now > Date.parse(`${kept[record.clientRef]!.keepUntil}T23:59:59`)
           : daysBetween(since, now) >= limit,
+        storageFee: feeSoFar(fee, since, kept[record.clientRef]?.keepUntil, now),
       };
     })
     .filter(bundle => !bundle.originalPieces || bundle.pieceCount > 0)
@@ -240,6 +269,8 @@ export function uncollectedBundles(
     longestDays: list.length ? list[0].daysWaiting : 0,
     unclaimed: list.filter(bundle => bundle.unclaimed).length,
     unclaimedDays: limit,
+    fee,
+    storageFees: list.reduce((sum, bundle) => sum + bundle.storageFee, 0),
   };
 }
 
