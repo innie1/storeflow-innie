@@ -1059,14 +1059,27 @@ export function useMascot(props: MascotProps) {
     </>
   ) : currentMood === 'concerned' || currentMood === 'warning' || currentMood === 'worried' ? (
     <g className={`${animate ? "animate-[eye-blink_4.5s_infinite]" : ""} ${eyeOffsetClass}`} style={{ transformOrigin: 'center 33px' }}>
-      <line x1="17" y1="26" x2="25" y2="29" stroke="#0b0b12" strokeWidth="2" strokeLinecap="round" />
-      <line x1="47" y1="26" x2="39" y2="29" stroke="#0b0b12" strokeWidth="2" strokeLinecap="round" />
+      <path d="M18 29 q3.5 -0.4 6.5 -3" stroke="#2a1a10" strokeWidth="1.6" fill="none" strokeLinecap="round" />
+      <path d="M46 29 q-3.5 -0.4 -6.5 -3" stroke="#2a1a10" strokeWidth="1.6" fill="none" strokeLinecap="round" />
       <circle cx="23" cy="33" r="3.5" fill="#0b0b12" />
       <circle cx="41" cy="33" r="3.5" fill="#0b0b12" />
       <circle cx="21.5" cy="31.5" r="1" fill="#ffffff" />
       <circle cx="39.5" cy="31.5" r="1" fill="#ffffff" />
     </g>
-  ) : currentMood === 'happy' || currentMood === 'celebrating' ? (
+  ) : currentMood === 'celebrating' ? (
+    <g className={eyeOffsetClass}>
+      <path d="M19 34 q4 -5 8 0" stroke="#0b0b12" strokeWidth="2.6" fill="none" strokeLinecap="round" />
+      <path d="M37 34 q4 -5 8 0" stroke="#0b0b12" strokeWidth="2.6" fill="none" strokeLinecap="round" />
+    </g>
+  ) : currentMood === 'thinking' ? (
+    <g className={`${animate ? "animate-[eye-blink_4.5s_infinite]" : ""} ${eyeOffsetClass}`} style={{ transformOrigin: 'center 33px' }}>
+      <path d="M38 27.5 q3.5 -2 7 -0.5" stroke="#2a1a10" strokeWidth="1.5" fill="none" strokeLinecap="round" />
+      <circle cx="23" cy="33" r="3.5" fill="#0b0b12" />
+      <circle cx="41" cy="33" r="3.5" fill="#0b0b12" />
+      <circle cx="24.3" cy="31.4" r="1.1" fill="#ffffff" />
+      <circle cx="42.3" cy="31.4" r="1.1" fill="#ffffff" />
+    </g>
+  ) : currentMood === 'happy' ? (
     <g className={`${animate ? "animate-[eye-blink_4.5s_infinite]" : ""} ${eyeOffsetClass}`} style={{ transformOrigin: 'center 33px' }}>
       <circle cx="23" cy="33" r="3.5" fill="#0b0b12" />
       <circle cx="41" cy="33" r="3.5" fill="#0b0b12" />
@@ -1123,7 +1136,14 @@ export function useMascot(props: MascotProps) {
       style={{ transformOrigin: '32px 41px' }}
     />
   ) : currentMood === 'warning' || currentMood === 'concerned' || currentMood === 'worried' ? (
-    <path d="M26 43 q6 -3 12 0" stroke="#0b0b12" strokeWidth="2.2" fill="none" strokeLinecap="round" />
+    <path d="M26.5 43.5 q2.75 -2 5.5 0 q2.75 2 5.5 0" stroke="#0b0b12" strokeWidth="2" fill="none" strokeLinecap="round" />
+  ) : currentMood === 'celebrating' ? (
+    <g>
+      <path d="M24 40 q8 8.5 16 0 z" fill="#3a1d12" stroke="#0b0b12" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M28.5 44.2 q3.5 -2.2 7 0 q-3.5 2.4 -7 0 z" fill="#d9675a" />
+    </g>
+  ) : currentMood === 'thinking' ? (
+    <path d="M28 42.5 q3 -0.8 7 0.6" stroke="#0b0b12" strokeWidth="2.2" fill="none" strokeLinecap="round" />
   ) : currentMood === 'bathing' ? (
     /* Cute bubble-blowing round mouth */
     <circle cx="32" cy="42" r="2.8" stroke="#0b0b12" strokeWidth="2" fill="#ffffff" />
@@ -1137,8 +1157,8 @@ export function useMascot(props: MascotProps) {
   );
   const cheeks = (
     <>
-      <circle cx="16" cy="37" r="2.2" fill="#f43f5e" opacity="0.6" />
-      <circle cx="48" cy="37" r="2.2" fill="#f43f5e" opacity="0.6" />
+      <ellipse cx="17" cy="38" rx="2.4" ry="1.5" fill="#d9675a" opacity="0.45" />
+      <ellipse cx="47" cy="38" rx="2.4" ry="1.5" fill="#d9675a" opacity="0.45" />
     </>
   );
   const sweatDrop = null;
@@ -1226,21 +1246,22 @@ export function useMascot(props: MascotProps) {
         </g>
       </g>
     ) : (
+      // Kraft cardboard: a lit front, a shaded side, folded flaps, packing tape and a stamped F.
       <g transform={bodyTransform} style={{ transformOrigin: '32px 37px' }}>
-        <ellipse cx="32" cy="52" rx="20" ry="4" fill="black" opacity="0.2" />
-        <rect x="12" y="24" width="40" height="26" rx="6" fill="#a27b5c" stroke="#3f2305" strokeWidth="1.5" />
-        <g opacity="0.8" transform="translate(15, 36) scale(0.7)">
-          <rect x="1" y="2" width="8" height="8" stroke="#ffffff" strokeWidth="1" fill="none" rx="1" />
-          <line x1="1" y1="6" x2="9" y2="6" stroke="#ffffff" strokeWidth="0.8" />
-        </g>
-        
+        <ellipse cx="32" cy="52.5" rx="19" ry="2.8" fill="#2b1a0e" opacity="0.18" />
+        <path d="M13 26 h38 a2.5 2.5 0 0 1 2.5 2.5 v18 a4 4 0 0 1 -4 4 h-35 a4 4 0 0 1 -4 -4 v-18 a2.5 2.5 0 0 1 2.5 -2.5 z" fill="#c99560" stroke="#4a2e17" strokeWidth="1.6" strokeLinejoin="round" />
+        <path d="M46 26.8 h4.8 a2 2 0 0 1 2 2 v17.7 a3.6 3.6 0 0 1 -3.6 3.6 h-3.2 z" fill="#ad7a46" />
+        <path d="M14.5 47.5 h30" stroke="#e2b783" strokeWidth="0.7" strokeLinecap="round" opacity="0.7" />
+        <path d="M16 44.5 l1.2 -1.6 l1.2 1.6 M20 44.5 l1.2 -1.6 l1.2 1.6" stroke="#7a4f2a" strokeWidth="0.6" fill="none" strokeLinecap="round" opacity="0.55" />
+
         {renderEgg()}
-        
+
         <g transform={lidTransform} style={{ transformOrigin: '10px 26px', transition: 'transform 0.3s cubic-bezier(0.34, 1.56, 0.64, 1)' }}>
-          <rect x="10" y="14" width="44" height="12" rx="4" fill="#bd9a7a" stroke="#3f2305" strokeWidth="1.5" />
-          <rect x="26" y="14" width="12" height="12" fill="#ffffff" />
-          <text x="32" y="24" fontFamily="'Outfit', 'Inter', sans-serif" fontSize="11" fontWeight="900" textAnchor="middle" fill="#f97316">F</text>
-          <rect x="29" y="23" width="6" height="4" rx="1" fill="#f97316" stroke="#3f2305" strokeWidth="0.8" />
+          <path d="M11.5 16 h41 a2.5 2.5 0 0 1 2.5 2.5 v5 a3 3 0 0 1 -3 3 h-40 a3 3 0 0 1 -3 -3 v-5 a2.5 2.5 0 0 1 2.5 -2.5 z" fill="#ddb07a" stroke="#4a2e17" strokeWidth="1.6" strokeLinejoin="round" />
+          <path d="M12 22.5 h40" stroke="#c48f58" strokeWidth="0.7" opacity="0.8" />
+          <rect x="27.5" y="15.2" width="9" height="11.6" fill="#ecd3a6" opacity="0.92" />
+          <path d="M27.5 15.2 v11.6 M36.5 15.2 v11.6" stroke="#c9a76f" strokeWidth="0.5" />
+          <text x="32" y="24.3" transform="rotate(-7 32 21)" fontFamily="'Outfit', 'Inter', sans-serif" fontSize="8.5" fontWeight="900" textAnchor="middle" fill="#2f3e5c" opacity="0.88">F</text>
         </g>
       </g>
     );
