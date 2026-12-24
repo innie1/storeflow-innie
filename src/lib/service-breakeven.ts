@@ -152,8 +152,8 @@ export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthW
   /*
    * Whoever was on the staff that month, each for the days they were there:
    * from the day the shop came into the app or they were added, to their last
-   * day or `upTo`. A ₦50,000 wage is ₦25,000 by the middle of the month, and a
-   * worker who left on the 12th costs the month only to the 12th. Someone
+   * day or `upTo`. A ₦50,000 wage is ₦25,000 by the middle of the month. The
+   * month a worker left costs only what they were paid on leaving. Someone
    * removed the same day they were added (to be added again) never worked.
    */
   const opened = Date.parse(String(store.createdAt || ''));
@@ -163,6 +163,8 @@ export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthW
   const payroll = [...(store.staffMembers || []), ...(store.pastStaff || [])].filter(hasMonthlySalary).reduce((sum, member) => {
     const added = Date.parse(member.addedAt || ''), left = Date.parse(member.leftAt || '');
     if (left < added) return sum;
+    // The month they left is settled by what they were paid on leaving (a Salaries expense), nothing more.
+    if (left >= window.start && left < window.end) return sum;
     const start = Number.isFinite(added) ? Math.max(from, added) : from;
     const end = Number.isFinite(left) ? Math.min(until, left + DAY) : until;
     return sum + Math.max(0, Number(member.monthlySalary) || 0) * Math.max(0, end - start) / monthLength;

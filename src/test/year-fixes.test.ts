@@ -214,10 +214,11 @@ describe('the month the shop came into the app', () => {
 });
 
 describe('a worker who left', () => {
-  it('costs the month only to their last day', () => {
+  it('costs the month they left only what they were paid on leaving', () => {
     const s = base({ storeType: 'laundry', businessType: 'laundry',
       pastStaff: [{ id: 'd', name: 'Destiny', role: 'manager', payType: 'salary_piece', monthlySalary: 31000, leftAt: new Date(2026, 11, 12).toISOString() }] } as any);
-    expect(Math.round(monthlyFixedCosts(s, monthWindow(new Date(2026, 11, 20))))).toBe(12000);
+    expect(Math.round(monthlyFixedCosts(s, monthWindow(new Date(2026, 11, 20))))).toBe(0);
+    expect(Math.round(monthlyFixedCosts(s, monthWindow(new Date(2026, 10, 20))))).toBe(31000);
     expect(monthlyFixedCosts(s, monthWindow(new Date(2027, 0, 20)))).toBe(0);
   });
 });
