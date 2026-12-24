@@ -88,7 +88,9 @@ describe('acting on one notification leaves the others alone', () => {
     const onUpdate = vi.fn();
     render(
       <NotificationDrawer
-        store={store([note('a'), note('b')])}
+        // 'a' a minute newer, so it is listed first on every run: two made in the same
+        // test can land on different milliseconds and swap places.
+        store={store([note('a', { date: new Date(Date.now() + 60_000).toISOString() }), note('b')])}
         onClose={() => {}}
         onUpdate={onUpdate}
         onNavigate={() => {}}
