@@ -126,3 +126,14 @@ describe('the stage button says the real step', () => {
     expect(nextLaundryStage('received')?.id).toBe('washing');
   });
 });
+
+describe('Hand over now, tapped twice', () => {
+  // Dec 24: a card that had not caught up with the cloud was tapped again, and the
+  // same bundle went ready, collected, ready, collected in fifteen seconds.
+  it('hands a bundle over once, hides the button for a moment and offers an undo', () => {
+    expect(workspace).toContain('onClick={() => handOverNow(record)}');
+    expect(workspace).toContain("if (Date.now() - (justHanded[record.key] || 0) < 30_000) return;");
+    expect(workspace).toContain("!(Date.now() - (justHanded[record.key] || 0) < 30_000)");
+    expect(workspace).toContain("changeStage({ ...record, stage: 'collected' }, from)");
+  });
+});
