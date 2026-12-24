@@ -27,7 +27,7 @@ export default function Manager(props: ManagerProps) {
     showPerformanceCalendar, setShowPerformanceCalendar, showNotifications, setShowNotifications,
     chatOpen, setChatOpen, poListOpen, setPoListOpen, ratingsOpen, setRatingsOpen,
     predictionHistoryOpen, setPredictionHistoryOpen, autoFixTarget, setAutoFixTarget, autoFixBusy,
-    greeting, tabBarRef, settings, flowMood, today, handleAutoFixConfirmed, tabs,
+    greeting, tabBarRef, settings, flowMood, handleAutoFixConfirmed, tabs,
   } = s;
 
   if (!settings.enabled) {
@@ -56,7 +56,7 @@ export default function Manager(props: ManagerProps) {
   }
 
   return (
-    <div className="animate-fade-in flow-card-enter-anim space-y-4">
+    <div className="animate-fade-in flow-card-enter-anim space-y-3">
       <style>{`
         @keyframes flow-card-enter {
           from { opacity: 0; transform: translateY(12px); }
@@ -105,28 +105,13 @@ export default function Manager(props: ManagerProps) {
           animation: pulse-once 0.35s ease-out;
         }
       `}</style>
-      {/* Hero */}
-      <div className="relative pt-1">
-        <div className="flex items-start justify-between gap-3">
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="font-display font-bold text-2xl truncate">{store.storeName}</h2>
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-success/15 text-success text-[10px] font-display font-bold">
-                <span className="w-1.5 h-1.5 rounded-full bg-success" />Active
-              </span>
-            </div>
-            <p className="text-xs text-muted-foreground mt-0.5">Today, {today}</p>
-            {/* Flow greeting */}
-            <div className="mt-1.5 inline-flex items-center px-2.5 py-1 rounded-lg bg-primary/5 border border-primary/15 max-w-full">
-              <p className="text-[11px] font-medium text-foreground/90 leading-snug">
-                <Typewriter text={greeting} />
-              </p>
-            </div>
-          </div>
-          <div className="flex-shrink-0 flex flex-col items-center gap-1">
-            <Mascot size={72} mood={flowMood} animate={settings.mascotAnimations !== false} store={store} />
-          </div>
-        </div>
+      {/* Hero: the shop's name, the mascot in the middle, and a short greeting. The date is already at the top of the app. */}
+      <div className="relative flex flex-col items-center text-center gap-1">
+        <h2 className="font-display font-bold text-lg truncate max-w-full">{store.storeName}</h2>
+        <Mascot size={64} mood={flowMood} animate={settings.mascotAnimations !== false} store={store} />
+        <p className="text-[10px] font-medium text-foreground/80 leading-snug max-w-full">
+          <Typewriter text={greeting} />
+        </p>
       </div>
 
       {/* Tab bar */}

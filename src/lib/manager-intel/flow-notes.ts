@@ -10,36 +10,37 @@ import { flowBundles } from './advice';
 // ─── Flow Personality — Greeting ───────────────────────────────────────────────
 export function flowGreeting(store: StoreData): string {
   const hour = new Date().getHours();
-  const name = store.storeName;
   // A laundry does not "sell" and does not "log sales": it records work.
   const isService = isServiceFirstBusiness(store);
   const workNoun = isService ? 'work' : 'sales';
   const series7 = dailySeries(store, 7);
   const rev7 = series7.reduce((s, d) => s + d.revenue, 0);
-  const todaySales = store.sales.filter(s => s.date.startsWith(new Date().toISOString().split('T')[0])).length;
+  // The shop's own day, not London's: the UTC date put the hour after midnight on yesterday.
+  const todaySales = store.sales.filter(s => new Date(s.date).toDateString() === new Date().toDateString()).length;
 
   const greetings: Record<string, string[]> = {
     morning: [
-      `Good morning! Let's make today great for ${name}.`,
-      isService ? `Morning! ${name} is open — let's get to work.` : `Morning! Your store is ready — let's sell.`,
-      `Rise and shine! It's a new day to grow ${name}.`,
+      `Good morning! Let's make today great.`,
+      isService ? `Morning! The shop is open — let's get to work.` : `Morning! Your store is ready — let's sell.`,
+      `Rise and shine! It's a new day to grow.`,
     ],
     afternoon: [
-      `Good afternoon. How's ${name} doing today?`,
+      `Good afternoon. How's the day going?`,
       `Afternoon check-in — keep the momentum going!`,
       todaySales > 0 ? `Nice work — ${todaySales} ${isService ? 'job' : 'sale'}${todaySales > 1 ? 's' : ''} so far today. Keep it up!` : `Afternoon! No ${workNoun} logged yet — let's change that.`,
     ],
     evening: [
-      rev7 > 0 ? `Evening! Your store made ₦${rev7.toLocaleString()} this week.` : `Evening! Record your ${workNoun} so I can help you track progress.`,
+      rev7 > 0 ? `Evening! ₦${rev7.toLocaleString()} came in over the last 7 days.` : `Evening! Record your ${workNoun} so I can help you track progress.`,
       `Good evening. Let's review how the day went.`,
     ],
     night: [
-      `Night shift? I'm here. ${name} is in good hands.`,
+      `Night shift? I'm here. The shop is in good hands.`,
       `Late night. Make sure everything is tallied for today.`,
     ],
   };
 
-  const period = hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : hour < 21 ? 'evening' : 'night';
+  // Midnight to 5 AM is night, not morning.
+  const period = hour < 5 ? 'night' : hour < 12 ? 'morning' : hour < 17 ? 'afternoon' : hour < 21 ? 'evening' : 'night';
   const pool = greetings[period];
   return pool[Math.floor(Math.random() * pool.length)];
 }

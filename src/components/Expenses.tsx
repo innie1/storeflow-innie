@@ -15,6 +15,9 @@ import { Banknote, ChevronDown, Droplets, Home, Lightbulb, Package, Receipt, Ref
 import ScrollLock from '@/components/ScrollLock';
 import { takeExpenseFormRequest } from '@/lib/expense-shortcut';
 import { categoryFromName, COMMON_EXPENSE_NAMES } from '@/lib/expense-names';
+
+/** The bills offered under Utilities; anything else can be typed by its own name. */
+const UTILITY_NAMES = ['Light bill', 'Water', 'Internet', 'Generator fuel'];
 import DateField from '@/components/DateField';
 import LaundryExpenseFields from '@/components/LaundryExpenseFields';
 import MeterNumber from '@/components/MeterNumber';
@@ -566,7 +569,9 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
                 <div><CategoryIcon category={e.category} className="w-6 h-6 text-muted-foreground" /></div>
                 <div className="flex-1 min-w-0 text-left">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-display font-semibold text-sm">{e.category}</span>
+                    {/* What was bought by its own name, with its group as a tag: "Light bill · Utilities". */}
+                    <span className="font-display font-semibold text-sm truncate">{e.note && e.source !== 'restock' ? e.note : e.category}</span>
+                    {e.note && e.source !== 'restock' && <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-surface-2 text-muted-foreground border border-border">{e.category}</span>}
                     {e.source === 'restock' && (
                       <span className="text-[9px] uppercase px-1.5 py-0.5 rounded bg-success/10 text-success border border-success/20">Auto</span>
                     )}
@@ -574,7 +579,7 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
                   <p className="text-[11px] text-muted-foreground">
                     {new Date(e.date).toLocaleDateString()} {new Date(e.date).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                   </p>
-                  {e.note && <p className="text-xs text-muted-foreground truncate mt-0.5">{e.note}</p>}
+                  {e.note && e.source === 'restock' && <p className="text-xs text-muted-foreground truncate mt-0.5">{e.note}</p>}
                   {(recordedByLine(e) || (e.paidFrom && e.paidFrom !== 'cash')) && (
                     <p className="text-[10px] text-muted-foreground mt-0.5">
                       {recordedByLine(e) && <>Recorded by {recordedByLine(e)}</>}
@@ -657,6 +662,17 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
                 <label className="text-[10px] text-muted-foreground uppercase">Category</label>
                 {!categoryChosen && categoryFromName(note) === category && (
                   <p className="text-[10px] text-muted-foreground mb-1">Filed as {category} from the name. Tap another to change it.</p>
+                )}
+                {/* Utilities is a group: each bill is bought by its own name and counted under it. */}
+                {category === 'Utilities' && (
+                  <div className="flex flex-wrap gap-1.5 mb-1.5">
+                    {UTILITY_NAMES.map(name => (
+                      <button key={name} type="button" onClick={() => setNote(name)}
+                        className={`px-2 py-1 rounded-full text-[11px] border ${note === name ? 'bg-primary text-primary-foreground border-primary' : 'bg-surface-2 text-foreground border-border'}`}>
+                        {name}
+                      </button>
+                    ))}
+                  </div>
                 )}
                 {laundry ? (
                   <select aria-label="Expense category" className={inputClass} value={category} onChange={event => { setCategory(event.target.value as ExpenseCategory); setCategoryChosen(true); }}>

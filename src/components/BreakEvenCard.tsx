@@ -46,7 +46,9 @@ export default function BreakEvenCard({ store, canSeeMoney }: Props) {
     return pieceCostSentence(store, estimate, state.steady ? `all of ${lastMonthName(now)}` : 'this month so far');
   }, [store, laundryVersion, state.steady]);
   // Soap, light, fuel, anything bought more than once: every buy, and how far it went.
-  const supplies = useMemo(() => supplyHistories(store), [store, laundryVersion]);
+  // The two bought most often stay in view; the rest wait behind More, so the card stays short.
+  const supplies = useMemo(() => [...supplyHistories(store)].sort((a, b) => b.lots.length - a.lots.length), [store, laundryVersion]);
+  const [allSupplies, setAllSupplies] = useState(false);
 
   /*
    * Lit, briefly, when the ring on the home screen sent somebody here.
@@ -181,7 +183,7 @@ export default function BreakEvenCard({ store, canSeeMoney }: Props) {
         or much further - than usual can be asked about. Each new buy closes
         the one before it and gives it its figure.
       */}
-      {supplies.map(supply => (
+      {(allSupplies ? supplies : supplies.slice(0, 2)).map(supply => (
         <details key={`${supply.kind}-${supply.key}`} className="mt-1.5" data-supply-history={supply.key}>
           <summary className="text-[10px] font-bold text-primary cursor-pointer">
             Each {supply.kind === 'bill' ? '' : 'lot of '}{supply.label}{supply.kind === 'bill' ? ' paid' : ''}
@@ -217,6 +219,11 @@ export default function BreakEvenCard({ store, canSeeMoney }: Props) {
           </ul>
         </details>
       ))}
+      {supplies.length > 2 && (
+        <button type="button" onClick={() => setAllSupplies(all => !all)} className="mt-1.5 text-[10px] font-bold text-primary">
+          {allSupplies ? 'Less' : `More (${supplies.length - 2})`}
+        </button>
+      )}
     </div>
   );
 }
