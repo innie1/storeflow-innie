@@ -43,10 +43,22 @@ export const LAUNDRY_SETTLED_STAGES: LaundryWorkflowStage[] = ['ready', 'collect
  * tap instead of opening the full stage dropdown. Returns null once a bundle
  * has been collected, which is the end of the workflow.
  */
-export function nextLaundryStage(stage: LaundryWorkflowStage): { id: LaundryWorkflowStage; label: string } | null {
+export function nextLaundryStage(stage: LaundryWorkflowStage, washes = true): { id: LaundryWorkflowStage; label: string } | null {
   const index = LAUNDRY_WORKFLOW_STAGES.findIndex(item => item.id === stage);
   if (index < 0 || index >= LAUNDRY_WORKFLOW_STAGES.length - 1) return null;
-  return LAUNDRY_WORKFLOW_STAGES[index + 1];
+  const next = LAUNDRY_WORKFLOW_STAGES[index + 1];
+  // A job that is only ironed goes from Received straight to Ironing: nothing is washed or dried.
+  if (!washes && (next.id === 'washing' || next.id === 'drying')) return LAUNDRY_WORKFLOW_STAGES.find(item => item.id === 'ironing') || next;
+  return next;
+}
+
+/** What the stage button says: the step just finished, or the one starting. */
+export function stageButtonLabel(from: LaundryWorkflowStage, to: LaundryWorkflowStage): string {
+  if (to === 'washing') return 'Start washing';
+  if (to === 'drying') return 'Mark as washed';
+  if (to === 'ironing') return from === 'received' ? 'Start ironing' : from === 'drying' ? 'Mark as dried' : 'Mark as washed';
+  if (to === 'folding') return 'Mark as ironed';
+  return 'Mark as ready';
 }
 
 /** Somebody other than the customer who may collect a bundle. */

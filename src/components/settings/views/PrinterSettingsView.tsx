@@ -95,14 +95,14 @@ export default function PrinterSettingsView({ s }: { s: SettingsState }) {
         )}
 
         <div className="p-4 rounded-xl bg-card border border-border space-y-3">
-          <h3 className="font-display font-bold text-sm">Receipt Terms</h3>
+          <h3 className="font-display font-bold text-sm">Shop policy</h3>
           <textarea
-            aria-label="Receipt terms"
-            rows={3}
-            maxLength={240}
+            aria-label="Shop policy"
+            rows={5}
+            maxLength={480}
             value={settings.receiptTerms || ''}
             disabled={!isOwner}
-            onChange={e => save({ receiptTerms: e.target.value.split('\n').slice(0, 3).join('\n') })}
+            onChange={e => save({ receiptTerms: e.target.value.split('\n').slice(0, 6).join('\n') })}
             placeholder="e.g. Items not collected in 30 days may be given away."
             className="w-full p-2.5 rounded-lg bg-surface-2 border border-border text-foreground text-sm focus:outline-none focus:border-primary disabled:opacity-60"
           />
@@ -110,7 +110,7 @@ export default function PrinterSettingsView({ s }: { s: SettingsState }) {
             <input type="checkbox" checked={!!settings.showReceiptTerms} disabled={!isOwner} onChange={e => save({ showReceiptTerms: e.target.checked })} />
             Show on receipt
           </label>
-          <p className="text-[11px] text-muted-foreground leading-normal">Up to 3 short lines, printed at the bottom of every receipt.{isOwner ? '' : ' Only the owner can change these.'}</p>
+          <p className="text-[11px] text-muted-foreground leading-normal">Your shop's own rules, up to 6 short lines. Printed at the bottom of every receipt and shown on the customer's collection ticket.{isOwner ? '' : ' Only the owner can change these.'}</p>
         </div>
 
         <div className="p-4 rounded-xl bg-card border border-border space-y-3">

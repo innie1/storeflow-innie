@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { LAUNDRY_SETTLED_STAGES, LAUNDRY_WORKFLOW_STAGES, nextLaundryStage } from '@/lib/laundry-offline';
+import { LAUNDRY_SETTLED_STAGES, LAUNDRY_WORKFLOW_STAGES, nextLaundryStage, stageButtonLabel } from '@/lib/laundry-offline';
 import { readSource } from './helpers/source';
 
 /**
@@ -93,7 +93,7 @@ describe('an attendant can reach Ready in one tap', () => {
   });
 
   it('keeps the step-by-step button for shops that track each stage', () => {
-    expect(workspace).toContain('`Mark ${next.label}`');
+    expect(workspace).toContain("stageButtonLabel(record.stage, next.id)");
   });
 });
 
@@ -115,5 +115,14 @@ describe('the busiest work is at the top', () => {
     const rank = workspace.slice(workspace.indexOf('function urgencyRank'), workspace.indexOf('export default function LaundryWorkspace'));
     expect(rank).toContain('if (record.overdue) return 0;');
     expect(rank).toContain("if (record.stage === 'collected') return 3;");
+  });
+});
+
+describe('the stage button says the real step', () => {
+  it('an ironing-only job goes from Received to ironing, never washing', () => {
+    expect(nextLaundryStage('received', false)?.id).toBe('ironing');
+    expect(stageButtonLabel('received', 'ironing')).toBe('Start ironing');
+    expect(stageButtonLabel('ironing', 'folding')).toBe('Mark as ironed');
+    expect(nextLaundryStage('received')?.id).toBe('washing');
   });
 });
