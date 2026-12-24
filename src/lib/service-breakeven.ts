@@ -22,7 +22,6 @@ import { receivedBetween } from '@/lib/money-figures';
 import { estimateUnitCost, isVariableCost } from '@/lib/cost-estimator';
 import { isStockPurchase } from '@/lib/store-data';
 import { hasMonthlySalary } from '@/lib/piece-work';
-import { workedDuring } from '@/lib/payday';
 import { monthlyRent } from '@/lib/rent';
 
 const DAY = 86400000;
@@ -150,12 +149,24 @@ export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthW
    * Only what has not already been paid: a Salaries expense recorded this
    * month is in `spent` above, and counting both would double the wage bill.
    */
-  // Whoever was on the staff that month, not today's list: a closed month keeps its own wages.
-  const payroll = [...(store.staffMembers || []), ...(store.pastStaff || [])]
-    .filter(member => hasMonthlySalary(member) && workedDuring(member, window.start, window.end)).reduce(
-    (sum, member) => sum + Math.max(0, Number(member.monthlySalary) || 0),
-    0,
-  );
+  /*
+   * Whoever was on the staff that month, each for the days they were there:
+   * from the day the shop came into the app or they were added, to their last
+   * day or `upTo`. A ₦50,000 wage is ₦25,000 by the middle of the month, and a
+   * worker who left on the 12th costs the month only to the 12th. Someone
+   * removed the same day they were added (to be added again) never worked.
+   */
+  const opened = Date.parse(String(store.createdAt || ''));
+  const from = Number.isFinite(opened) ? Math.max(window.start, opened) : window.start;
+  const until = upTo === undefined ? window.end : Math.min(upTo, window.end);
+  const monthLength = window.end - window.start;
+  const payroll = [...(store.staffMembers || []), ...(store.pastStaff || [])].filter(hasMonthlySalary).reduce((sum, member) => {
+    const added = Date.parse(member.addedAt || ''), left = Date.parse(member.leftAt || '');
+    if (left < added) return sum;
+    const start = Number.isFinite(added) ? Math.max(from, added) : from;
+    const end = Number.isFinite(left) ? Math.min(until, left + DAY) : until;
+    return sum + Math.max(0, Number(member.monthlySalary) || 0) * Math.max(0, end - start) / monthLength;
+  }, 0);
   /*
    * A salary belongs to the month it pays for. October's wage handed over on
    * the 1st of November was counted as November's, so November's own wage then
@@ -174,9 +185,8 @@ export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthW
    * wage actually paid settles it - the larger of the two counts, never both.
    * Without `upTo` (the target) the whole month's wage is owed.
    */
-  const share = upTo === undefined ? 1 : Math.min(1, Math.max(0, (upTo - window.start) / (window.end - window.start)));
   // What the wages come to: the settings, or more if more was paid.
-  const wages = Math.max(payroll * share, salariesPaid);
+  const wages = Math.max(payroll, salariesPaid);
 
   /*
    * Rent from the shop's own profile.
@@ -208,14 +218,8 @@ export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthW
    * Only from the day the shop came into the app. A month before that owes no
    * rent or wages here, and the first month carries only its days from then on.
    */
-  const opened = Date.parse(String(store.createdAt || ''));
   if (opened >= window.end) return Math.max(0, spent + salariesPaid);
-  if (opened > window.start) {
-    const part = (window.end - opened) / (window.end - window.start);
-    const sinceOpen = upTo === undefined ? part : Math.max(0, (upTo - opened) / (window.end - window.start));
-    return Math.max(0, spent + upcoming + Math.max(payroll * Math.min(sinceOpen, part), salariesPaid) + profileRent * part);
-  }
-  return Math.max(0, spent + upcoming + wages + profileRent);
+  return Math.max(0, spent + upcoming + wages + profileRent * (window.end - from) / monthLength);
 }
 
 function monthOf(time: number): string {

@@ -191,7 +191,8 @@ describe('someone removed and added again the same day', () => {
       staffMembers: [{ id: 'p2', name: 'Profit', role: 'manager', payType: 'monthly', monthlySalary: 10000, addedAt: new Date(2026, 11, 14, 9, 27).toISOString() }],
       pastStaff: [{ id: 'p1', name: 'Profit', role: 'manager', payType: 'monthly', monthlySalary: 10000, addedAt: new Date(2026, 11, 14, 9, 26).toISOString(), leftAt: new Date(2026, 11, 14).toISOString() }],
     } as any);
-    expect(monthlyFixedCosts(s, monthWindow(dec))).toBe(10000);
+    // Once, from Dec 14: about 18 of 31 days of ₦10,000.
+    expect(Math.round(monthlyFixedCosts(s, monthWindow(dec)) / 100)).toBe(Math.round(10000 * (Date.UTC(2027, 0, 1) - Date.UTC(2026, 11, 14, 9, 27)) / (31 * 86400000) / 100));
   });
 });
 
@@ -209,5 +210,14 @@ describe('the month the shop came into the app', () => {
     const s = base({ storeType: 'laundry', businessType: 'laundry', createdAt: new Date(2026, 9, 12).toISOString(),
       profile: { rent: { isRented: true, amount: 300000 } }, staffMembers: [{ id: 'd', name: 'Destiny', role: 'manager', payType: 'salary_piece', monthlySalary: 50000 }] } as any);
     expect(Math.round(monthlyFixedCosts(s, monthWindow(new Date(2026, 9, 15))))).toBe(Math.round(75000 * 20 / 31));
+  });
+});
+
+describe('a worker who left', () => {
+  it('costs the month only to their last day', () => {
+    const s = base({ storeType: 'laundry', businessType: 'laundry',
+      pastStaff: [{ id: 'd', name: 'Destiny', role: 'manager', payType: 'salary_piece', monthlySalary: 31000, leftAt: new Date(2026, 11, 12).toISOString() }] } as any);
+    expect(Math.round(monthlyFixedCosts(s, monthWindow(new Date(2026, 11, 20))))).toBe(12000);
+    expect(monthlyFixedCosts(s, monthWindow(new Date(2027, 0, 20)))).toBe(0);
   });
 });

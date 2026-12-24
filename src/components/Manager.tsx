@@ -105,9 +105,8 @@ export default function Manager(props: ManagerProps) {
           animation: pulse-once 0.35s ease-out;
         }
       `}</style>
-      {/* Hero: the shop's name, the mascot in the middle, and a short greeting. The date is already at the top of the app. */}
+      {/* Hero: the mascot in the middle and a short greeting. The shop's name and the date are already at the top of the app. */}
       <div className="relative flex flex-col items-center text-center gap-1">
-        <h2 className="font-display font-bold text-lg truncate max-w-full">{store.storeName}</h2>
         <Mascot size={64} mood={flowMood} animate={settings.mascotAnimations !== false} store={store} />
         <p className="text-[10px] font-medium text-foreground/80 leading-snug max-w-full">
           <Typewriter text={greeting} />
