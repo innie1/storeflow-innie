@@ -25,6 +25,7 @@ import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { type LocalLaundryRecord } from '@/lib/laundry-offline';
 import { getOperatingExpenses } from '@/lib/store-data';
 import { approvedLabourBetween, PIECE_WORK_CATEGORY } from '@/lib/piece-work';
+import { wagesEarnedBetween } from '@/lib/payday';
 import { laundryBalance } from '@/lib/laundry-money';
 import { monthlyRent } from '@/lib/rent';
 
@@ -198,18 +199,24 @@ export function bundleCount(store: Pick<StoreData, 'accessCode'>): number {
  * and counting both would charge the shop twice for the same shirts. The cost
  * estimator follows the same rule, so the two can never disagree.
  */
-export function runningCostsBetween(store: Pick<StoreData, 'expenses' | 'pieceWork' | 'profile'>, from: number, to: number): number {
+export function runningCostsBetween(store: Pick<StoreData, 'expenses' | 'pieceWork' | 'profile' | 'staffMembers' | 'pastStaff'>, from: number, to: number): number {
   // Rent set in the profile counts as its share of these days, the way the month's
   // report counts it, so the week a yearly rent is paid is not read as a crisis.
   const rentShare = monthlyRent(store.profile?.rent);
-  const expenses = getOperatingExpenses(store)
+  // Whole days, so the figure holds still all day instead of creeping up with the
+  // clock (the health card restarted its count each time).
+  const days = Math.ceil((to - from) / 86_400_000);
+  const inWindow = getOperatingExpenses(store)
     .filter(expense => expense.category !== PIECE_WORK_CATEGORY)
     .filter(expense => !(rentShare > 0 && expense.category === 'Rent'))
-    .filter(expense => inside(timeOf(expense.date), from, to))
-    .reduce((sum, expense) => sum + (Number(expense.amount) || 0), 0);
-  // By whole days and whole naira, so the figure holds still all day instead of
-  // creeping up with the clock (the health card restarted its count each time).
-  const rent = Math.round(rentShare * Math.ceil((to - from) / 86_400_000) * 86_400_000 / RENT_MONTH);
+    .filter(expense => inside(timeOf(expense.date), from, to));
+  const sum = (list: typeof inWindow) => list.reduce((total, expense) => total + (Number(expense.amount) || 0), 0);
+  // Set monthly pay counted by the day, the way the month's target counts it; a wage
+  // paid in these days settles it, the larger of the two, never both.
+  const salaries = sum(inWindow.filter(expense => expense.category === 'Salaries'));
+  const wages = Math.max(salaries, Math.round(wagesEarnedBetween(store, from, from + days * 86_400_000, RENT_MONTH, { start: from, end: to })));
+  const expenses = sum(inWindow.filter(expense => expense.category !== 'Salaries')) + wages;
+  const rent = Math.round(rentShare * days * 86_400_000 / RENT_MONTH);
   return expenses + rent + approvedLabourBetween(store, from, to);
 }
 

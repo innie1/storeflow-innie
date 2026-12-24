@@ -329,7 +329,7 @@ export default function BusinessAnalytics({ store, onBack }: { store: StoreData;
       period: 'Ready for pickup now',
       openLabel: pickup.list.some(b => b.balanceUnknown)
         ? (pickup.toPay ? money(pickup.toPay) + ' + unknown owed' : 'balance unknown')
-        : money(pickup.toPay) + ' owed',
+        : money(pickup.toPay) + ' to pay on ready clothes',
       onOpen: () => setShowPickup(true),
     } : {
       label: 'Waiting to be collected',

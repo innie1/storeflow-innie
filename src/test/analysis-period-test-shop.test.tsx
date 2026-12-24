@@ -114,7 +114,7 @@ it('says what waits for pickup on one short row, and fills the row of a last box
   store.pendingPayments=[{id:'laundry-a',balance:600,paid:400} as any];
   render(<BusinessAnalytics store={store}/>);
   const waiting=screen.getByRole('button',{name:/Waiting to be collected/});
-  expect(waiting.textContent).toBe('Waiting to be collectedReady for pickup now · ₦600 owed3 pieces');
+  expect(waiting.textContent).toBe('Waiting to be collectedReady for pickup now · ₦600 to pay on ready clothes3 pieces');
   const boxes=[...waiting.parentElement!.children];
   const narrow=boxes.filter(box => box !== waiting);
   expect(narrow.length % 2).toBe(1);

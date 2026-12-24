@@ -20,7 +20,7 @@ import { LONG_WAIT_DAYS } from '@/lib/uncollected';
  * filtered.
  */
 
-const EMPTY_BOARD: DayBoard = { dueToday: 0, late: 0, ready: 0, longestReadyDays: 0, owed: 0, owedCount: 0, waitingCount: 0, waitingValue: 0, waitingUnpaid: 0, waitingUnpaidCount: 0, empty: true };
+const EMPTY_BOARD: DayBoard = { dueToday: 0, late: 0, ready: 0, longestReadyDays: 0, owed: 0, owedCount: 0, waitingCount: 0, waitingValue: 0, waitingUnpaid: 0, waitingUnpaidCount: 0, readyUnpaid: 0, empty: true };
 
 /**
  * The day's figures, worked out once for the whole home screen.
@@ -150,7 +150,8 @@ export function LaundryMoneyLines({ board, onNavigate }: { board: DayBoard; onNa
       key: 'on-collection',
       dot: 'bg-primary',
       title: `₦${board.waitingUnpaid.toLocaleString()} to pay on collection`,
-      note: `${board.waitingUnpaidCount} ${board.waitingUnpaidCount === 1 ? 'bundle' : 'bundles'} still with you`,
+      // The ready part is the figure Analysis shows, so the two screens can be read together.
+      note: `${board.waitingUnpaidCount} ${board.waitingUnpaidCount === 1 ? 'bundle' : 'bundles'} still with you${board.readyUnpaid > 0 && board.readyUnpaid < board.waitingUnpaid ? `, ₦${board.readyUnpaid.toLocaleString()} of it on ready clothes` : ''}`,
       action: 'Open',
       filter: 'active',
     });

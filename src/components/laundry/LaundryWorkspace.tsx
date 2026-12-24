@@ -40,6 +40,7 @@ import SheetHandle from '@/components/SheetHandle';
 import BundlePhotos from '@/components/laundry/BundlePhotos';
 import ClaimTicket from '@/components/laundry/ClaimTicket';
 import ChangeServiceSheet from '@/components/laundry/ChangeServiceSheet';
+import TakeBackSheet from '@/components/laundry/TakeBackSheet';
 import ChangeCustomerSheet from '@/components/laundry/ChangeCustomerSheet';
 import { GUIDE_STEP_SIGNAL, guideStepOnScreen } from '@/lib/guide-activity';
 import LaundryRuns from '@/components/laundry/LaundryRuns';
@@ -204,6 +205,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
   const [ticket, setTicket] = useState<DecoratedRecord | null>(null);
   /** The bundle being moved to another service. */
   const [serviceChange, setServiceChange] = useState<DecoratedRecord | null>(null);
+  const [takeBack, setTakeBack] = useState<DecoratedRecord | null>(null);
   /** A bundle taken in under the wrong name, being moved to the right customer. */
   const [customerChange, setCustomerChange] = useState<DecoratedRecord | null>(null);
   /** The card's small menus: Change (service or customer) and More (stage). */
@@ -669,6 +671,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
       {serviceChange && (
         <ChangeServiceSheet store={store} record={serviceChange} onUpdate={onUpdate} onClose={() => setServiceChange(null)} />
       )}
+      {takeBack && <TakeBackSheet store={store} record={takeBack} onUpdate={onUpdate} onClose={() => setTakeBack(null)} />}
       {customerChange && (
         <ChangeCustomerSheet store={store} record={customerChange} onUpdate={onUpdate} onClose={() => setCustomerChange(null)} />
       )}
@@ -696,6 +699,12 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                   {record.stage !== 'collected' && (
                     <button type="button" onClick={() => { close(); setServiceChange(record); }} className={row}>
                       <Shirt className="w-4 h-4 text-primary" /> Change service
+                    </button>
+                  )}
+                  {/* Came back for the clothes before the work was done: refund, hand back, keep the record. */}
+                  {record.stage !== 'collected' && (
+                    <button type="button" onClick={() => { close(); setTakeBack(record); }} className={row}>
+                      <Undo2 className="w-4 h-4 text-primary" /> Customer took it back
                     </button>
                   )}
                   {/* Taken in under the wrong name: moved to the right

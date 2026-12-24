@@ -84,6 +84,27 @@ export function workedDuring(member: Pick<StaffMember, 'addedAt' | 'leftAt'>, st
   return !(added >= end) && !(left < start) && !(left < added);
 }
 
+/**
+ * Set monthly wages earned in [from, to): each person for the days they were on
+ * the staff, so a ₦50,000 wage is ₦25,000 by the middle of the month. The month a
+ * worker leaves (`leavingMonth`) costs only what they were paid on leaving, so they
+ * are left out of it. One sum for the month's target and the Store Health card.
+ */
+export function wagesEarnedBetween(
+  store: Pick<StoreData, 'staffMembers' | 'pastStaff'>,
+  from: number, to: number, monthLength: number,
+  leavingMonth: { start: number; end: number } = { start: from, end: to },
+): number {
+  return [...(store.staffMembers || []), ...(store.pastStaff || [])].filter(hasMonthlySalary).reduce((sum, member) => {
+    const added = Date.parse(member.addedAt || ''), left = Date.parse(member.leftAt || '');
+    if (left < added) return sum;
+    if (left >= leavingMonth.start && left < leavingMonth.end) return sum;
+    const start = Number.isFinite(added) ? Math.max(from, added) : from;
+    const end = Number.isFinite(left) ? Math.min(to, left + DAY) : to;
+    return sum + Math.max(0, Number(member.monthlySalary) || 0) * Math.max(0, end - start) / monthLength;
+  }, 0);
+}
+
 export function isSalaried(member: StaffMember): boolean {
   return hasMonthlySalary(member) && Number(member.monthlySalary) > 0 && member.role !== 'owner';
 }

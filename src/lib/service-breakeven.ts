@@ -21,7 +21,7 @@ import { shopLaundryRecords } from '@/lib/shop-laundry';
 import { receivedBetween } from '@/lib/money-figures';
 import { estimateUnitCost, isVariableCost } from '@/lib/cost-estimator';
 import { isStockPurchase } from '@/lib/store-data';
-import { hasMonthlySalary } from '@/lib/piece-work';
+import { wagesEarnedBetween } from '@/lib/payday';
 import { monthlyRent } from '@/lib/rent';
 
 const DAY = 86400000;
@@ -160,15 +160,7 @@ export function monthlyFixedCosts(store: StoreData, window: MonthWindow = monthW
   const from = Number.isFinite(opened) ? Math.max(window.start, opened) : window.start;
   const until = upTo === undefined ? window.end : Math.min(upTo, window.end);
   const monthLength = window.end - window.start;
-  const payroll = [...(store.staffMembers || []), ...(store.pastStaff || [])].filter(hasMonthlySalary).reduce((sum, member) => {
-    const added = Date.parse(member.addedAt || ''), left = Date.parse(member.leftAt || '');
-    if (left < added) return sum;
-    // The month they left is settled by what they were paid on leaving (a Salaries expense), nothing more.
-    if (left >= window.start && left < window.end) return sum;
-    const start = Number.isFinite(added) ? Math.max(from, added) : from;
-    const end = Number.isFinite(left) ? Math.min(until, left + DAY) : until;
-    return sum + Math.max(0, Number(member.monthlySalary) || 0) * Math.max(0, end - start) / monthLength;
-  }, 0);
+  const payroll = wagesEarnedBetween(store, from, until, monthLength, window);
   /*
    * A salary belongs to the month it pays for. October's wage handed over on
    * the 1st of November was counted as November's, so November's own wage then

@@ -536,3 +536,48 @@ export function checkSplit(due: number, paidNow: number, cash: number): { transf
   if (transfer > safeDue) return { transfer, error: `Transfer can't be more than ₦${safeDue.toLocaleString()}. Change is given from cash.` };
   return { transfer, error: null };
 }
+
+/**
+ * The customer took the clothes back before the work was done.
+ *
+ * The bundle is priced at what the shop keeps for work already done (often
+ * nothing), so nothing is left to collect, and anything paid over that goes
+ * back to the customer today as a refund line in the takings, out of the cash
+ * or the bank. The earlier payments stay as they were: the record is kept.
+ */
+export function takeBackLaundry(
+  store: StoreData,
+  input: { clientRef: string; tagCode: string; serviceName: string; keep: number; refundFrom: 'cash' | 'bank'; by?: { id?: string; name?: string; role?: string } },
+): StoreData {
+  const id = `laundry-${input.clientRef}`;
+  const keep = money(Math.max(0, input.keep));
+  const entry = (store.pendingPayments || []).find(item => item.id === id);
+  const paid = entry ? money(entry.paid) : 0;
+  const refund = money(Math.max(0, paid - keep));
+  let next = repriceLaundryDebt(store, input.clientRef, keep);
+  if (refund > 0) {
+    const at = new Date().toISOString();
+    const sale: Sale = {
+      id: `laundry-${input.clientRef}-takeback-${at}`,
+      productId: '',
+      productName: `${input.serviceName} · ${input.tagCode} (Taken back)`,
+      quantity: -1, unitPrice: refund, total: -refund, profit: -refund, date: at,
+      returnReason: 'Customer took it back',
+      paymentMethod: input.refundFrom === 'bank' ? 'transfer' : 'cash',
+      paymentAllocation: input.refundFrom === 'bank' ? { cash: 0, bank: -refund } : { cash: -refund, bank: 0 },
+      channel: 'in_store',
+      ...attribution(input.by || {}),
+    };
+    next = {
+      ...next,
+      sales: [...(next.sales || []), sale],
+      pendingPayments: (next.pendingPayments || []).map(item => item.id === id ? {
+        ...item, paid: keep, balance: 0, status: 'paid',
+        events: [...(item.events || []), { date: at, amount: -refund, note: `${input.tagCode} refund, customer took it back` }],
+      } as PendingPayment : item),
+    };
+  }
+  const who = input.by?.name || 'Owner';
+  return recordActivityLog(next, who, input.by?.role || 'owner',
+    `${input.tagCode} taken back by the customer${refund > 0 ? ` · ₦${refund.toLocaleString()} given back` : ''}${keep > 0 ? ` · ₦${keep.toLocaleString()} kept for work done` : ''}`);
+}

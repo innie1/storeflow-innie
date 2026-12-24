@@ -42,6 +42,8 @@ export interface DayBoard {
   waitingUnpaid: number;
   /** How many bundles still in the shop carry a balance. */
   waitingUnpaidCount: number;
+  /** The part of waitingUnpaid on bundles already on the Ready shelf, the figure Analysis shows. */
+  readyUnpaid: number;
   /** Nothing to show. A shop with no records should not see four zeros. */
   empty: boolean;
 }
@@ -69,6 +71,7 @@ export function laundryDayBoard(records: DecoratedRecord[], now: number = Date.n
   let waitingValue = 0;
   let waitingUnpaid = 0;
   let waitingUnpaidCount = 0;
+  let readyUnpaid = 0;
 
   for (const record of records) {
     /*
@@ -85,6 +88,7 @@ export function laundryDayBoard(records: DecoratedRecord[], now: number = Date.n
 
     if (record.stage === 'ready') {
       ready += 1;
+      readyUnpaid += Math.max(0, Number(record.balance) || 0);
       const since = readySince({ steps: record.steps, stageUpdatedAt: record.order?.updated_at, createdAt: record.createdAt });
       if (since > 0) longestReadyDays = Math.max(longestReadyDays, daysBetween(since, now));
     }
@@ -126,6 +130,7 @@ export function laundryDayBoard(records: DecoratedRecord[], now: number = Date.n
     waitingValue: Math.round(waitingValue),
     waitingUnpaid: Math.round(waitingUnpaid),
     waitingUnpaidCount,
+    readyUnpaid: Math.round(readyUnpaid),
     empty: records.length === 0,
   };
 }
