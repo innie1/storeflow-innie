@@ -1,3 +1,4 @@
+import { forecastDay } from '@/lib/forecast-calendar';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { PendingPayment, StoreData } from '@/types/store';
 import { createLocalLaundryRecord } from '@/lib/laundry-offline';
@@ -96,8 +97,10 @@ describe('who has really owed money', () => {
 });
 
 describe('how right the forecast has been', () => {
+  // Midday on each of the last days by the shop's own (Lagos) day, which the forecast counts
+  // in: by the runner's clock, a run near midnight put one sale in the wrong week.
   const steady = (days: number, amount = 5_000) =>
-    Array.from({ length: days }, (_, i) => ({ id: `s${i}`, date: ago(i + 1, 12), total: amount, profit: amount, productId: 'x', quantity: 1 }));
+    Array.from({ length: days }, (_, i) => ({ id: `s${i}`, date: new Date(forecastDay(Date.now()) - (i + 1) * DAY + 12 * 3_600_000).toISOString(), total: amount, profit: amount, productId: 'x', quantity: 1 }));
 
   it('is worked out from what really came in, not asked', () => {
     const record = forecastTrackRecord(laundry({ sales: steady(60) as any }), 7);
