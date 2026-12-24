@@ -104,7 +104,8 @@ describe('the screens actually ask', () => {
     const history = readSource('src/components/SalesHistory.tsx');
     expect(history).toContain('const mayDelete = canDelete(currentUser)');
     expect(history).toContain('const maySeeMoney = canSeeMoney(currentUser)');
-    expect(history).toContain('{mayDelete && (entry.type');
+    // The delete control lives in the entry sheet now, given only to someone who may delete.
+    expect(history).toContain('correction={mayDelete ? {');
   });
 
   it('an attendant cannot reach the money ledger at all', () => {
