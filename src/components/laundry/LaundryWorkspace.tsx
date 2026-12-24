@@ -160,6 +160,9 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
   }, [store.accessCode]);
   const [localRecords, setLocalRecords] = useState(() => getLocalLaundryRecords(store.accessCode));
   const [stageBusy, setStageBusy] = useState<string | null>(null);
+  // Bundles handed over with one tap a moment ago: the card can lag behind the
+  // cloud for a few seconds, and a second tap then handed the same bundle over again.
+  const [justHanded, setJustHanded] = useState<Record<string, number>>({});
   const stageSaving = useRef(false);
   const [packingChoices, setPackingChoices] = useState<Record<string, { supplyId: string; quantity: number }>>({});
   const [packingEdit, setPackingEdit] = useState<{ key: string; supplyId: string; quantity: string } | null>(null);
@@ -584,6 +587,24 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
       if (stage === 'collected') handedTo.current = null;
     }
   }, [defaultPacking, packingChoices, store.accessCode]);
+
+  /*
+   * One tap at the counter, once. A tap that came by mistake (it sits beside the
+   * stage button) can be taken back from the note for a few seconds.
+   */
+  const handOverNow = async (record: DecoratedRecord) => {
+    if (Date.now() - (justHanded[record.key] || 0) < 30_000) return;
+    const from = record.stage;
+    setJustHanded(map => ({ ...map, [record.key]: Date.now() }));
+    await changeStage(record, 'ready');
+    await changeStage({ ...record, stage: 'ready' }, 'collected');
+    // Unpaid or collected by someone else, a question is open instead, and nothing is handed over yet.
+    if (record.balance > 0 || (record.collectors || []).length > 0) return;
+    showToast(`${record.tagCode} handed over. Tap here to undo`, 'info', 6_000, () => {
+      setJustHanded(map => { const { [record.key]: _gone, ...rest } = map; return rest; });
+      changeStage({ ...record, stage: 'collected' }, from);
+    });
+  };
 
   const recordPickup = async (record: DecoratedRecord, lines: PickupLine[], collectedBy: string, payment?: PickupPayment) => {
     if (stageSaving.current || takingPayment.current) return 'A change is already saving. Try again.';
@@ -1565,9 +1586,9 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                       {/* One tap at the counter: the customer is here and the work was done
                           but never marked. Ready is filled in first (with its packing, so
                           cost per piece still counts), then the usual hand-over and payment. */}
-                      {!LAUNDRY_SETTLED_STAGES.includes(record.stage) && record.clientRef && !record.pickups.length && (
+                      {!LAUNDRY_SETTLED_STAGES.includes(record.stage) && record.clientRef && !record.pickups.length && !(Date.now() - (justHanded[record.key] || 0) < 30_000) && (
                         <button
-                          onClick={async () => { await changeStage(record, 'ready'); await changeStage({ ...record, stage: 'ready' }, 'collected'); }}
+                          onClick={() => handOverNow(record)}
                           disabled={busy || Boolean(record.order._pickupSyncError)}
                           className="h-10 px-3 rounded-xl bg-emerald-600 text-white text-xs font-display font-black disabled:opacity-40"
                         >
