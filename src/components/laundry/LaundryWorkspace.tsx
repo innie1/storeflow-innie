@@ -29,6 +29,8 @@ import {
   setLocalLaundryCollectedBy,
   setLocalLaundryCollectors,
 } from '@/lib/laundry-offline';
+import { stageButtonLabel } from '@/lib/laundry-offline';
+import { washesClothes } from '@/lib/cost-estimator';
 import { buildLaundryWhatsAppPayload, openLaundryWhatsApp } from '@/lib/laundry-whatsapp';
 import { showToast } from '@/components/Toast';
 import { saveStoreDurably } from '@/lib/store-data';
@@ -1264,7 +1266,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
           ) : (
             <div className="space-y-2.5">
               {visibleRecords.map(record => {
-                const next = nextLaundryStage(record.stage);
+                const next = nextLaundryStage(record.stage, washesClothes(record));
                 const busy = stageBusy !== null;
                 const packing = packingChoices[record.key] || defaultPacking;
                 const packingItem = trackedSupplies.find(item => item.id === packing?.supplyId);
@@ -1529,11 +1531,11 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                         <button
                           onClick={() => changeStage(record, next.id)}
                           disabled={busy || (next.id === 'collected' && Boolean(record.order._pickupSyncError))}
-                          className="h-10 px-3 rounded-xl bg-primary text-primary-foreground text-xs font-display font-black disabled:opacity-40"
+                          className={`h-10 px-3 rounded-xl text-xs font-display font-black disabled:opacity-40 ${next.id === 'collected' ? 'bg-primary text-primary-foreground' : 'bg-blue-600 text-white'}`}
                         >
                           {stageBusy === record.key ? 'Saving…' : next.id === 'collected'
                             ? (record.pickups.length ? 'Hand over remaining' : 'Hand over all')
-                            : next.id === 'ready' && packingLabel ? packingLabel : `Mark ${next.label}`}
+                            : next.id === 'ready' && packingLabel ? packingLabel : stageButtonLabel(record.stage, next.id)}
                         </button>
                       )}
 

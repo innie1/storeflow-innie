@@ -34,7 +34,7 @@ export interface PrintReceiptData {
 /** The shop's terms for a receipt: at most 3 short lines, and only when the owner ticked Show on receipt. */
 export function receiptTerms(settings?: { receiptTerms?: string; showReceiptTerms?: boolean }): string {
   if (!settings?.showReceiptTerms) return '';
-  return String(settings.receiptTerms || '').split('\n').map(line => line.trim()).filter(Boolean).slice(0, 3).join('\n').slice(0, 240);
+  return String(settings.receiptTerms || '').split('\n').map(line => line.trim()).filter(Boolean).slice(0, 6).join('\n').slice(0, 480);
 }
 
 const escapeHtml = (text: string) => text.replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));

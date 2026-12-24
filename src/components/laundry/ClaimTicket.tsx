@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { X } from 'lucide-react';
 import type { StoreData } from '@/types/store';
+import { receiptTerms } from '@/lib/print-engine';
 import { laundryPaymentLines, laundryTenderSummary, type LaundryPaymentLine } from '@/lib/laundry-money';
 
 /**
@@ -80,6 +81,8 @@ export default function ClaimTicket({ store, record, onClose }: Props) {
   const shopPhone = store.profile?.phone || '';
   const tender = laundryTenderSummary(store, record.tagCode);
   const payments = record.payments ?? laundryPaymentLines(store, record.clientRef || '');
+  // The shop's own policy, the same lines its printed receipts carry.
+  const policy = receiptTerms(store.managerSettings);
 
   return (
     <div className="fixed inset-0 z-[80] bg-black/80 flex items-center justify-center p-4" onClick={onClose} role="dialog" aria-label="Collection ticket">
@@ -167,6 +170,7 @@ export default function ClaimTicket({ store, record, onClose }: Props) {
           )}
         </div>
 
+        {policy && <p className="mt-3 border-t border-dashed border-neutral-300 pt-2 text-[10px] text-neutral-600 whitespace-pre-line text-left">{policy}</p>}
         <p className="text-[10px] text-neutral-400 mt-4">Take a photo of this ticket</p>
       </div>
     </div>

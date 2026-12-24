@@ -15,9 +15,9 @@ describe('receipt terms', () => {
     expect(receiptTerms(undefined)).toBe('');
   });
 
-  it('stay short: at most 3 lines, blank lines dropped', () => {
-    expect(receiptTerms({ receiptTerms: 'a\n\nb\nc\nd', showReceiptTerms: true })).toBe('a\nb\nc');
-    expect(receiptTerms({ receiptTerms: 'x'.repeat(500), showReceiptTerms: true })).toHaveLength(240);
+  it('stay short: at most 6 lines, blank lines dropped', () => {
+    expect(receiptTerms({ receiptTerms: 'a\n\nb\nc\nd\ne\nf\ng', showReceiptTerms: true })).toBe('a\nb\nc\nd\ne\nf');
+    expect(receiptTerms({ receiptTerms: 'x'.repeat(600), showReceiptTerms: true })).toHaveLength(480);
   });
 
   it('go at the bottom of a printed receipt', () => {
