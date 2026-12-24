@@ -73,6 +73,8 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
   const [categoryChosen, setCategoryChosen] = useState(false);
   const [date, setDate] = useState(() => new Date().toISOString().slice(0, 10));
   const [note, setNote] = useState('');
+  // For a salary: the month it pays for, when that is not the month it was paid in.
+  const [payMonth, setPayMonth] = useState('');
   const [paidFrom, setPaidFrom] = useState<ExpensePaidFrom>('cash');
   const [filter, setFilter] = useState<ExpenseCategory | 'all'>('all');
   // Who entered it: everything, the owner's, the workers', or what waits -
@@ -171,10 +173,11 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
     const iso = new Date(date + 'T12:00:00').toISOString();
     const description = laundry && category === 'Consumables' ? expensePurchaseNote(note, quantity, unit) : note.trim();
     if (description === null) return showToast('Enter a positive quantity and a unit, or leave the quantity blank.', 'error');
-    const updated = addExpense(store, { amount: amt, category, date: iso, note: description || undefined, paidFrom, ...(laundry && { categoryConfirmed: true }) });
+    const updated = addExpense(store, { amount: amt, category, date: iso, note: description || undefined, paidFrom, ...(laundry && { categoryConfirmed: true }), ...(category === 'Salaries' && payMonth && { payMonth }) });
     onUpdate(updated);
     setAmount('');
     setNote('');
+    setPayMonth('');
     setPaidFrom('cash');
     setCategory(laundry ? 'Other' : 'Rent');
     setQuantity('');
@@ -692,6 +695,12 @@ export default function Expenses({ store, onUpdate, currentUser }: ExpensesProps
                   ))}
                 </div>}
               </div>
+              {category === 'Salaries' && (
+                <div>
+                  <label className="text-[10px] text-muted-foreground uppercase">Pay for which month</label>
+                  <input type="month" aria-label="Pay for which month" value={payMonth || date.slice(0, 7)} onChange={e => setPayMonth(e.target.value)} className={inputClass} />
+                </div>
+              )}
               <div>
                 <label className="text-[10px] text-muted-foreground uppercase">Date</label>
                 <DateField
