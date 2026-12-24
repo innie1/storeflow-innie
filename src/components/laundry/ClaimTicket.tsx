@@ -68,9 +68,12 @@ export default function ClaimTicket({ store, record, onClose }: Props) {
   const [qr, setQr] = useState('');
 
   useEffect(() => {
+    // Not after the ticket is closed: the picture can finish drawing once it is gone.
+    let open = true;
     QRCode.toDataURL(`STORE:${store.accessCode}|LAUNDRY:${record.tagCode}`, { width: 320, margin: 1 })
-      .then(setQr)
-      .catch(() => setQr(''));
+      .then(url => { if (open) setQr(url); })
+      .catch(() => { if (open) setQr(''); });
+    return () => { open = false; };
   }, [store.accessCode, record.tagCode]);
 
   const balance = claimBalance(record);
