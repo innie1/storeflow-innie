@@ -53,6 +53,8 @@ describe('intake shows clothes still waiting', () => {
     const box = screen.getByTestId('waiting-bundles');
     expect(box.textContent).toContain('2 waiting');
     expect(box.textContent).toContain('₦4,500');
+    expect(box.textContent).toContain('NW1');
+    expect(box.textContent).toContain('NW2');
     expect(box.textContent).not.toContain('NW0');
     fireEvent.click(screen.getByRole('button', { name: /NW1/ }));
     expect(open).toHaveBeenCalledWith('NW1');

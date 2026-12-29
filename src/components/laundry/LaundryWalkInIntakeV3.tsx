@@ -983,10 +983,10 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
                       disabled={!onOpenBundle}
                       onClick={() => onOpenBundle?.(bundle.tagCode)}
                       aria-label={`${bundle.tagCode}, ${bundle.pieceCount} pieces, ${bundle.stageLabel}${bundle.balance > 0 ? `, owes ₦${Math.round(bundle.balance).toLocaleString()}` : ''}`}
-                      title={`${bundle.tagCode} · ${bundle.stageLabel}`}
-                      className={`shrink-0 w-8 h-8 rounded-full border text-[11px] font-display font-black ${bundle.stage === 'ready' ? 'bg-primary text-primary-foreground border-primary' : 'bg-card border-border'} ${bundle.balance > 0 ? 'ring-2 ring-amber-500/60' : ''}`}
+                      title={`${bundle.pieceCount} pcs · ${bundle.stageLabel}`}
+                      className={`shrink-0 h-7 px-2.5 rounded-full border font-mono text-[10px] font-black ${bundle.stage === 'ready' ? 'bg-primary text-primary-foreground border-primary' : 'bg-card border-border'} ${bundle.balance > 0 ? 'ring-2 ring-amber-500/60' : ''}`}
                     >
-                      {bundle.pieceCount}
+                      {bundle.tagCode}
                     </button>
                   ))}
                 </div>
