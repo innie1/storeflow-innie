@@ -8,6 +8,7 @@ import QRCode from 'qrcode';
 import type { StoreData } from '@/types/store';
 import { matchCustomer, addCustomer, updateCustomer, saveStoreDurably } from '@/lib/store-data';
 import { isInCustomerBook, knownCustomers } from '@/lib/customer-directory';
+import { customerHistory } from '@/lib/customer-history';
 import { getServicePricingLabel, getStoredServicePricing } from '@/lib/service-pricing';
 import { countLaundryPieces, sanitizeGarmentSelections, summarizeLaundryGarments, type LaundryGarmentSelection } from '@/lib/laundry-intake';
 import {
@@ -54,6 +55,10 @@ interface Props {
    * mode nothing is written anywhere.
    */
   practice?: boolean;
+  /** The shop's bundles from the cloud, so a customer's waiting clothes show whichever phone took them in. */
+  orders?: any[];
+  /** Opens one bundle in the records, where it is handed over. */
+  onOpenBundle?: (tagCode: string) => void;
 }
 
 const OPEN_SIGNAL = 'storeflow:open-laundry-intake';
@@ -191,7 +196,7 @@ function activePreset(promisedFor: string, chips: { hours: number }[]): number |
 
 
 
-export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, onRecorded, onOpenPriceList, practice: guidedPractice = false }: Props) {
+export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, onRecorded, onOpenPriceList, practice: guidedPractice = false, orders, onOpenBundle }: Props) {
   const [rehearsing, setRehearsing] = useState(guidedPractice);
   const practice = rehearsing;
   const services = useMemo(
@@ -271,6 +276,19 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
   /* Chosen when they are one person under two names: which name is theirs. */
   const [renameTo, setRenameTo] = useState('');
   const phoneInput = useRef<HTMLInputElement | null>(null);
+
+  /*
+   * Their clothes already in the shop.
+   *
+   * A regular brought six new pieces while four ready bundles sat on the shelf
+   * owing money, and nobody thought to hand them over. Shown as soon as the
+   * counter knows who it is, each one a tap away from its own card.
+   */
+  const waitingBundles = useMemo(() => {
+    if (practice || newPerson || !matchTarget) return [];
+    return customerHistory(store, matchTarget, orders || []).bundles.filter(bundle => !bundle.collected);
+  }, [practice, newPerson, matchTarget, store, orders]);
+  const waitingOwed = waitingBundles.reduce((sum, bundle) => sum + Math.max(0, bundle.balance), 0);
 
   // An answer about one customer and one number says nothing about the next.
   useEffect(() => { setReplaceNumber(false); setNewPerson(false); }, [customerName, customerPhone, selectedCustomerId]);
@@ -953,6 +971,29 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
               <input value={customerName} onChange={event => { setCustomerName(event.target.value); setSelectedCustomerId(''); setShowSuggestions(true); }} onFocus={() => setShowSuggestions(true)} placeholder="Customer name *" className="w-full h-11 px-3 rounded-xl bg-surface-2 border border-border text-sm" />
               <CustomerSuggestions customers={directory} query={customerName} enabled={showSuggestions && !selectedCustomerId} inline onPick={customer => selectCustomer(customer.id)} />
               </div>
+              {waitingBundles.length > 0 && (
+                <div className="rounded-xl border border-primary/40 bg-primary/5 p-2.5 space-y-2" data-testid="waiting-bundles">
+                  <p className="text-[11px] font-display font-black">
+                    {waitingBundles.length} {waitingBundles.length === 1 ? 'bundle' : 'bundles'} still waiting
+                    {waitingOwed > 0 ? ` · ₦${Math.round(waitingOwed).toLocaleString()} owed` : ''}
+                  </p>
+                  <div className="flex flex-wrap gap-1.5">
+                    {waitingBundles.map(bundle => (
+                      <button
+                        key={bundle.clientRef}
+                        type="button"
+                        disabled={!onOpenBundle}
+                        onClick={() => onOpenBundle?.(bundle.tagCode)}
+                        className={`rounded-full px-3 py-1.5 border text-[11px] font-display font-black ${bundle.stage === 'ready' ? 'bg-primary text-primary-foreground border-primary' : 'bg-card border-border'}`}
+                      >
+                        {bundle.tagCode} · {bundle.pieceCount} pcs · {bundle.stageLabel}
+                        {bundle.balance > 0 ? ` · ₦${Math.round(bundle.balance).toLocaleString()}` : ''}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[10px] text-muted-foreground">Ask if they are taking these today. Tap one to hand it over.</p>
+                </div>
+              )}
               <div className="relative">
                 <input ref={phoneInput} value={customerPhone} onChange={event => { setCustomerPhone(event.target.value); }} placeholder="Phone number — e.g. 08012345678" inputMode="tel" className="w-full h-11 pl-3 pr-11 rounded-xl bg-surface-2 border border-border text-sm" />
                 <ContactPickButton onPick={(phone, name) => {

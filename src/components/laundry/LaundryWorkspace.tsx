@@ -1162,6 +1162,13 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
              * If the guide is not up, this is real work and it is saved.
              */
             practice={guideStep === 'first-job'}
+            orders={orders}
+            onOpenBundle={tagCode => {
+              setView('records');
+              setFilter('all');
+              setRecordedBy(null);
+              setSearch(tagCode);
+            }}
           />
 
           {/*
