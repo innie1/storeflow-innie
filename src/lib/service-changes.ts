@@ -49,17 +49,23 @@ export function serviceChangeLines(request: Pick<ServiceChangeRequest, 'before' 
   return lines;
 }
 
-function notice(request: ServiceChangeRequest, now: Date): FlowNotification {
-  const lines = serviceChangeLines(request);
+/** One save on a manager's phone, which sends a request per service. */
+const batchOf = (request: Pick<ServiceChangeRequest, '_fromStaff'>) => `${request._fromStaff?.staffId}|${request._fromStaff?.at}`;
+
+/** One notice for one save, however many services it touched. */
+function notice(batch: ServiceChangeRequest[], now: Date): FlowNotification {
+  const [first] = batch;
+  const lines = [...new Set(batch.flatMap(serviceChangeLines))];
+  const names = [...new Set(batch.map(request => request.serviceName))];
   return {
-    id: noticeId(request.id),
+    id: noticeId(first.id),
     icon: '🏷️',
     tone: 'warning',
     date: now.toISOString(),
     read: false,
-    title: `${request._fromStaff.name} wants to change ${request.serviceName}`,
+    title: names.length === 1 ? `${first._fromStaff.name} wants to change ${first.serviceName}` : `${first._fromStaff.name} wants to change prices`,
     text: lines.slice(0, 2).join(' · '),
-    description: `${lines.join('. ')}. Nothing changes until you approve it on the Price List.`,
+    description: `${lines.join('. ')}${names.length > 1 ? `. For ${names.join(', ')}` : ''}. Nothing changes until you approve it on the Price List.`,
     actionLabel: 'Review',
     actionTab: 'inventory',
   };
@@ -84,8 +90,10 @@ export function addArrivedServiceChanges(store: StoreData, incoming: ServiceChan
       : old);
     notices = notices.map(n => list.some(old => old.status === 'superseded' && n.id === noticeId(old.id)) ? { ...n, read: true } : n);
     list = [{ ...request, status: 'pending' }, ...list];
-    notices = [notice(request, now), ...notices];
   }
+  const batches = new Map<string, ServiceChangeRequest[]>();
+  for (const request of fresh) batches.set(batchOf(request), [...(batches.get(batchOf(request)) || []), request]);
+  for (const batch of batches.values()) notices = [notice(batch, now), ...notices];
   return { store: { ...store, serviceChangeRequests: list, flowNotifications: notices }, added: fresh.length };
 }
 
@@ -128,12 +136,16 @@ function decide(store: StoreData, id: string, approver: { name?: string; role?: 
   const lines = serviceChangeLines(request).join('; ');
   next = recordActivityLog(next, approver.name || 'Owner', approver.role || 'owner',
     `${approve ? 'Approved' : 'Rejected'} ${request._fromStaff.name}'s change to ${request.serviceName}: ${lines}`);
+  const requests = (next.serviceChangeRequests || []).map(item => item.id === id
+    ? { ...item, status: approve ? 'approved' as const : 'rejected' as const, decidedAt: now.toISOString(), decidedBy: approver.name || 'Owner' }
+    : item);
+  // The save's one notice is done once nothing from that save still waits.
+  const batch = requests.filter(item => batchOf(item) === batchOf(request));
+  const done = batch.every(item => item.status !== 'pending') ? new Set(batch.map(item => noticeId(item.id))) : new Set<string>();
   return {
     ...next,
-    serviceChangeRequests: (next.serviceChangeRequests || []).map(item => item.id === id
-      ? { ...item, status: approve ? 'approved' as const : 'rejected' as const, decidedAt: now.toISOString(), decidedBy: approver.name || 'Owner' }
-      : item),
-    flowNotifications: (next.flowNotifications || []).map(n => n.id === noticeId(id) ? { ...n, read: true } : n),
+    serviceChangeRequests: requests,
+    flowNotifications: (next.flowNotifications || []).map(n => done.has(n.id) ? { ...n, read: true } : n),
   };
 }
 

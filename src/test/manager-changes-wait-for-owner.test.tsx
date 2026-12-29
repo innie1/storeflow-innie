@@ -109,6 +109,23 @@ describe("a manager's price change waits for the owner", () => {
     expect((store as any).laundryPricing.matrix.iron.Curtain).toBe(700);
   });
 
+  it('gives one save across several services one notice, read once all are decided', () => {
+    const base = shop();
+    (base as any).products.push({ id: 'wash', name: 'Wash Only', isService: true, sellingPrice: 300, quantity: 999999, costPrice: 0 });
+    const shoe = (id: string, serviceId: string, serviceName: string) => request({
+      id, serviceId, serviceName, before: {}, proposed: { addItems: ['White shoe'], garmentPrices: { 'White shoe': 1200 } },
+      _fromStaff: { staffId: 'profit', name: 'Profit', at: '2026-12-29T18:33:02Z' },
+    });
+    let store = addArrivedServiceChanges(base, [shoe('a', 'iron', 'Ironing Only'), shoe('b', 'wash', 'Wash Only')]).store;
+    expect(pendingServiceChanges(store)).toHaveLength(2);
+    expect(store.flowNotifications).toHaveLength(1);
+    expect(store.flowNotifications?.[0]).toMatchObject({ title: 'Profit wants to change prices', text: 'New item: White shoe · White shoe: ₦1,200', read: false });
+    store = approveServiceChange(store, 'a', owner);
+    expect(store.flowNotifications?.[0].read).toBe(false);
+    store = rejectServiceChange(store, 'b', owner);
+    expect(store.flowNotifications?.[0].read).toBe(true);
+  });
+
   it('changes nothing on Reject', () => {
     const arrived = addArrivedServiceChanges(shop(), [request()]).store;
     const rejected = rejectServiceChange(arrived, 'sc_1', owner);

@@ -2,9 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { StoreData } from '@/types/store';
 
 const rpc = vi.fn();
+const invoke = vi.fn((..._args: unknown[]) => Promise.resolve({ data: { sent: 1 }, error: null }));
 vi.mock('@/integrations/supabase/client', () => ({
   rpcAheadOfTypes: (...args: unknown[]) => rpc(...args),
-  supabase: { rpc: (...args: unknown[]) => rpc(...args) },
+  supabase: { rpc: (...args: unknown[]) => rpc(...args), functions: { invoke: (...args: unknown[]) => invoke(...args) } },
 }));
 
 import { loadStore, saveStore } from '@/lib/store-data';
@@ -93,6 +94,9 @@ describe('sending', () => {
       p_services: [expect.objectContaining({ id: 'svc-iron', name: 'Iron only', sellingPrice: 200 })],
     }));
     expect(unsentServices(copy())).toEqual([]);
+    // The owner's phone is pinged once, with the worker pass and nothing it could word.
+    expect(invoke).toHaveBeenCalledTimes(1);
+    expect(invoke).toHaveBeenCalledWith('notify-price-request', { body: { token: expect.any(String), device_key: expect.any(String) } });
   });
 
   it('keeps trying while the cloud has not answered', async () => {

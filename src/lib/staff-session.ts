@@ -22,7 +22,7 @@
 
 import type { Sale, StoreData, UndoReason } from '@/types/store';
 import { DEFAULT_MANAGER_SETTINGS } from '@/types/store';
-import { rpcAheadOfTypes } from '@/integrations/supabase/client';
+import { rpcAheadOfTypes, supabase } from '@/integrations/supabase/client';
 import { deviceKey, readJoin, writeJoin, type JoinRecord } from '@/lib/staff-join';
 import { laundryPaymentsTakenHere, type PaymentTakenHere } from '@/lib/laundry-money';
 import { saveWorkerLockTimer } from '@/lib/store-session';
@@ -468,6 +468,10 @@ async function uploadWorkerRecords(store: StoreData): Promise<SendResult> {
       for (const service of services) if (answered.has(service.id)) seen[service.id] = serviceFingerprint(service);
       writeSeenServices(store.accessCode, seen);
       any = true;
+      // Ping the owner's phone. The cloud words it from what was just saved.
+      if (Array.isArray(reply.saved) && reply.saved.length) {
+        supabase.functions.invoke('notify-price-request', { body: { token: session.token, device_key: deviceKey() } }).catch(() => {});
+      }
     }
   }
 
