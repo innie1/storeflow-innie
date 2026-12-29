@@ -972,26 +972,23 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
               <CustomerSuggestions customers={directory} query={customerName} enabled={showSuggestions && !selectedCustomerId} inline onPick={customer => selectCustomer(customer.id)} />
               </div>
               {waitingBundles.length > 0 && (
-                <div className="rounded-xl border border-primary/40 bg-primary/5 p-2.5 space-y-2" data-testid="waiting-bundles">
-                  <p className="text-[11px] font-display font-black">
-                    {waitingBundles.length} {waitingBundles.length === 1 ? 'bundle' : 'bundles'} still waiting
-                    {waitingOwed > 0 ? ` · ₦${Math.round(waitingOwed).toLocaleString()} owed` : ''}
+                <div className="flex items-center gap-1.5 overflow-x-auto" data-testid="waiting-bundles">
+                  <p className="shrink-0 text-[11px] font-display font-black">
+                    {waitingBundles.length} waiting{waitingOwed > 0 ? ` · ₦${Math.round(waitingOwed).toLocaleString()}` : ''}
                   </p>
-                  <div className="flex flex-wrap gap-1.5">
-                    {waitingBundles.map(bundle => (
-                      <button
-                        key={bundle.clientRef}
-                        type="button"
-                        disabled={!onOpenBundle}
-                        onClick={() => onOpenBundle?.(bundle.tagCode)}
-                        className={`rounded-full px-3 py-1.5 border text-[11px] font-display font-black ${bundle.stage === 'ready' ? 'bg-primary text-primary-foreground border-primary' : 'bg-card border-border'}`}
-                      >
-                        {bundle.tagCode} · {bundle.pieceCount} pcs · {bundle.stageLabel}
-                        {bundle.balance > 0 ? ` · ₦${Math.round(bundle.balance).toLocaleString()}` : ''}
-                      </button>
-                    ))}
-                  </div>
-                  <p className="text-[10px] text-muted-foreground">Ask if they are taking these today. Tap one to hand it over.</p>
+                  {waitingBundles.map(bundle => (
+                    <button
+                      key={bundle.clientRef}
+                      type="button"
+                      disabled={!onOpenBundle}
+                      onClick={() => onOpenBundle?.(bundle.tagCode)}
+                      aria-label={`${bundle.tagCode}, ${bundle.pieceCount} pieces, ${bundle.stageLabel}${bundle.balance > 0 ? `, owes ₦${Math.round(bundle.balance).toLocaleString()}` : ''}`}
+                      title={`${bundle.tagCode} · ${bundle.stageLabel}`}
+                      className={`shrink-0 w-8 h-8 rounded-full border text-[11px] font-display font-black ${bundle.stage === 'ready' ? 'bg-primary text-primary-foreground border-primary' : 'bg-card border-border'} ${bundle.balance > 0 ? 'ring-2 ring-amber-500/60' : ''}`}
+                    >
+                      {bundle.pieceCount}
+                    </button>
+                  ))}
                 </div>
               )}
               <div className="relative">

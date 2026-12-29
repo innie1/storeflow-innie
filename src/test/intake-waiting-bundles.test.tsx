@@ -51,8 +51,8 @@ describe('intake shows clothes still waiting', () => {
     expect(screen.queryByTestId('waiting-bundles')).toBeNull();
     typeName('Mr Newton');
     const box = screen.getByTestId('waiting-bundles');
-    expect(box.textContent).toContain('2 bundles still waiting');
-    expect(box.textContent).toContain('₦4,500 owed');
+    expect(box.textContent).toContain('2 waiting');
+    expect(box.textContent).toContain('₦4,500');
     expect(box.textContent).not.toContain('NW0');
     fireEvent.click(screen.getByRole('button', { name: /NW1/ }));
     expect(open).toHaveBeenCalledWith('NW1');
