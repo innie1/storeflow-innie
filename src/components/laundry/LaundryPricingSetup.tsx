@@ -321,6 +321,22 @@ export default function LaundryPricingSetup({ store, onUpdate, currentUser }: Pr
         </button>
       </div>
 
+      {/* A fixed extra for rush jobs. Set, it puts an Emergency switch on the new-clothes screen. Owner only. */}
+      {!store.staffDevice && (
+        <label className="flex items-center justify-between gap-3 rounded-2xl border border-border bg-card px-4 py-3">
+          <span className="min-w-0">
+            <span className="block text-sm font-display font-bold">🚨 Emergency fee</span>
+            <span className="block text-[11px] text-muted-foreground">Added when a job is marked Emergency. Those jobs show first. Empty: no switch.</span>
+          </span>
+          <span className="flex items-center gap-1 shrink-0"><span className="font-black">₦</span>
+            <input type="number" min={0} inputMode="numeric" aria-label="Emergency fee" placeholder="0"
+              defaultValue={store.managerSettings?.emergencyFee || ''}
+              onBlur={e => { const fee = Math.max(0, Math.round(Number(e.target.value) || 0)); if (fee !== (store.managerSettings?.emergencyFee || 0)) persist({ ...store, managerSettings: { ...store.managerSettings, emergencyFee: fee } as StoreData['managerSettings'] }); }}
+              className="w-20 h-9 rounded-lg border border-border bg-surface-2 px-2 text-sm font-bold" />
+          </span>
+        </label>
+      )}
+
       {/* What each service actually earns: one quiet line while every price
           covers its costs, a card only when one needs changing. */}
       {allServices.length > 0 && <PricingAdvisor store={store} onUpdate={persist} compact />}

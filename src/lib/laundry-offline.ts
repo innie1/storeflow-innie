@@ -156,6 +156,8 @@ export interface LocalLaundryRecord {
   recordedByRole?: string;
   /** What the price list said, kept only when the price charged was lower - so the owner can see it. */
   listPrice?: number;
+  /** An emergency job: the fixed rush fee included in the total. Done first. */
+  emergencyFee?: number;
   /** Each time the service was changed after intake, with why and by whom. The last ten. */
   serviceChanges?: ServiceChange[];
   /** Each time the job was moved to another customer, and by whom (cloud's customer_changes). */
@@ -246,6 +248,7 @@ export interface NewLocalLaundryRecord {
   recordedByName?: string;
   recordedByRole?: string;
   listPrice?: number;
+  emergencyFee?: number;
 }
 
 export const LAUNDRY_LOCAL_CHANGED_EVENT = 'storeflow:laundry-local-changed';
@@ -395,6 +398,7 @@ export function createLocalLaundryRecord(input: NewLocalLaundryRecord, persist =
     recordedByName: input.recordedByName,
     recordedByRole: input.recordedByRole,
     ...(Number(input.listPrice) > Math.max(0, Number(input.total) || 0) ? { listPrice: Number(input.listPrice) } : {}),
+    ...(Number(input.emergencyFee) > 0 ? { emergencyFee: Number(input.emergencyFee) } : {}),
   };
 
   if (persist) writeLocalLaundryRecords(accessCode, [record, ...existing]);
@@ -578,6 +582,7 @@ export function localLaundryRecordToOrder(record: LocalLaundryRecord): any {
     recorded_by_name: record.recordedByName,
     recorded_by_role: record.recordedByRole,
     list_price: record.listPrice,
+    emergency_fee: record.emergencyFee,
     service_changes: writeServiceChanges(record.serviceChanges),
     stage_history: record.stageHistory,
     stage_updated_at: record.stageUpdatedAt,
@@ -939,6 +944,7 @@ function walkinArgs(record: LocalLaundryRecord): Record<string, unknown> {
       dry_method_id: record.dryMethodId || '',
       dry_method_name: record.dryMethodName || '',
       ...(record.listPrice ? { list_price: record.listPrice } : {}),
+      ...(record.emergencyFee ? { emergency_fee: record.emergencyFee } : {}),
       ...(record.recordedByName ? { recorded_by_name: record.recordedByName, recorded_by_role: record.recordedByRole || '' } : {}),
     }),
     p_garments: record.garments.map(item => ({

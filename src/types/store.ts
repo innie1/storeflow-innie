@@ -982,6 +982,8 @@ export interface ManagerSettings {
   notifyLowStock?: boolean;
   /** Owner phone alerts, each off until switched on. See lib/phone-alerts. */
   phoneAlerts?: Partial<Record<PhoneAlertKey, boolean>>;
+  /** Fixed extra charge for an emergency (rush) laundry job. Unset or 0: no Emergency switch at intake. */
+  emergencyFee?: number;
   // Appearance
   mascotAnimations?: boolean;
   numericAnimations?: boolean;

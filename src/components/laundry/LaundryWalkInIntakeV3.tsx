@@ -304,6 +304,10 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
   const [priceTouched, setPriceTouched] = useState(false);
   const [notes, setNotes] = useState('');
   const [promisedFor, setPromisedFor] = useState('');
+  // Emergency: the owner's fixed rush fee on top of the price, and the job is done first.
+  const [emergency, setEmergency] = useState(false);
+  const rushFee = Math.max(0, Number(store.managerSettings?.emergencyFee) || 0);
+  const rush = emergency && rushFee > 0 ? rushFee : 0;
   const [promisedTouched, setPromisedTouched] = useState(false);
   /** The turnaround chosen, held as a choice rather than read back off the clock. */
   const [dueHours, setDueHours] = useState<number | null>(null);
@@ -455,6 +459,7 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
     setTotalPrice('');
     setPriceTouched(false);
     setNotes('');
+    setEmergency(false);
     /*
      * The due date starts on the turnaround last chosen, counted from now.
      * This used to keep the previous bundle's exact date and time, which
@@ -540,7 +545,7 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
     const phone = customerPhone.trim();
     const clean = sanitizeGarmentSelections(selections);
     const fee = fulfillment === 'walk_in' ? 0 : Math.max(0, Number(deliveryFee) || 0);
-    const total = totalWithDelivery(Number(totalPrice), fee);
+    const total = (totalWithDelivery(Number(totalPrice), fee) + rush);
     const billingQty = Number(billingQuantity) || 0;
 
     if (!accessCode) return showToast('Store access code is missing', 'error');
@@ -652,7 +657,8 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
         deliveryFee: fee,
         garments: pricedGarments,
         // Kept when the price typed is under the price list, so the owner sees it.
-        listPrice: totalWithDelivery(calculated.total, fee),
+        listPrice: (totalWithDelivery(calculated.total, fee) + rush),
+        emergencyFee: rush || undefined,
         ...attribution(currentUser),
       }, false);
 
@@ -1233,16 +1239,23 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
 
               {promisedFor && <p className="text-[11px] text-muted-foreground">Ready {new Date(promisedFor).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit', day: 'numeric', month: 'short' })}</p>}
               {pricing === 'per_piece' && calculated.lines.length > 0 && <div className="rounded-xl border border-border bg-card divide-y divide-border/60">{calculated.lines.map(line => <div key={line.garmentType} className="flex justify-between gap-3 px-3 py-1.5 text-xs"><span className="truncate">{line.quantity} × {line.garmentType} @ ₦{line.unitPrice.toLocaleString()}</span><span className="font-black shrink-0">₦{line.subtotal.toLocaleString()}</span></div>)}</div>}
+              {rushFee > 0 && (
+                <button type="button" role="switch" aria-checked={emergency} onClick={() => setEmergency(on => !on)}
+                  className={`w-full h-11 px-3 rounded-xl border flex items-center justify-between text-sm font-display font-bold ${emergency ? 'border-red-500 bg-red-500/10 text-red-600' : 'border-border bg-surface-2 text-foreground'}`}>
+                  <span>🚨 Emergency job</span>
+                  <span className="text-xs">{emergency ? `+₦${rushFee.toLocaleString()} added` : `+₦${rushFee.toLocaleString()}`}</span>
+                </button>
+              )}
               <div className="flex items-center gap-2 h-11 px-3 rounded-xl bg-surface-2 border border-border"><span className="font-black">₦</span><input value={totalPrice} onChange={event => { setTotalPrice(event.target.value.replace(/[^0-9.]/g, '')); setPriceTouched(true); }} inputMode="decimal" className="w-full bg-transparent outline-none font-black" placeholder="Total price" /></div>
               {priceTouched && calculated.total !== Number(totalPrice) && <p className="text-[10px] text-muted-foreground">Manually adjusted. Calculated price is ₦{calculated.total.toLocaleString()}.</p>}
               <div className="flex items-center gap-2 h-11 px-3 rounded-xl bg-surface-2 border border-border"><span className="font-black">₦</span><input inputMode="numeric" value={paidNow} onChange={event => { setPaidTouched(true); setPaidNow(event.target.value.replace(/[^0-9]/g, '')); }} placeholder="Paid now (0 if paying later)" className="flex-1 bg-transparent outline-none text-sm" /></div>
               {Number(paidNow) > 0 && (() => {
                 const fee = fulfillment === 'walk_in' ? 0 : Math.max(0, Number(deliveryFee) || 0);
-                const gaveChange = settleLaundryPayment(totalWithDelivery(Number(totalPrice) || 0, fee), Number(paidNow) || 0).change > 0;
+                const gaveChange = settleLaundryPayment((totalWithDelivery(Number(totalPrice) || 0, fee) + rush), Number(paidNow) || 0).change > 0;
                 // Change given is cash and nothing is asked; otherwise the likely one is lit.
                 const splitting = splitCash !== null;
                 const lit: CounterMethod | null = splitting ? null : gaveChange ? 'cash' : paidBy || likelyMethod(store, { phone: customerPhone });
-                const split = splitting ? checkSplit(totalWithDelivery(Number(totalPrice) || 0, fee), Number(paidNow) || 0, Number(splitCash) || 0) : null;
+                const split = splitting ? checkSplit((totalWithDelivery(Number(totalPrice) || 0, fee) + rush), Number(paidNow) || 0, Number(splitCash) || 0) : null;
                 const pill = (on: boolean) => `h-9 px-3 rounded-xl text-xs font-display font-bold border disabled:opacity-40 ${on ? 'bg-primary/15 text-primary border-primary/40' : 'bg-surface-2 text-muted-foreground border-border'}`;
                 return (
                   <div className="space-y-2" data-paid-by>
@@ -1288,7 +1301,7 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
               })()}
               {(() => {
                 const fee = fulfillment === 'walk_in' ? 0 : Math.max(0, Number(deliveryFee) || 0);
-                const price = totalWithDelivery(Number(totalPrice) || 0, fee);
+                const price = (totalWithDelivery(Number(totalPrice) || 0, fee) + rush);
                 const payment = settleLaundryPayment(price, Number(paidNow) || 0);
                 if (deposit > 0 && payment.applied < deposit) return <p className="text-[10px] text-destructive font-bold">This shop asks for ₦{deposit.toLocaleString()} before clothes are left.</p>;
                 if (payment.change > 0) return <p className="text-[10px] text-emerald-500 font-bold">Customer gave ₦{payment.tendered.toLocaleString()} — give ₦{payment.change.toLocaleString()} change.</p>;

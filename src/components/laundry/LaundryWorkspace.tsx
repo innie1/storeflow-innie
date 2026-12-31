@@ -333,6 +333,9 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
         // first would put the bundle just recorded back down the list, which
         // is the whole thing this mode exists to avoid.
         if (sortMode === 'newest') return b.createdAt - a.createdAt;
+        // Emergency jobs still to do come first.
+        const rushed = (r: DecoratedRecord) => Number(r.order?.service_metadata?.emergency_fee) > 0 && !LAUNDRY_SETTLED_STAGES.includes(r.stage);
+        if (rushed(a) !== rushed(b)) return rushed(a) ? -1 : 1;
         const rank = urgencyRank(a) - urgencyRank(b);
         if (rank !== 0) return rank;
         // Collected bundles have no due time left: newest first, not the
@@ -1200,6 +1203,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                   }`}
                 >
                   <span className="font-mono font-black text-sm tracking-[0.1em] text-primary shrink-0">{record.tagCode}</span>
+                  {Number(record.order?.service_metadata?.emergency_fee) > 0 && <span className="shrink-0 rounded-md bg-red-600 px-1.5 py-0.5 text-[10px] font-black text-white">🚨 EMERGENCY</span>}
                   <span className="min-w-0 flex-1">
                     <span className="block text-xs font-display font-bold truncate">{record.customerName}</span>
                     <span className="block text-[10px] text-muted-foreground truncate">
@@ -1330,6 +1334,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                         due time no longer pushes the rest of the card about. */}
                     <div className="flex items-center gap-2">
                       <span className="font-mono font-black text-xl tracking-[0.12em] text-primary">{record.tagCode}</span>
+                      {Number(record.order?.service_metadata?.emergency_fee) > 0 && <span className="shrink-0 rounded-md bg-red-600 px-1.5 py-0.5 text-[10px] font-black text-white">🚨 EMERGENCY</span>}
                       {/* The code, copied to paste into a chat or a search. */}
                       <button
                         type="button"
