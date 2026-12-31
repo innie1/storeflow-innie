@@ -6,6 +6,7 @@ import { deviceKey } from '@/lib/staff-join';
 import { askForBackgroundSend, dropFromOutbox, keepInOutbox, outboxKey } from '@/lib/laundry-outbox';
 import { currentActor } from '@/lib/current-actor';
 import { shopStorage } from '@/lib/shop-storage';
+import { BUNDLE_REPLACED_EVENT } from '@/lib/laundry-service-change';
 import { readLaundryPacking, type LaundryPacking } from '@/lib/supply-stock';
 import { canHandOverSome, mergeLaundryPickups, readLaundryPickups, type LaundryPickup } from '@/lib/laundry-pickup';
 
@@ -1280,6 +1281,14 @@ export async function updateLaundryOrderStage(
   if (error) return false;
   if (typeof window !== 'undefined' && data?.order_id) {
     window.dispatchEvent(new CustomEvent('storeflow:order-created', { detail: { orderId: data.order_id } }));
+  }
+  // Show the new step at once. A worker's phone only fetches bundles every few
+  // minutes, so the card kept its old step and looked untapped (Dec 31).
+  if (typeof window !== 'undefined' && order?.id) {
+    const status = stage === 'collected' ? 'Completed' : stage === 'ready' ? 'Ready' : order.status;
+    window.dispatchEvent(new CustomEvent(BUNDLE_REPLACED_EVENT, {
+      detail: { order: { id: order.id, workflow_stage: data?.workflow_stage || stage, status, updated_at: data?.updated_at || new Date().toISOString() } },
+    }));
   }
   return true;
 }
