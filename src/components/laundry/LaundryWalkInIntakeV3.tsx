@@ -1326,7 +1326,7 @@ export default function LaundryWalkInIntakeV3({ store, onUpdate, currentUser, on
             </div>
 
             <div className="shrink-0 border-t border-border p-4 flex items-center gap-3">
-              <div className="min-w-0"><p className="text-[10px] uppercase font-black text-muted-foreground">{pieceCount} {pieceCount === 1 ? 'piece' : 'pieces'}</p><p className="font-display font-black text-lg leading-tight">₦{(Number(totalPrice) || 0).toLocaleString()}</p></div>
+              <div className="min-w-0"><p className="text-[10px] uppercase font-black text-muted-foreground">{pieceCount} {pieceCount === 1 ? 'piece' : 'pieces'}</p><p className="font-display font-black text-lg leading-tight">₦{((Number(totalPrice) || 0) + rush).toLocaleString()}</p></div>
               {selectedService && <span className={`shrink-0 rounded-lg border-2 px-2 py-1 text-[11px] font-black ${serviceLook(selectedService.name, services.findIndex(s => s.id === selectedService.id)).on}`}>{serviceLook(selectedService.name, 0).icon} {selectedService.name}</span>}
               <button disabled={!canSave || saving} onClick={saveIntake} className={`flex-1 py-3.5 rounded-xl font-display font-black text-sm disabled:opacity-40 ${practice ? 'bg-amber-500 text-black' : 'bg-primary text-primary-foreground'}`}>{saving ? 'Saving…' : saveLabel}</button>
             </div>
