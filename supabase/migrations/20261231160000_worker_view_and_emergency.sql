@@ -1,4 +1,4 @@
--- NOT APPLIED YET: waits for the owner's OK (a safety check stopped it on Dec 31).
+-- Applied Dec 31 on the owner's OK ("Make the change").
 -- 1. Workers' phones get the shop's receipt details, the whole shop policy (480 characters,
 --    as the owner's screen allows) and the emergency fee. Paper width stays per phone.
 -- 2. A new bundle keeps its emergency fee in the cloud, so every phone shows it first.
@@ -25,13 +25,13 @@ do $mig$
 declare src text; args text; res text;
   anchor text := $a$'recorded_by_role', nullif(left(trim(coalesce(v_details->>'recorded_by_role', '')), 30), '')));$a$;
 begin
-  select prosrc, pg_get_function_identity_arguments(oid), pg_get_function_result(oid) into src, args, res
+  select prosrc, pg_get_function_arguments(oid), pg_get_function_result(oid) into src, args, res
     from pg_proc where proname = 'create_laundry_walkin_v2';
   if position(anchor in src) = 0 then raise exception 'create_laundry_walkin_v2 is not the version expected; nothing changed'; end if;
   src := replace(src, anchor, anchor || $a$
   v_meta := v_meta || jsonb_strip_nulls(jsonb_build_object('emergency_fee',
     case when coalesce(v_details->>'emergency_fee', '') ~ '^[0-9]+(\.[0-9]+)?$' and (v_details->>'emergency_fee')::numeric > 0
       then round((v_details->>'emergency_fee')::numeric, 2) end));$a$);
-  execute format('create or replace function public.create_laundry_walkin_v2(%s) returns %s language plpgsql security definer set search_path = '''''' as %L', args, res, src);
+  execute format('create or replace function public.create_laundry_walkin_v2(%s) returns %s language plpgsql security definer set search_path = '''' as %L', args, res, src);
 end
 $mig$;
