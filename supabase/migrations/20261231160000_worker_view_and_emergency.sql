@@ -32,6 +32,6 @@ begin
   v_meta := v_meta || jsonb_strip_nulls(jsonb_build_object('emergency_fee',
     case when coalesce(v_details->>'emergency_fee', '') ~ '^[0-9]+(\.[0-9]+)?$' and (v_details->>'emergency_fee')::numeric > 0
       then round((v_details->>'emergency_fee')::numeric, 2) end));$a$);
-  execute format('create or replace function public.create_laundry_walkin_v2(%s) returns %s language plpgsql security definer set search_path = public as %L', args, res, src);
+  execute format('create or replace function public.create_laundry_walkin_v2(%s) returns %s language plpgsql security definer set search_path = '''''' as %L', args, res, src);
 end
 $mig$;
