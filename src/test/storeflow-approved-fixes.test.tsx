@@ -69,6 +69,7 @@ it('3. takes a part payment by cash and transfer on a saved test-shop bundle', a
   }
   requestLaundryWorkspace('records');
   render(<Counter />);
+  fireEvent.click(await screen.findByRole('button', { name: /^Take ₦/ }));
   fireEvent.click(await screen.findByRole('button', { name: 'Part payment' }));
   fireEvent.change(screen.getByRole('textbox', { name: 'Amount paid now' }), { target: { value: '2000' } });
   fireEvent.click(screen.getByRole('radio', { name: 'Cash + transfer' }));

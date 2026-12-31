@@ -178,6 +178,8 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
   /** A bundle about to be handed over with money still owed on it. */
   const [pickupAsk, setPickupAsk] = useState<string | null>(null);
   const [collectGuard, setCollectGuard] = useState<DecoratedRecord | null>(null);
+  // "Take ₦X" asks how they paid on its own sheet, so Cash and Transfer never sit side by side on the card.
+  const [payAsk, setPayAsk] = useState<DecoratedRecord | null>(null);
   /** A bundle being handed over that lists other people who may collect it: who came? */
   const [collectorAsk, setCollectorAsk] = useState<{ record: DecoratedRecord; force: boolean } | null>(null);
   /** The person chosen for the hand-over under way, so the money check after it does not ask again. */
@@ -1043,6 +1045,29 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
         </div>
       )}
 
+      {payAsk && (
+        <div className="fixed inset-0 z-[90] bg-background/90 backdrop-blur-sm flex items-end sm:items-center justify-center p-4" onClick={() => setPayAsk(null)} role="dialog" aria-label="How did they pay">
+          <div className="w-full sm:max-w-sm rounded-3xl bg-card border border-border p-5 space-y-3 text-left" onClick={event => event.stopPropagation()}>
+            <p className="text-xs font-bold text-muted-foreground">{payAsk.tagCode} · {payAsk.customerName}</p>
+            <h3 className="font-display font-black text-xl leading-tight">How did they pay ₦{payAsk.balance.toLocaleString()}?</h3>
+            {(['cash', 'transfer'] as const).map(method => (
+              <button key={method} type="button" disabled={takingPayment.current}
+                onClick={() => { const record = payAsk; setPayAsk(null); collectPayment(record, method); }}
+                className={`w-full h-16 rounded-2xl ${method === 'cash' ? 'bg-emerald-600' : 'bg-blue-600'} text-white font-display font-black text-lg active:scale-95 transition flex items-center justify-center gap-2`}>
+                {method === 'cash' ? <Banknote className="w-6 h-6" /> : <Landmark className="w-6 h-6" />} {methodLabel(method)}
+              </button>
+            ))}
+            <div className="grid grid-cols-2 gap-2 pt-1">
+              <button type="button" onClick={() => { const record = payAsk; setPayAsk(null); setSplitCash(''); setSplitAsk({ record, thenCollect: false }); }}
+                className="h-12 rounded-xl bg-surface-2 border border-border font-display font-bold text-sm">Cash + transfer</button>
+              <button type="button" onClick={() => { const record = payAsk; setPayAsk(null); setPartAmount(''); setPartCash(''); setPartMethod('cash'); setPartAsk(record); }}
+                className="h-12 rounded-xl bg-surface-2 border border-border font-display font-bold text-sm">Part payment</button>
+            </div>
+            <button type="button" onClick={() => setPayAsk(null)} className="w-full h-10 text-xs font-display font-bold text-muted-foreground">Cancel</button>
+          </div>
+        </div>
+      )}
+
       {collectGuard && (
         <div
           className="fixed inset-0 z-[90] bg-background/90 backdrop-blur-sm flex items-end sm:items-center justify-center p-4"
@@ -1074,7 +1099,7 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                     key={method}
                     type="button"
                     onClick={() => settleAndCollect(collectGuard, method)}
-                    className="h-11 rounded-xl bg-primary text-primary-foreground font-display font-black text-sm active:scale-95 transition flex items-center justify-center gap-1.5"
+                    className={`h-11 rounded-xl ${method === 'cash' ? 'bg-emerald-600' : 'bg-blue-600'} text-white font-display font-black text-sm active:scale-95 transition flex items-center justify-center gap-1.5`}
                   >
                     {method === 'cash' ? <Banknote className="w-4 h-4" /> : <Landmark className="w-4 h-4" />} {methodLabel(method)}
                   </button>
@@ -1573,10 +1598,11 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                         <button
                           onClick={() => changeStage(record, next.id)}
                           disabled={busy || (next.id === 'collected' && Boolean(record.order._pickupSyncError))}
-                          className={`h-10 px-3 rounded-xl text-xs font-display font-black disabled:opacity-40 ${next.id === 'collected' ? 'bg-primary text-primary-foreground' : 'bg-blue-600 text-white'}`}
+                          className={`h-10 px-3 rounded-xl text-xs font-display font-black disabled:opacity-40 ${next.id !== 'collected' ? 'bg-blue-600 text-white'
+                            : record.balance > 0 ? 'border border-border bg-surface-2 text-muted-foreground' : 'col-span-2 h-14 text-base bg-primary text-primary-foreground'}`}
                         >
                           {stageBusy === record.key ? 'Saving…' : next.id === 'collected'
-                            ? (record.pickups.length ? 'Hand over remaining' : 'Hand over all')
+                            ? (record.balance > 0 ? 'Hand over unpaid…' : record.pickups.length ? 'Hand over remaining' : 'Hand over all')
                             : next.id === 'ready' && packingLabel ? packingLabel : stageButtonLabel(record.stage, next.id)}
                         </button>
                       )}
@@ -1617,34 +1643,11 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                         </button>
                       )}
 
-                      {record.balance > 0 && (['cash', 'transfer'] as const).map(method => (
-                        <button
-                          key={method}
-                          onClick={() => collectPayment(record, method)}
-                          disabled={busy}
-                          aria-label={`Take ₦${record.balance.toLocaleString()} ${method === 'cash' ? 'in cash' : 'by transfer'}`}
-                          className="h-10 px-2 rounded-xl bg-amber-500 text-black text-xs font-display font-black disabled:opacity-40 flex items-center justify-center gap-1.5 min-w-0"
-                        >
-                          {method === 'cash' ? <Banknote className="w-4 h-4 shrink-0" /> : <Landmark className="w-4 h-4 shrink-0" />}
-                          <span className="truncate">{methodLabel(method)} ₦{record.balance.toLocaleString()}</span>
-                        </button>
-                      ))}
+                      {/* Money first: one big button while anything is owed. How they paid is asked next. */}
                       {record.balance > 0 && (
-                        <button
-                          onClick={() => { setSplitCash(''); setSplitAsk({ record, thenCollect: false }); }}
-                          disabled={busy}
-                          className="h-10 px-2 rounded-xl border border-amber-500/60 bg-amber-500/10 text-amber-500 text-xs font-display font-black disabled:opacity-40"
-                        >
-                          Cash + transfer
-                        </button>
-                      )}
-                      {record.balance > 0 && (
-                        <button
-                          onClick={() => { setPartAmount(''); setPartCash(''); setPartMethod('cash'); setPartAsk(record); }}
-                          disabled={busy}
-                          className="h-10 px-2 rounded-xl border border-primary/50 bg-primary/10 text-primary text-xs font-display font-black disabled:opacity-40 flex items-center justify-center gap-1"
-                        >
-                          <Plus className="w-3.5 h-3.5" /> Part payment
+                        <button onClick={() => setPayAsk(record)} disabled={busy}
+                          className="order-first col-span-2 h-14 rounded-xl bg-amber-500 text-black text-base font-display font-black disabled:opacity-40 flex items-center justify-center gap-2">
+                          <Banknote className="w-5 h-5" /> Take ₦{record.balance.toLocaleString()}
                         </button>
                       )}
 
@@ -1653,12 +1656,18 @@ export default function LaundryWorkspace({ store, orders, onUpdate, currentUser,
                         const sale = last && store.sales.find(item => item.pendingPaymentId === 'laundry-' + record.clientRef && item.date === last.at);
                         if (!sale || !last) return null;
                         return (
-                          <button type="button" data-undo-payment disabled={busy}
-                            onClick={() => setUndoAsk({ sales: [sale], code: record.tagCode })}
-                            className="col-span-2 flex h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-surface-2 px-3 text-xs font-bold text-muted-foreground disabled:opacity-40">
-                            <Undo2 className="w-4 h-4" />
-                            Undo ₦{last.amount.toLocaleString()} paid
-                          </button>
+                          // How it was paid, in big words, so a wrong tap is seen at once and undone right here.
+                          <div className="order-first col-span-2 flex items-center gap-2 rounded-xl border border-emerald-600/50 bg-emerald-600/10 p-2.5">
+                            <div className="min-w-0 flex-1">
+                              <p className="font-display font-black text-sm">Paid ₦{last.amount.toLocaleString()} in {last.method === 'cash' || last.method === 'transfer' ? methodLabel(last.method).toUpperCase() : last.method === 'mixed' ? 'CASH + TRANSFER' : 'a way not recorded'}</p>
+                              {last.takenBy && <p className="truncate text-xs text-muted-foreground">Taken by {last.takenBy} · {shortWhen(Date.parse(last.at))}</p>}
+                            </div>
+                            <button type="button" data-undo-payment disabled={busy} aria-label={`Undo ₦${last.amount.toLocaleString()} paid`}
+                              onClick={() => setUndoAsk({ sales: [sale], code: record.tagCode })}
+                              className="flex h-11 shrink-0 items-center gap-1 rounded-xl border border-border bg-card px-3 text-xs font-bold disabled:opacity-40">
+                              <Undo2 className="w-4 h-4" /> Undo
+                            </button>
+                          </div>
                         );
                       })()}
                     </div>

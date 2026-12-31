@@ -45,8 +45,9 @@ describe('the Orders screen', () => {
   const source = readSource('src/components/laundry/LaundryWorkspace.tsx');
 
   it('has a Part payment button on every order that still owes', () => {
-    expect(source).toMatch(/record\.balance > 0 && \(\s*<button\s*onClick=\{\(\) => \{ setPartAmount\(''\); setPartCash\(''\); setPartMethod\('cash'\); setPartAsk\(record\); \}\}/);
-    expect(source).toContain('<Plus className="w-3.5 h-3.5" /> Part payment');
+    // One Take button on every order that owes; Part payment sits on its How did they pay sheet.
+    expect(source).toMatch(/record\.balance > 0 && \(\s*<button onClick=\{\(\) => setPayAsk\(record\)\}/);
+    expect(source).toContain("setPartAmount(''); setPartCash(''); setPartMethod('cash'); setPartAsk(record); }}");
   });
 
   it('the box takes the typed amount, never more than is owed, and says what is left', () => {

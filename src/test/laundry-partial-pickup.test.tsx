@@ -49,7 +49,7 @@ it('records one shirt and a transfer offline, keeps the other pieces ready, and 
   }
   render(<TestShop />);
   const open = await screen.findByRole('button', { name: 'Hand over some' });
-  expect(screen.getByRole('button', { name: 'Hand over all' })).toBeVisible();
+  expect(screen.getByRole('button', { name: 'Hand over unpaid…' })).toBeVisible();
   fireEvent.click(open);
   const sheet = within(screen.getByRole('dialog', { name: 'Hand over some' }));
   expect(sheet.queryByRole('button', { name: 'Add one Delivery' })).toBeNull();
@@ -83,7 +83,7 @@ it('records one shirt and a transfer offline, keeps the other pieces ready, and 
   setShopCloudOrders(code, [cloudOrder]);
   requestLaundryWorkspace('records');
   render(<LaundryWorkspace store={saved} orders={[cloudOrder]} onUpdate={() => {}} />);
-  fireEvent.click(await screen.findByRole('button', { name: 'Hand over remaining' }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Hand over unpaid…' }));
   await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Hand over unpaid' })));
   await waitFor(() => expect(getLocalLaundryRecord(code, ref)?.workflowStage).toBe('collected'));
   expect(loadStore(code)?.sales).toHaveLength(1);
@@ -99,7 +99,8 @@ it('asks before an owner can undo an Intake payment and keeps the reason when co
     return <LaundryWorkspace store={shop} orders={[order]} onUpdate={update} currentUser={{ id: 'owner', role: 'owner', name: 'Test owner' }} />;
   }
   render(<TestShop />);
-  await act(async () => fireEvent.click(await screen.findByRole('button', { name: 'Take ₦4,000 in cash' })));
+  fireEvent.click(await screen.findByRole('button', { name: 'Take ₦4,000' }));
+  await act(async () => fireEvent.click(within(screen.getByRole('dialog', { name: 'How did they pay' })).getByRole('button', { name: 'Cash' })));
   const undo = await screen.findByRole('button', { name: 'Undo ₦4,000 paid' });
   fireEvent.click(undo);
   let sheet = within(screen.getByRole('dialog', { name: 'Undo ₦4,000 payment?' }));
@@ -122,5 +123,5 @@ it("opens on the job a customer's page asked for, with its payment buttons", asy
   requestLaundryWorkspace('records', 'all', 'MO1234');
   render(<LaundryWorkspace store={store} orders={[order]} onUpdate={() => {}} currentUser={{ id: 'manager', role: 'manager', name: 'Test worker' }} />);
   expect(screen.getByDisplayValue('MO1234')).toBeTruthy();
-  expect(await screen.findByRole('button', { name: 'Take ₦4,000 in cash' })).toBeTruthy();
+  expect(await screen.findByRole('button', { name: 'Take ₦4,000' })).toBeTruthy();
 });
