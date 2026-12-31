@@ -33,6 +33,8 @@ Deno.serve(async (req) => {
 
   const storeId = session.o_store.id, staffId = String(session.o_worker.id);
   const { data: row } = await supabase.from("stores").select("data").eq("id", storeId).maybeSingle();
+  // Off until the owner turns on "Worker price change requests" in Settings > Notifications.
+  if (row?.data?.managerSettings?.phoneAlerts?.priceRequest !== true) return json(200, { sent: 0, reason: "off" });
   const now = Date.now();
   const waiting = ((row?.data?.serviceChangeRequests || []) as any[]).filter((r) =>
     r?.status === "pending" && String(r?._fromStaff?.staffId) === staffId && now - Date.parse(r?._fromStaff?.at) < FRESH_MS);

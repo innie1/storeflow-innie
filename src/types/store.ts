@@ -1,3 +1,4 @@
+import type { PhoneAlertKey } from '@/lib/phone-alerts';
 export interface PriceHistoryEntry {
   costPrice: number;
   date: string;
@@ -979,6 +980,8 @@ export interface ManagerSettings {
   notifySavingsReminders?: boolean;
   notifyCustomerRequests?: boolean;
   notifyLowStock?: boolean;
+  /** Owner phone alerts, each off until switched on. See lib/phone-alerts. */
+  phoneAlerts?: Partial<Record<PhoneAlertKey, boolean>>;
   // Appearance
   mascotAnimations?: boolean;
   numericAnimations?: boolean;

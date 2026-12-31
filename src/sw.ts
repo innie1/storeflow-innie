@@ -92,6 +92,8 @@ function notificationUrl(data: PushPayload) {
 }
 function categoryOf(data: PushPayload): 'order'|'flow'|'insight'|'debt'|'savings'|'stock_loss'|'other' {
   const raw = `${data.type || ''} ${data.category || ''} ${data.tag || ''} ${data.title || ''}`.toLowerCase();
+  // Owner phone alerts have their own switches, checked in the cloud before sending.
+  if (data.type === 'owner_alert') return 'other';
   if (data.orderId || raw.includes('order')) return 'order';
   if (raw.includes('saving') || raw.includes('auto-saved')) return 'savings';
   if (raw.includes('shrink') || raw.includes('stock_loss') || raw.includes('stock loss') || raw.includes('missing')) return 'stock_loss';
